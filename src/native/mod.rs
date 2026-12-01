@@ -1,8 +1,16 @@
+mod dnd;
+mod icon;
 mod listener;
 mod render;
 mod settings;
 
-use std::{cell::RefCell, mem::size_of, path::Path, ptr};
+use std::{
+    cell::RefCell,
+    mem::size_of,
+    path::Path,
+    ptr,
+    sync::{mpsc, Arc},
+};
 use windows::{
     core::{w, Result, PCWSTR},
     Win32::{
@@ -21,11 +29,14 @@ use windows::{
 };
 
 use crate::core::{self, px, Config, Lifetime, Placement, Rect, LIMIT};
+use icon::{AppIcon, Icon};
 use listener::{Listener, Notice};
 
-const CLASS: PCWSTR = w!("GlanceNotify.Controller.1");
-const NAME: PCWSTR = w!("掠影 · Glance Notify");
-const PACKAGE_NAME: PCWSTR = w!("掠影 · Glance Notify (MSIX)");
+const CLASS: PCWSTR = w!("GMsg.Controller.1");
+const NAME: PCWSTR = w!("GMsg");
+const PORTABLE_CONTROLLER: PCWSTR = w!("GMsg.Portable");
+const PACKAGED_CONTROLLER: PCWSTR = w!("GMsg.Packaged");
+// Preserve preferences written by previous releases.
 const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
 const TIMER: usize = 1;
@@ -40,6 +51,8 @@ const CARD_EVENT: u32 = WM_APP + 8;
 const OPEN_SETTINGS: u32 = WM_APP + 9;
 const TOGGLE_PAUSE: u32 = WM_APP + 10;
 const FOREGROUND_CHANGED: u32 = WM_APP + 11;
+const ICON_READY: u32 = WM_APP + 12;
+const DND_CHANGED: u32 = WM_APP + 13;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -80,9 +93,9 @@ unsafe fn desktop(command: &str) -> Result<()> {
         _ => OPEN_SETTINGS,
     };
     let name = if Listener::packaged() {
-        PACKAGE_NAME
+        PACKAGED_CONTROLLER
     } else {
-        NAME
+        PORTABLE_CONTROLLER
     };
     if let Ok(existing) = FindWindowW(CLASS, name) {
         if action != 0 {
@@ -219,7 +232,7 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     match msg {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
-            if GetPropW(hwnd, w!("GlanceNotify.Hover")).is_invalid() {
+            if GetPropW(hwnd, w!("GMsg.Hover")).is_invalid() {
                 let mut track = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                     dwFlags: TME_LEAVE,
@@ -227,14 +240,14 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     dwHoverTime: 0,
                 };
                 if TrackMouseEvent(&mut track).is_ok() {
-                    let _ = SetPropW(hwnd, w!("GlanceNotify.Hover"), HANDLE(1usize as *mut _));
+                    let _ = SetPropW(hwnd, w!("GMsg.Hover"), HANDLE(1usize as *mut _));
                     notify(1);
                 }
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
-            let _ = RemovePropW(hwnd, w!("GlanceNotify.Hover"));
+            let _ = RemovePropW(hwnd, w!("GMsg.Hover"));
             notify(2);
             LRESULT(0)
         }
@@ -251,7 +264,7 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             LRESULT(0)
         }
         WM_NCDESTROY => {
-            let _ = RemovePropW(hwnd, w!("GlanceNotify.Hover"));
+            let _ = RemovePropW(hwnd, w!("GMsg.Hover"));
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -277,7 +290,7 @@ impl Card {
             CreateWindowExW(
                 extended,
                 render::CLASS,
-                w!("掠影通知"),
+                NAME,
                 WS_POPUP,
                 0,
                 0,
@@ -309,10 +322,11 @@ impl Card {
         slide: f32,
     ) -> Result<()> {
         let key = (place.width, place.height, dpi, config);
-        let repaint = self
-            .surface
-            .as_ref()
-            .is_none_or(|(w, h, d, old, _)| (*w, *h, *d, *old) != key);
+        let repaint = self.surface.as_ref().is_none_or(|(w, h, d, old, _)| {
+            (*w, *h, *d) != (place.width, place.height, dpi)
+                || old.single != config.single
+                || old.opacity != config.opacity
+        });
         if repaint {
             self.surface = Some((
                 key.0,
@@ -349,18 +363,26 @@ impl Drop for Card {
     }
 }
 
+struct IconJob {
+    card: HWND,
+    app_id: String,
+    reply: mpsc::Receiver<Option<Arc<AppIcon>>>,
+}
+
 struct App {
     hwnd: HWND,
     panel: HWND,
     config: Config,
     persisted: Config,
     listener: Option<Listener>,
+    dnd_watch: Option<dnd::Watch>,
     status: &'static str,
     requesting: bool,
     paused: bool,
     canvas: Option<render::Canvas>,
     animated: bool,
     cards: [Option<Card>; LIMIT],
+    icon_job: Option<IconJob>,
     pending: Option<Notice>,
     preview: Option<Card>,
     preview_end: Option<u64>,
@@ -382,12 +404,14 @@ impl App {
             config,
             persisted: config,
             listener: Listener::packaged().then(|| Listener::new().ok()).flatten(),
+            dnd_watch: dnd::Watch::new(hwnd),
             status: "便携预览 · 安装 MSIX 后可监听系统通知",
             requesting: false,
             paused: false,
             canvas: None,
             animated: false,
             cards: [const { None }; LIMIT],
+            icon_job: None,
             pending: None,
             preview: None,
             preview_end: None,
@@ -408,6 +432,7 @@ impl App {
     fn message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         match msg {
             WM_CLOSE => unsafe {
+                self.dnd_watch.take();
                 let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
                 let _ = DestroyWindow(self.hwnd);
             },
@@ -423,9 +448,11 @@ impl App {
             },
             OPEN_SETTINGS => self.show_settings(),
             SEND_DEMO => {
-                let notice = Notice::sample(self.sample);
-                self.sample = self.sample.wrapping_add(1);
-                self.push(notice);
+                if !dnd::active() {
+                    let notice = Notice::sample(self.sample);
+                    self.sample = self.sample.wrapping_add(1);
+                    self.push(notice);
+                }
             }
             TOGGLE_PAUSE => self.toggle_pause(),
             REQUEST_ACCESS => self.request_access(),
@@ -436,7 +463,17 @@ impl App {
                 self.requesting = false;
                 self.access();
             }
-            NEW_NOTICE => self.notification(wparam.0 as u32, lparam.0 != 0),
+            NEW_NOTICE => self.notifications(),
+            ICON_READY => self.icon_ready(),
+            DND_CHANGED => {
+                self.sync_status();
+                if dnd::active() {
+                    if let Some(listener) = self.listener.as_ref() {
+                        listener.take_new();
+                    }
+                    self.refresh();
+                }
+            }
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
                     self.config = config;
@@ -467,7 +504,8 @@ impl App {
     fn show_settings(&mut self) {
         self.access();
         if self.panel.is_invalid() {
-            self.panel = settings::show(self.hwnd, self.config, self.status).unwrap_or_default();
+            self.panel =
+                settings::show(self.hwnd, self.config, self.visible_status()).unwrap_or_default();
         }
         if !self.panel.is_invalid() {
             unsafe {
@@ -487,15 +525,27 @@ impl App {
             Some(Ok(false)) => "请允许通知访问，或在 Windows 隐私设置中授权",
             Some(Err(_)) => "通知订阅失败，请检查权限后重试",
             None if Listener::packaged() => "此 Windows 会话暂时无法访问通知服务",
-            None => "便携预览 · 安装 MSIX 后可监听系统通知",
+            None => settings::PREVIEW_STATUS,
         };
         self.set_status(status);
     }
 
     fn set_status(&mut self, status: &'static str) {
         self.status = status;
+        self.sync_status();
+    }
+
+    fn visible_status(&self) -> &'static str {
+        if dnd::active() {
+            "Windows 勿扰已开启 · 暂停弹卡"
+        } else {
+            self.status
+        }
+    }
+
+    fn sync_status(&self) {
         if !self.panel.is_invalid() {
-            settings::set_status(self.panel, status);
+            settings::set_status(self.panel, self.visible_status());
         }
     }
 
@@ -516,44 +566,28 @@ impl App {
         }
     }
 
-    fn notification(&mut self, id: u32, added: bool) {
-        if !added {
-            if self
-                .pending
-                .as_ref()
-                .is_some_and(|notice| notice.id == Some(id))
-            {
-                self.pending = None;
+    fn notifications(&mut self) {
+        let Some(listener) = self.listener.as_ref() else {
+            return;
+        };
+        let notices = listener.take_new();
+        if notices[0].is_none() || self.paused || quiet() {
+            return;
+        }
+
+        for notice in notices.into_iter().flatten() {
+            let duplicate = self
+                .cards
+                .iter()
+                .flatten()
+                .any(|card| notice.is_duplicate_of(&card.notice))
+                || self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| notice.is_duplicate_of(pending));
+            if !duplicate {
+                self.push(notice);
             }
-            for card in &mut self.cards {
-                if card.as_ref().is_some_and(|card| card.notice.id == Some(id)) {
-                    *card = None;
-                }
-            }
-            self.refresh();
-            return;
-        }
-        if self.paused || quiet() {
-            return;
-        }
-        if self
-            .cards
-            .iter()
-            .flatten()
-            .any(|card| card.notice.id == Some(id))
-            || self
-                .pending
-                .as_ref()
-                .is_some_and(|notice| notice.id == Some(id))
-        {
-            return;
-        }
-        if let Some(notice) = self
-            .listener
-            .as_ref()
-            .and_then(|listener| listener.read(id).ok().flatten())
-        {
-            self.push(notice);
         }
     }
 
@@ -573,17 +607,104 @@ impl App {
         self.refresh();
     }
 
-    fn insert(&mut self, notice: Notice, now: u64) {
+    fn insert(&mut self, mut notice: Notice, now: u64) {
+        if !notice.app_id.is_empty() {
+            for card in self
+                .cards
+                .iter()
+                .flatten()
+                .filter(|card| card.notice.app_id == notice.app_id)
+            {
+                if let Icon::Ready(icon) = &card.notice.icon {
+                    notice.icon = Icon::Ready(icon.clone());
+                    break;
+                }
+            }
+        }
         if let Ok(card) = Card::new(self.hwnd, self.config, notice, now, false) {
             self.cards.rotate_right(1);
             self.cards[0] = Some(card);
         }
     }
 
+    fn start_icon_lookup(&mut self) {
+        if self.icon_job.is_some() {
+            return;
+        }
+        let Some(card) = self
+            .cards
+            .iter_mut()
+            .flatten()
+            .find(|card| matches!(card.notice.icon, Icon::Pending(_)))
+        else {
+            return;
+        };
+        let Icon::Pending(display) = std::mem::replace(&mut card.notice.icon, Icon::Loading) else {
+            return;
+        };
+        let window = self.hwnd.0 as usize;
+        let app_id = card.notice.app_id.clone();
+        let (send, reply) = mpsc::sync_channel(1);
+        let started = std::thread::Builder::new()
+            .name("GMsg icon".into())
+            .spawn(move || {
+                let pixels = icon::load(&app_id, display).map(Arc::new);
+                if send.send(pixels).is_ok() {
+                    unsafe {
+                        let _ =
+                            PostMessageW(HWND(window as *mut _), ICON_READY, WPARAM(0), LPARAM(0));
+                    }
+                }
+            });
+        if started.is_ok() {
+            self.icon_job = Some(IconJob {
+                card: card.hwnd,
+                app_id: card.notice.app_id.clone(),
+                reply,
+            });
+        } else {
+            card.notice.icon = Icon::Ready(None);
+        }
+    }
+
+    fn icon_ready(&mut self) {
+        let Some(icon) = self
+            .icon_job
+            .as_ref()
+            .and_then(|job| job.reply.try_recv().ok())
+        else {
+            return;
+        };
+        let Some(job) = self.icon_job.take() else {
+            return;
+        };
+        for card in self.cards.iter_mut().flatten() {
+            let belongs = if job.app_id.is_empty() {
+                card.hwnd == job.card && matches!(card.notice.icon, Icon::Loading)
+            } else {
+                card.notice.app_id == job.app_id
+            };
+            if belongs {
+                card.notice.icon = Icon::Ready(icon.clone());
+                card.surface = None;
+            }
+        }
+        self.refresh();
+        if self.canvas.is_none() && self.panel.is_invalid() {
+            trim();
+        }
+    }
+
     fn live_preview(&mut self, dragging: bool) {
+        if dnd::active() {
+            return;
+        }
         let now = tick();
-        self.monitor = active_monitor(self.panel);
-        self.area = None;
+        let monitor = active_monitor(self.panel);
+        if self.monitor != monitor {
+            self.monitor = monitor;
+            self.area = None;
+        }
         if self.preview.is_none() {
             self.cards[LIMIT - 1] = None;
             self.preview = Card::new(self.hwnd, self.config, Notice::sample(0), now, true).ok();
@@ -654,6 +775,14 @@ impl App {
     fn refresh(&mut self) {
         unsafe {
             let _ = KillTimer(self.hwnd, TIMER);
+        }
+        if (self.preview.is_some()
+            || self.pending.is_some()
+            || self.cards.iter().any(Option::is_some))
+            && dnd::active()
+        {
+            self.clear();
+            return;
         }
         let now = tick();
         if self.preview_end.is_some_and(|end| now >= end) {
@@ -737,6 +866,7 @@ impl App {
             .flatten()
             .any(|card| card.notice.id.is_some());
         self.watch_foreground(has_real);
+        self.start_icon_lookup();
         if self.animated && !animating && self.panel.is_invalid() && self.preview.is_none() {
             trim();
         }
@@ -826,13 +956,8 @@ impl App {
                 hIcon: app_icon(),
                 ..Default::default()
             };
-            for (cell, value) in data
-                .szTip
-                .iter_mut()
-                .zip("掠影 · Glance Notify".encode_utf16())
-            {
-                *cell = value;
-            }
+            let name = NAME.as_wide();
+            data.szTip[..name.len()].copy_from_slice(name);
             let _ = Shell_NotifyIconW(NIM_ADD, &data);
             data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
@@ -842,6 +967,9 @@ impl App {
 
     fn toggle_pause(&mut self) {
         self.paused = !self.paused;
+        if let Some(listener) = self.listener.as_ref() {
+            listener.set_paused(self.paused);
+        }
         if self.paused {
             self.clear();
         }
@@ -1066,6 +1194,9 @@ fn monitor_area(monitor: HMONITOR) -> Option<(Rect, u32)> {
 }
 
 fn quiet() -> bool {
+    if dnd::active() {
+        return true;
+    }
     unsafe {
         if SHQueryUserNotificationState().is_ok_and(|state| state != QUNS_ACCEPTS_NOTIFICATIONS) {
             return true;
@@ -1119,6 +1250,7 @@ fn quiet() -> bool {
 fn export_media(directory: &Path) -> i32 {
     let export = || -> std::result::Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(directory)?;
+        export_stack_frames(directory)?;
         let canvas = render::Canvas::new()?;
         for (index, config) in [
             Config::default(),
@@ -1156,11 +1288,8 @@ fn export_media(directory: &Path) -> i32 {
         }
         unsafe {
             register_classes();
-            let hwnd = settings::show(
-                HWND::default(),
-                Config::default(),
-                "便携预览 · 安装 MSIX 后可监听系统通知",
-            )?;
+            let hwnd =
+                settings::show(HWND::default(), Config::default(), settings::PREVIEW_STATUS)?;
             let image = render::Bitmap::capture(hwnd);
             let _ = DestroyWindow(hwnd);
             image?.export(&directory.join("settings.bgra"))?;
@@ -1174,4 +1303,43 @@ fn export_media(directory: &Path) -> i32 {
             1
         }
     }
+}
+
+fn export_stack_frames(directory: &Path) -> std::io::Result<()> {
+    use std::io::{BufWriter, Write};
+
+    let mut frames = BufWriter::new(std::fs::File::create(directory.join("stack.csv"))?);
+    let config = Config::default();
+    let work = Rect {
+        left: 0,
+        top: 0,
+        right: 960,
+        bottom: 506,
+    };
+    let mut arrivals = [300, 1000, 1700, 2500].into_iter().enumerate().peekable();
+    let mut cards: Vec<(usize, Lifetime)> = Vec::with_capacity(LIMIT);
+    let mut pending = None;
+    for now in (0..=7500).step_by(50) {
+        cards.retain_mut(|(_, life)| !life.frame(now, true).done);
+        if arrivals.peek().is_some_and(|&(_, time)| time == now) {
+            pending = arrivals.next().map(|(index, _)| index);
+            if cards.len() == LIMIT {
+                cards[LIMIT - 1].1.evict(now);
+            }
+        }
+        if cards.len() < LIMIT {
+            if let Some(index) = pending.take() {
+                cards.insert(0, (index, Lifetime::new(now, config.seconds)));
+            }
+        }
+        write!(frames, "{now}")?;
+        for (index, (sample, life)) in cards.iter_mut().enumerate().rev() {
+            let place = core::placement(config, work, 96, index);
+            let frame = life.frame(now, true);
+            let y = place.y + (frame.slide * 10.0).round() as i32;
+            write!(frames, ",{sample},{},{y},{}", place.x, frame.alpha)?;
+        }
+        writeln!(frames)?;
+    }
+    frames.flush()
 }

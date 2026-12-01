@@ -1,6 +1,6 @@
-use std::{ffi::c_void, fs::File, io::Write, path::Path, ptr, slice};
+use std::{fs::File, io::Write, path::Path, ptr, slice};
 use windows::{
-    core::{w, Interface, Result, PCWSTR},
+    core::{w, Result, PCWSTR},
     Win32::{
         Foundation::{COLORREF, HWND, POINT, RECT, SIZE},
         Graphics::{
@@ -10,14 +10,15 @@ use windows::{
             Gdi::*,
         },
         Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS},
-        UI::{Shell::*, WindowsAndMessaging::*},
+        UI::WindowsAndMessaging::*,
     },
 };
 
 use super::listener::Notice;
-use crate::core::{px, Config, Placement};
+use crate::core::{Config, Placement};
 
-pub const CLASS: PCWSTR = w!("GlanceNotify.Card");
+pub const CLASS: PCWSTR = w!("GMsg.Card");
+const PRINT_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
 pub struct Bitmap {
     dc: HDC,
@@ -106,7 +107,7 @@ impl Bitmap {
             let bitmap = Self::new(area.right - area.left, area.bottom - area.top)?;
             let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
             let _ = UpdateWindow(window);
-            let printed = PrintWindow(window, bitmap.dc, PRINT_WINDOW_FLAGS(0));
+            let printed = PrintWindow(window, bitmap.dc, PRINT_FULL_CONTENT);
             let _ = ShowWindow(window, SW_HIDE);
             if !printed.as_bool() {
                 return Err(windows::core::Error::from_win32());
@@ -184,7 +185,7 @@ impl Canvas {
         } else {
             7.0
         };
-        let icon = app_icon(&notice.app_id, px(16, dpi));
+        let icon = notice.icon.pixels();
 
         unsafe {
             self.target.BindDC(bitmap.dc, &bounds)?;
@@ -202,15 +203,23 @@ impl Canvas {
                 .DrawRoundedRectangle(&card, &brush, one_pixel, None);
 
             let paint_contents = || -> Result<()> {
-                let icon_rect = rect(10.0, icon_y, 26.0, icon_y + 16.0);
-                if let Some(icon) = icon.as_ref() {
+                if let Some(icon) = icon {
+                    let scale = 16.0 / icon.width.max(icon.height) as f32;
+                    let half_width = icon.width as f32 * scale / 2.0;
+                    let half_height = icon.height as f32 * scale / 2.0;
+                    let icon_rect = rect(
+                        18.0 - half_width,
+                        icon_y + 8.0 - half_height,
+                        18.0 + half_width,
+                        icon_y + 8.0 + half_height,
+                    );
                     let image = self.target.CreateBitmap(
                         D2D_SIZE_U {
-                            width: icon.side,
-                            height: icon.side,
+                            width: icon.width,
+                            height: icon.height,
                         },
-                        Some(icon.colors.as_ptr().cast()),
-                        icon.side * 4,
+                        Some(icon.pixels.as_ptr().cast()),
+                        icon.width * 4,
                         &D2D1_BITMAP_PROPERTIES {
                             pixelFormat: D2D1_PIXEL_FORMAT {
                                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -246,11 +255,12 @@ impl Canvas {
 
                 if config.single {
                     brush.SetColor(&color(0xd7e5f5, 1.0));
-                    let label = if notice.title.is_empty() {
-                        &notice.app
-                    } else {
-                        &notice.title
-                    };
+                    let label =
+                        if notice.title.is_empty() || (notice.id.is_some() && icon.is_none()) {
+                            &notice.app
+                        } else {
+                            &notice.title
+                        };
                     let used = self.text(
                         label,
                         12.0,
@@ -367,57 +377,6 @@ impl Canvas {
         let mut metrics = DWRITE_TEXT_METRICS::default();
         layout.GetMetrics(&mut metrics)?;
         Ok(metrics.width.min(width))
-    }
-}
-
-struct IconPixels {
-    colors: [u32; 64 * 64],
-    side: u32,
-}
-
-fn app_icon(app_id: &str, side: i32) -> Option<IconPixels> {
-    if app_id.is_empty() {
-        return None;
-    }
-    let side = side.clamp(16, 64);
-    let path = super::wide(&format!("shell:AppsFolder\\{app_id}"));
-    unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None).ok()?;
-        let factory = item.cast::<IShellItemImageFactory>().ok()?;
-        let icon = factory
-            .GetImage(
-                SIZE { cx: side, cy: side },
-                SIIGBF_ICONONLY | SIIGBF_INCACHEONLY,
-            )
-            .ok()?;
-        let mut result = IconPixels {
-            colors: [0; 64 * 64],
-            side: side as u32,
-        };
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: side,
-                biHeight: -side,
-                biPlanes: 1,
-                biBitCount: 32,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let dc = CreateCompatibleDC(None);
-        let lines = GetDIBits(
-            dc,
-            icon,
-            0,
-            side as u32,
-            Some(result.colors.as_mut_ptr().cast::<c_void>()),
-            &mut info,
-            DIB_RGB_COLORS,
-        );
-        let _ = DeleteDC(dc);
-        let _ = DeleteObject(icon);
-        (lines == side && result.colors.iter().any(|value| value >> 24 != 0)).then_some(result)
     }
 }
 

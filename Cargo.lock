@@ -3,8 +3,8 @@
 version = 4
 
 [[package]]
-name = "glance-notify"
-version = "0.1.1"
+name = "gmsg"
+version = "0.1.2"
 dependencies = [
  "windows",
 ]

@@ -12,5 +12,5 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Glance Notify requires Windows 11.");
+    eprintln!("GMsg requires Windows 11.");
 }

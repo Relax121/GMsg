@@ -1,0 +1,572 @@
+{
+  "date": "2026-12-02",
+  "environment": {
+    "windows": "Windows 11 x64 (26200)",
+    "processor": "Intel Core i7-12700H",
+    "display_scaling_percent": 150
+  },
+  "build": {
+    "internal_version": "0.1.4",
+    "exe_bytes": 362496,
+    "sha256": "cf3bc3350ba51a811330e57bc7f2fd65223c3cd061f6cf1a89c141024ebb0bbe"
+  },
+  "units": {
+    "memory": "MiB",
+    "latency": "ms"
+  },
+  "idle": [
+    {
+      "duration_seconds": 30.099,
+      "cpu_delta_ms": 0.0,
+      "first_reading": {
+        "working_set_mib": 32.67,
+        "private_commit_mib": 7.95
+      },
+      "last_20_readings": [
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        },
+        {
+          "working_set_mib": 0.7,
+          "private_commit_mib": 7.95
+        }
+      ]
+    },
+    {
+      "duration_seconds": 10.087,
+      "cpu_delta_ms": 0.0,
+      "first_reading": {
+        "working_set_mib": 0.11,
+        "private_commit_mib": 10.48
+      },
+      "last_20_readings": [
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        },
+        {
+          "working_set_mib": 1.36,
+          "private_commit_mib": 8.34
+        }
+      ]
+    }
+  ],
+  "settings_open_no_cards": [
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    },
+    {
+      "working_set_mib": 32.66,
+      "private_commit_mib": 7.95
+    }
+  ],
+  "system_toast": {
+    "sender": "Windows PowerShell",
+    "content": "synthetic",
+    "timing": "Windows submission to card window reporting visible",
+    "settings_closed": [
+      {
+        "group": 1,
+        "position": 1,
+        "visible_ms": 182.388,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 21.73,
+          "private_commit_mib": 13.45
+        }
+      },
+      {
+        "group": 1,
+        "position": 2,
+        "visible_ms": 188.211,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 14.19,
+          "private_commit_mib": 13.79
+        }
+      },
+      {
+        "group": 1,
+        "position": 3,
+        "visible_ms": 170.702,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 14.52,
+          "private_commit_mib": 13.5
+        }
+      },
+      {
+        "group": 2,
+        "position": 1,
+        "visible_ms": 234.245,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 23.6,
+          "private_commit_mib": 13.5
+        }
+      },
+      {
+        "group": 2,
+        "position": 2,
+        "visible_ms": 165.911,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 13.5,
+          "private_commit_mib": 13.77
+        }
+      },
+      {
+        "group": 2,
+        "position": 3,
+        "visible_ms": 195.203,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 14.54,
+          "private_commit_mib": 13.71
+        }
+      },
+      {
+        "group": 3,
+        "position": 1,
+        "visible_ms": 205.364,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 22.29,
+          "private_commit_mib": 13.5
+        }
+      },
+      {
+        "group": 3,
+        "position": 2,
+        "visible_ms": 165.968,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 15.55,
+          "private_commit_mib": 13.8
+        }
+      },
+      {
+        "group": 3,
+        "position": 3,
+        "visible_ms": 180.477,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 14.53,
+          "private_commit_mib": 13.57
+        }
+      },
+      {
+        "group": 4,
+        "position": 1,
+        "visible_ms": 195.458,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 22.42,
+          "private_commit_mib": 12.71
+        }
+      },
+      {
+        "group": 4,
+        "position": 2,
+        "visible_ms": 174.063,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 14.18,
+          "private_commit_mib": 13.88
+        }
+      },
+      {
+        "group": 4,
+        "position": 3,
+        "visible_ms": 199.232,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 14.48,
+          "private_commit_mib": 13.61
+        }
+      },
+      {
+        "group": 5,
+        "position": 1,
+        "visible_ms": 217.107,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 22.49,
+          "private_commit_mib": 13.61
+        }
+      },
+      {
+        "group": 5,
+        "position": 2,
+        "visible_ms": 210.387,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 14.29,
+          "private_commit_mib": 14.01
+        }
+      },
+      {
+        "group": 5,
+        "position": 3,
+        "visible_ms": 201.396,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 14.69,
+          "private_commit_mib": 13.85
+        }
+      }
+    ],
+    "settings_open": [
+      {
+        "group": 1,
+        "position": 1,
+        "visible_ms": 331.951,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 31.92,
+          "private_commit_mib": 12.44
+        }
+      },
+      {
+        "group": 1,
+        "position": 2,
+        "visible_ms": 186.838,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 32.24,
+          "private_commit_mib": 12.75
+        }
+      },
+      {
+        "group": 1,
+        "position": 3,
+        "visible_ms": 161.898,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 32.44,
+          "private_commit_mib": 13.7
+        }
+      },
+      {
+        "group": 2,
+        "position": 1,
+        "visible_ms": 237.957,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 32.49,
+          "private_commit_mib": 12.47
+        }
+      },
+      {
+        "group": 2,
+        "position": 2,
+        "visible_ms": 160.23,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 32.85,
+          "private_commit_mib": 12.77
+        }
+      },
+      {
+        "group": 2,
+        "position": 3,
+        "visible_ms": 157.15,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 32.7,
+          "private_commit_mib": 12.53
+        }
+      },
+      {
+        "group": 3,
+        "position": 1,
+        "visible_ms": 348.415,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 32.52,
+          "private_commit_mib": 12.56
+        }
+      },
+      {
+        "group": 3,
+        "position": 2,
+        "visible_ms": 203.472,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 32.95,
+          "private_commit_mib": 12.84
+        }
+      },
+      {
+        "group": 3,
+        "position": 3,
+        "visible_ms": 172.163,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 33.1,
+          "private_commit_mib": 13.73
+        }
+      },
+      {
+        "group": 4,
+        "position": 1,
+        "visible_ms": 239.757,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 32.55,
+          "private_commit_mib": 13.45
+        }
+      },
+      {
+        "group": 4,
+        "position": 2,
+        "visible_ms": 144.832,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 33.04,
+          "private_commit_mib": 13.82
+        }
+      },
+      {
+        "group": 4,
+        "position": 3,
+        "visible_ms": 175.294,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 33.07,
+          "private_commit_mib": 13.77
+        }
+      },
+      {
+        "group": 5,
+        "position": 1,
+        "visible_ms": 181.196,
+        "present_in_history": "True",
+        "simultaneously_visible": 1,
+        "memory": {
+          "working_set_mib": 32.54,
+          "private_commit_mib": 12.61
+        }
+      },
+      {
+        "group": 5,
+        "position": 2,
+        "visible_ms": 152.336,
+        "present_in_history": "True",
+        "simultaneously_visible": 2,
+        "memory": {
+          "working_set_mib": 32.97,
+          "private_commit_mib": 12.9
+        }
+      },
+      {
+        "group": 5,
+        "position": 3,
+        "visible_ms": 160.166,
+        "present_in_history": "True",
+        "simultaneously_visible": 3,
+        "memory": {
+          "working_set_mib": 32.81,
+          "private_commit_mib": 12.64
+        }
+      }
+    ]
+  }
+}

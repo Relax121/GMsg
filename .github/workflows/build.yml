@@ -10,9 +10,10 @@ jobs:
       - run: ./scripts/package.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: GlanceNotify-x64
+          name: GMsg-x64
           path: |
-            dist/glance-notify.exe
+            dist/gmsg.exe
+            dist/*-Setup.exe
             dist/*.msix
             dist/*.zip
             dist/SHA256SUMS.txt

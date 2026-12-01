@@ -1,5 +1,5 @@
 name: Windows bug report
-description: Report a reproducible Glance Notify issue
+description: Report a reproducible GMsg issue
 body:
   - type: input
     id: environment

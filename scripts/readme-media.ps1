@@ -9,7 +9,7 @@ try {
         cargo build --release --locked
         if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
         $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
-        $Binary = Join-Path $targetDir 'release\glance-notify.exe'
+        $Binary = Join-Path $targetDir 'release\gmsg.exe'
     }
     $Binary = (Resolve-Path -LiteralPath $Binary).Path
     $staged = (New-Item -ItemType Directory -Force -Path .build-tools\media-frames).FullName

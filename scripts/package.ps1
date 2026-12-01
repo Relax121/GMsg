@@ -5,6 +5,7 @@ param(
     [string]$Publisher,
     [string]$Binary,
     [string]$TargetTriple,
+    [string]$OutputDirectory = 'dist',
     [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
 )
 
@@ -81,22 +82,24 @@ try {
     }
     $releaseDirectory = Join-Path $targetDir 'release'
     if (!$Binary) {
-        cargo build --release --locked @targetArguments --bin glance-notify
+        cargo build --release --locked @targetArguments --bin gmsg
         if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
-        $Binary = Join-Path $releaseDirectory 'glance-notify.exe'
+        $Binary = Join-Path $releaseDirectory 'gmsg.exe'
     }
     $Binary = (Resolve-Path -LiteralPath $Binary).Path
     [xml]$manifest = Get-Content -LiteralPath packaging\AppxManifest.xml -Raw -Encoding utf8
     $manifest.Package.Identity.ProcessorArchitecture = $Architecture
     if ($Publisher) { $manifest.Package.Identity.Publisher = $Publisher }
-    $version = ($manifest.Package.Identity.Version -split '\.')[0..2] -join '.'
-    $base = "GlanceNotify-$version-$Architecture"
-    $dist = (New-Item -ItemType Directory -Force -Path dist).FullName
-    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('glance-package-' + [guid]::NewGuid().ToString('N'))
+    $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
+    $version = ($metadata.packages | Where-Object name -eq 'gmsg').version
+    if (!$version) { throw 'GMsg release version is missing from Cargo metadata.' }
+    $base = "GMsg-$version-$Architecture"
+    $dist = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('gmsg-package-' + [guid]::NewGuid().ToString('N'))
     $stage = Join-Path $scratch 'package'
     New-Item -ItemType Directory -Path $stage | Out-Null
     $tempPackage = Join-Path $scratch 'signed.msix'
-    $exe = Join-Path $stage 'glance-notify.exe'
+    $exe = Join-Path $stage 'gmsg.exe'
     $xml = Join-Path $stage 'AppxManifest.xml'
     $suffix = if ($Pfx) { '' } else { '-local' }
     $msix = Join-Path $dist "$base$suffix.msix"
@@ -105,9 +108,9 @@ try {
     $testKeyPath = $null
     $signArguments = @('sign', '/fd', 'SHA256')
     $existingPayload = @{
-        GLANCE_SETUP_PACKAGE = $env:GLANCE_SETUP_PACKAGE
-        GLANCE_SETUP_CERTIFICATE = $env:GLANCE_SETUP_CERTIFICATE
-        GLANCE_SETUP_PUBLISHER = $env:GLANCE_SETUP_PUBLISHER
+        GMSG_SETUP_PACKAGE = $env:GMSG_SETUP_PACKAGE
+        GMSG_SETUP_CERTIFICATE = $env:GMSG_SETUP_CERTIFICATE
+        GMSG_SETUP_PUBLISHER = $env:GMSG_SETUP_PUBLISHER
     }
     try {
         Copy-Item -LiteralPath $Binary -Destination $exe
@@ -119,7 +122,7 @@ try {
         if ($Pfx) {
             $certificate = (Resolve-Path -LiteralPath $Pfx).Path
             $signArguments += @('/f', $certificate)
-            Remove-Item Env:\GLANCE_SETUP_CERTIFICATE -ErrorAction SilentlyContinue
+            Remove-Item Env:\GMSG_SETUP_CERTIFICATE -ErrorAction SilentlyContinue
         } else {
             $testSigner = New-TestSigner $manifest.Package.Identity.Publisher
             $certificate = Join-Path $scratch 'pinned-publisher.cer'
@@ -128,17 +131,17 @@ try {
             [IO.File]::WriteAllBytes($certificate, $testSigner.Export('Cert'))
             [IO.File]::WriteAllBytes($testKeyPath, $testSigner.Export('Pfx', $password))
             $signArguments += @('/f', $testKeyPath, '/p', $password)
-            $env:GLANCE_SETUP_CERTIFICATE = $certificate
+            $env:GMSG_SETUP_CERTIFICATE = $certificate
         }
         & $SignTool @signArguments $tempPackage
         if ($LASTEXITCODE -ne 0) { throw 'MSIX signing failed' }
         Confirm-PackageSignature $tempPackage $testSigner
 
-        $env:GLANCE_SETUP_PACKAGE = $tempPackage
-        $env:GLANCE_SETUP_PUBLISHER = $manifest.Package.Identity.Publisher
-        cargo build --release --locked @targetArguments --features installer --bin glance-notify-setup
+        $env:GMSG_SETUP_PACKAGE = $tempPackage
+        $env:GMSG_SETUP_PUBLISHER = $manifest.Package.Identity.Publisher
+        cargo build --release --locked @targetArguments --features installer --bin gmsg-setup
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-        $builtSetup = (Resolve-Path -LiteralPath (Join-Path $releaseDirectory 'glance-notify-setup.exe')).Path
+        $builtSetup = (Resolve-Path -LiteralPath (Join-Path $releaseDirectory 'gmsg-setup.exe')).Path
         $signedSetup = Join-Path $scratch 'setup.exe'
         Copy-Item -LiteralPath $builtSetup -Destination $signedSetup
         & $SignTool @signArguments $signedSetup
@@ -152,7 +155,7 @@ try {
         Copy-Item -LiteralPath $signedSetup -Destination $setup -Force
         Compress-Archive -LiteralPath $setup -DestinationPath $setupZip -Force
         Compress-Archive -LiteralPath $exe, (Join-Path $root 'LICENSE') -DestinationPath $zip -Force
-        $publishedExe = Join-Path $dist 'glance-notify.exe'
+        $publishedExe = Join-Path $dist 'gmsg.exe'
         Copy-Item -LiteralPath $exe -Destination $publishedExe -Force
         Get-Item -LiteralPath $setup, $setupZip, $msix, $zip, $publishedExe | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } |

@@ -7,8 +7,8 @@ fn main() {
     }
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     for (key, file) in [
-        ("GLANCE_SETUP_PACKAGE", "setup.msix"),
-        ("GLANCE_SETUP_CERTIFICATE", "publisher.cer"),
+        ("GMSG_SETUP_PACKAGE", "setup.msix"),
+        ("GMSG_SETUP_CERTIFICATE", "publisher.cer"),
     ] {
         println!("cargo:rerun-if-env-changed={key}");
         if let Some(path) = env::var_os(key).map(PathBuf::from) {
@@ -19,5 +19,5 @@ fn main() {
             fs::write(output.join(file), []).expect("create empty installer payload");
         }
     }
-    println!("cargo:rerun-if-env-changed=GLANCE_SETUP_PUBLISHER");
+    println!("cargo:rerun-if-env-changed=GMSG_SETUP_PUBLISHER");
 }

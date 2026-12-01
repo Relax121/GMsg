@@ -1,3 +1,7 @@
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 use windows::{
     core::{w, Result, HSTRING, PCWSTR, PWSTR},
     Foundation::{
@@ -19,15 +23,18 @@ use windows::{
     },
 };
 
-use super::{wide, ACCESS_CHANGED, NEW_NOTICE};
+use super::{icon::Icon, wide, ACCESS_CHANGED, NEW_NOTICE};
+use crate::core::LIMIT;
 
 pub struct Notice {
     pub id: Option<u32>,
+    created: Option<i64>,
     pub app_id: String,
     pub app: String,
     pub title: String,
     pub body: String,
     pub accent: u32,
+    pub icon: Icon,
 }
 
 impl Notice {
@@ -55,12 +62,24 @@ impl Notice {
         ][index % 4];
         Self {
             id: None,
+            created: None,
             app_id: String::new(),
             app: app.into(),
             title: title.into(),
             body: body.into(),
             accent,
+            icon: Icon::Ready(None),
         }
+    }
+
+    pub fn is_duplicate_of(&self, other: &Self) -> bool {
+        self.id.is_some()
+            && self.id == other.id
+            && self.created == other.created
+            && self.app_id == other.app_id
+            && self.app == other.app
+            && self.title == other.title
+            && self.body == other.body
     }
 
     pub fn open(&self) -> bool {
@@ -98,6 +117,32 @@ pub struct Listener {
     api: UserNotificationListener,
     token: Option<EventRegistrationToken>,
     permission: Option<IAsyncOperation<UserNotificationListenerAccessStatus>>,
+    inbox: Arc<Mutex<Inbox>>,
+}
+
+#[derive(Default)]
+struct Inbox {
+    paused: bool,
+    notices: VecDeque<Notice>,
+}
+
+impl Inbox {
+    fn push(&mut self, notice: Notice) -> bool {
+        if self.paused
+            || self
+                .notices
+                .iter()
+                .any(|queued| notice.is_duplicate_of(queued))
+        {
+            return false;
+        }
+        let wake = self.notices.is_empty();
+        if self.notices.len() == LIMIT {
+            self.notices.pop_front();
+        }
+        self.notices.push_back(notice);
+        wake
+    }
 }
 
 impl Listener {
@@ -111,7 +156,24 @@ impl Listener {
             api: UserNotificationListener::Current()?,
             token: None,
             permission: None,
+            inbox: Arc::default(),
         })
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        if let Ok(mut inbox) = self.inbox.lock() {
+            inbox.paused = paused;
+            if paused {
+                inbox.notices.clear();
+            }
+        }
+    }
+
+    pub fn take_new(&self) -> [Option<Notice>; LIMIT] {
+        match self.inbox.lock() {
+            Ok(mut inbox) => std::array::from_fn(|_| inbox.notices.pop_front()),
+            Err(_) => [const { None }; LIMIT],
+        }
     }
 
     pub fn attach(&mut self, hwnd: HWND) -> Result<bool> {
@@ -123,22 +185,20 @@ impl Listener {
         }
         if self.token.is_none() {
             let hwnd = hwnd.0 as usize;
+            let inbox = Arc::clone(&self.inbox);
             let handler = TypedEventHandler::<
                 UserNotificationListener,
                 UserNotificationChangedEventArgs,
-            >::new(move |_, args| {
-                if let Some(args) = args {
-                    let added = args.ChangeKind()? == UserNotificationChangedKind::Added;
-                    let hwnd = HWND(hwnd as *mut _);
-                    unsafe {
-                        let _ = PostMessageW(
-                            hwnd,
-                            NEW_NOTICE,
-                            WPARAM(args.UserNotificationId()? as usize),
-                            LPARAM(isize::from(added)),
-                        );
+            >::new(move |listener, args| {
+                let (Some(listener), Some(args)) = (listener, args) else {
+                    return Ok(());
+                };
+                capture_change(&inbox, hwnd, args.ChangeKind()?, || {
+                    if super::dnd::active() {
+                        return Ok(None);
                     }
-                }
+                    Self::read(listener, args.UserNotificationId()?)
+                });
                 Ok(())
             });
             self.token = Some(self.api.NotificationChanged(&handler)?);
@@ -163,15 +223,19 @@ impl Listener {
         self.permission = None;
     }
 
-    pub fn read(&self, id: u32) -> Result<Option<Notice>> {
-        if self.api.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
+    fn read(api: &UserNotificationListener, id: u32) -> Result<Option<Notice>> {
+        if api.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
             return Ok(None);
         }
-        let notification = self.api.GetNotification(id)?;
+        let notification = api.GetNotification(id)?;
+        let created = notification
+            .CreationTime()
+            .ok()
+            .map(|time| time.UniversalTime);
         let info = notification.AppInfo().ok();
-        let app = info
+        let display = info.as_ref().and_then(|info| info.DisplayInfo().ok());
+        let app = display
             .as_ref()
-            .and_then(|info| info.DisplayInfo().ok())
             .and_then(|info| info.DisplayName().ok())
             .map(|name| compact(&name, 48))
             .filter(|name| !name.is_empty())
@@ -215,14 +279,44 @@ impl Listener {
         }
         let accent = [0x2874b8, 0x9b4d54, 0x337c69, 0x694aa8]
             [app_id.bytes().fold(0u8, u8::wrapping_add) as usize % 4];
+        let icon = if display.is_some() || !app_id.is_empty() {
+            Icon::Pending(display)
+        } else {
+            Icon::Ready(None)
+        };
         Ok(Some(Notice {
             id: Some(id),
+            created,
             app_id,
             app,
             title,
             body,
             accent,
+            icon,
         }))
+    }
+}
+
+fn capture_change(
+    inbox: &Mutex<Inbox>,
+    hwnd: usize,
+    kind: UserNotificationChangedKind,
+    read: impl FnOnce() -> Result<Option<Notice>>,
+) {
+    if kind != UserNotificationChangedKind::Added || inbox.lock().map_or(true, |state| state.paused)
+    {
+        return;
+    }
+    // A sender can remove or replace its toast before the controller next runs.
+    if let Ok(Some(notice)) = read() {
+        if let Ok(mut inbox) = inbox.lock() {
+            if inbox.push(notice)
+                && unsafe { PostMessageW(HWND(hwnd as *mut _), NEW_NOTICE, WPARAM(0), LPARAM(0)) }
+                    .is_err()
+            {
+                inbox.notices.clear();
+            }
+        }
     }
 }
 
@@ -250,4 +344,39 @@ fn compact(text: &HSTRING, max: usize) -> String {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_the_system_toast_does_not_remove_its_pending_card() {
+        let mut first = Notice::sample(0);
+        first.id = Some(1);
+        let inbox = Mutex::new(Inbox {
+            notices: VecDeque::from([first]),
+            paused: false,
+        });
+        capture_change(&inbox, 0, UserNotificationChangedKind::Removed, || {
+            panic!("read removed toast")
+        });
+        assert_eq!(inbox.lock().unwrap().notices.front().unwrap().id, Some(1));
+    }
+
+    #[test]
+    fn captures_distinct_messages_on_the_same_id_and_bounds_a_burst() {
+        let mut inbox = Inbox::default();
+        for index in [0, 0, 1, 2, 3] {
+            let mut notice = Notice::sample(index);
+            notice.id = Some(1);
+            inbox.push(notice);
+        }
+        let titles: Vec<_> = inbox
+            .notices
+            .iter()
+            .map(|notice| notice.title.as_str())
+            .collect();
+        assert_eq!(titles, ["日程提醒", "周宁 · 设计组", "构建通知"]);
+    }
 }

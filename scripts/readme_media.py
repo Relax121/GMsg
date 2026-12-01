@@ -1,10 +1,11 @@
 """Compose documented sample cards and the real settings window on a staged desktop."""
+import csv
 import os
 import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,9 +54,12 @@ def stage():
         "## 生命周期", "", "进入 → 停留 → 淡出", "",
         "鼠标移入时暂存剩余时长。", "移出后恢复倒计时。", "",
         "## 压力场景", "", "当新消息快速连续到达时，优先显示最新消息。",
+        "确认正文后把修改同步到发布清单，再交给下一位审阅者。",
+        "若还有问题，记录所在章节、复现步骤和下次确认时间。",
+        "交付前核对附件、会议链接和最后的更新时间。",
     ]
     for index, text in enumerate(code):
-        y = 106 + index * 21
+        y = 106 + index * 20
         label(draw, (250, y + 1), f"{index + 1:02}", 12, "#72869b", mono=True)
         label(draw, (282, y), text, 14, "#a2dfcb" if text.startswith("#") else "#a7bed2")
     draw.rectangle((0, 507, 960, 540), fill="#111d2b")
@@ -73,31 +77,40 @@ def paste(image, card, x, y, opacity=1.0):
     image.alpha_composite(card, (x, y))
 
 
-def stack(frames, cards, background):
-    base = 490
-    for frame in range(77):
-        scene = background.copy()
-        time = frame * 70
-        arrivals = [index for index, start in enumerate((280, 980, 1680, 2550)) if time >= start]
-        waiting = len(arrivals) == 4 and time < 2690
-        if waiting:
-            arrivals.pop()
-        elif len(arrivals) == 4:
-            arrivals.pop(0)
-        for slot, index in enumerate(reversed(arrivals)):
-            start = (280, 980, 1680, 2690)[index]
-            age = max(0, time - start)
-            enter = min(1, age / 160)
-            fade = min(1, max(0, (start + 2360 - time) / 210))
-            if index == 0 and waiting:
-                fade = (2690 - time) / 140
-            if fade <= 0:
-                continue
-            card = cards[index]
-            x = 944 - card.width
-            y = base - card.height - slot * (card.height + 7) + round(10 * (1 - enter) ** 3)
-            paste(scene, card, x, y, min(enter, fade))
-        frames.append(scene.convert("RGB"))
+def stack(timeline, cards, background):
+    frames = []
+    duration = []
+    last = None
+    with timeline.open(newline="", encoding="utf-8") as file:
+        for stamp, *values in csv.reader(file):
+            stamp = int(stamp)
+            if last is not None:
+                duration.append(stamp - last)
+            last = stamp
+            scene = background.copy()
+            entries = [int(value) for value in values]
+            for start in range(0, len(entries), 4):
+                sample, x, y, alpha = entries[start:start + 4]
+                if alpha:
+                    paste(scene, cards[sample], x, y, alpha / 255)
+            frames.append(scene.convert("RGB"))
+    duration.append(duration[-1])
+    return frames, duration
+
+
+def comparison(background, native, compact):
+    canvas = Image.new("RGBA", (1280, 490), "#101a29")
+    draw = ImageDraw.Draw(canvas)
+    for x, title, card in [(20, "Windows 11 原生横幅", native), (650, "GMsg · 默认双行", compact)]:
+        preview = background.copy()
+        paste(preview, card, SIZE[0] - 14 - card.width, 506 - 14 - card.height)
+        preview = preview.resize((610, 343), Image.Resampling.LANCZOS)
+        draw.rounded_rectangle((x, 20, x + 609, 441), 14, fill="#16263a", outline="#344b63")
+        label(draw, (x + 16, 34), title, 21, "#ebf3fc", bold=True)
+        label(draw, (x + 420, 41), f"{card.width} × {card.height} DIP", 15, "#a8c0d7")
+        canvas.alpha_composite(preview, (x, 77))
+    label(draw, (22, 455), "同一条合成消息 · 相同工作区和比例 · Windows 横幅尺寸取自本机截图", 15, "#a8c0d7")
+    return canvas.convert("RGB")
 
 
 def matrix(images):
@@ -126,10 +139,15 @@ def main(staged):
     MEDIA.mkdir(parents=True, exist_ok=True)
     cards = [[native_image(staged / f"card-{variant}-{sample}.bgra") for sample in range(4)] for variant in range(5)]
     panel = native_image(staged / "settings.bgra")
+    border = Image.new("RGB", panel.size)
+    frame = ImageChops.difference(panel.convert("RGB"), border).getbbox()
+    if frame:
+        panel = panel.crop(frame)
     background = stage()
-    frames = []
-    stack(frames, cards[0], background)
-    frames[0].save(MEDIA / "live.gif", save_all=True, append_images=frames[1:], duration=70, loop=0, optimize=True)
+    frames, durations = stack(staged / "stack.csv", cards[0], background)
+    frames[0].save(MEDIA / "live.gif", save_all=True, append_images=frames[1:], duration=durations, loop=0, optimize=True)
+    with Image.open(MEDIA / "native-toast.png") as native:
+        comparison(background, native.convert("RGBA"), cards[0][0]).save(MEDIA / "native-comparison.png", optimize=True)
     matrix([group[0] for group in cards]).save(MEDIA / "sizes.png", optimize=True)
     large = background.copy()
     paste(large, cards[2][0], 944 - cards[2][0].width, 440)

@@ -2,7 +2,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Glance Notify Setup requires Windows 11.");
+    eprintln!("GMsg Setup requires Windows 11.");
 }
 
 #[cfg(windows)]
@@ -39,8 +39,8 @@ mod installer {
 
     const PACKAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/setup.msix"));
     const CERTIFICATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/publisher.cer"));
-    const TITLE: PCWSTR = w!("掠影安装程序");
-    const PUBLISHER: &str = match option_env!("GLANCE_SETUP_PUBLISHER") {
+    const TITLE: PCWSTR = w!("GMsg 安装程序");
+    const PUBLISHER: &str = match option_env!("GMSG_SETUP_PUBLISHER") {
         Some(value) => value,
         None => "CN=Glance Notify Local Test",
     };
@@ -191,7 +191,7 @@ mod installer {
             if outcome? != 0 || !publisher_is_trusted()? {
                 return Err(Error::new(
                     HRESULT(0x800B0109_u32 as i32),
-                    "Windows 未能信任掠影的本地签名证书。",
+                    "Windows 未能信任 GMsg 的本地签名证书。",
                 ));
             }
         }
@@ -203,10 +203,8 @@ mod installer {
     impl StagedPackage {
         fn write() -> Result<Self> {
             let stamp = unsafe { GetTickCount64() };
-            let path = std::env::temp_dir().join(format!(
-                "glance-install-{}-{stamp}.msix",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("gmsg-install-{}-{stamp}.msix", std::process::id()));
             let mut output = fs::File::create_new(&path)?;
             let staging = Self(path);
             let result = std::io::Write::write_all(&mut output, PACKAGE);
@@ -261,7 +259,7 @@ mod installer {
         }
         if launch(&manager).is_err() {
             show(
-                "安装成功。请从开始菜单打开「掠影 · Glance Notify」，点击「通知访问」。",
+                "安装成功。请从开始菜单打开「GMsg」，点击「通知访问」。",
                 MB_ICONINFORMATION,
             );
         }
@@ -277,7 +275,7 @@ mod installer {
         let family = packages
             .into_iter()
             .next()
-            .ok_or_else(|| Error::new(HRESULT(0x80070490_u32 as i32), "找不到已安装的掠影。"))?
+            .ok_or_else(|| Error::new(HRESULT(0x80070490_u32 as i32), "找不到已安装的 GMsg。"))?
             .Id()?
             .FamilyName()?;
         let aumid = HSTRING::from(format!("{family}!Glance"));
