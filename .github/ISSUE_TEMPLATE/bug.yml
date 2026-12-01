@@ -1,0 +1,16 @@
+name: Windows bug report
+description: Report a reproducible Glance Notify issue
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, app version and display scaling
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected result and observed result
+      description: Use synthetic examples for notification text.
+    validations:
+      required: true

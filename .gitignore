@@ -1,0 +1,6 @@
+/target/
+/.build-tools/
+/dist/*
+!/dist/README.md
+*.pfx
+__pycache__/

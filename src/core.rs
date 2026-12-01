@@ -1,0 +1,278 @@
+pub const LIMIT: usize = 3;
+pub const ENTER_MS: u64 = 160;
+pub const FADE_MS: u64 = 180;
+pub const OVERFLOW_MS: u64 = 120;
+pub const CLICK_GUARD_MS: u64 = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Anchor {
+    BottomRight,
+    BottomLeft,
+    TopRight,
+    TopLeft,
+    TopCenter,
+}
+
+impl Anchor {
+    pub const ALL: [Self; 5] = [
+        Self::BottomRight,
+        Self::BottomLeft,
+        Self::TopRight,
+        Self::TopLeft,
+        Self::TopCenter,
+    ];
+
+    pub fn bottom(self) -> bool {
+        matches!(self, Self::BottomRight | Self::BottomLeft)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub width: i32,
+    pub seconds: i32,
+    pub opacity: i32,
+    pub single: bool,
+    pub anchor: Anchor,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            width: 312,
+            seconds: 4,
+            opacity: 94,
+            single: false,
+            anchor: Anchor::BottomRight,
+        }
+    }
+}
+
+impl Config {
+    pub fn encode(self) -> u32 {
+        self.width as u32
+            | (self.seconds as u32) << 10
+            | (self.opacity as u32) << 14
+            | u32::from(self.single) << 21
+            | (self.anchor as u32) << 22
+    }
+
+    pub fn decode(bits: u32) -> Option<Self> {
+        let width = (bits & 1023) as i32;
+        let seconds = ((bits >> 10) & 15) as i32;
+        let opacity = ((bits >> 14) & 127) as i32;
+        let anchor = *Anchor::ALL.get(((bits >> 22) & 7) as usize)?;
+        if bits >> 25 != 0
+            || !(200..=480).contains(&width)
+            || !(2..=8).contains(&seconds)
+            || !(40..=100).contains(&opacity)
+        {
+            return None;
+        }
+        Some(Self {
+            width,
+            seconds,
+            opacity,
+            single: bits & (1 << 21) != 0,
+            anchor,
+        })
+    }
+
+    pub fn height(self) -> i32 {
+        if self.single {
+            34
+        } else {
+            50
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub fn px(dip: i32, dpi: u32) -> i32 {
+    (dip * dpi as i32 + 48) / 96
+}
+
+pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement {
+    let margin = px(14, dpi);
+    let width = px(config.width, dpi).min((work.right - work.left - 2 * margin).max(1));
+    let height = px(config.height(), dpi);
+    let offset = (height + px(7, dpi)) * slot as i32;
+    let x = match config.anchor {
+        Anchor::BottomLeft | Anchor::TopLeft => work.left + margin,
+        Anchor::TopCenter => work.left + (work.right - work.left - width) / 2,
+        _ => work.right - margin - width,
+    };
+    let y = if config.anchor.bottom() {
+        work.bottom - margin - height - offset
+    } else {
+        work.top + margin + offset
+    };
+    Placement {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Lifetime {
+    pub born: u64,
+    deadline: u64,
+    remaining: Option<u64>,
+    exit: Option<(u64, u64)>,
+}
+
+impl Lifetime {
+    pub fn new(now: u64, seconds: i32) -> Self {
+        Self {
+            born: now,
+            deadline: now + seconds as u64 * 1000,
+            remaining: None,
+            exit: None,
+        }
+    }
+
+    pub fn hover(&mut self, now: u64, inside: bool) {
+        match (self.remaining, inside, self.exit) {
+            (None, true, None) if now < self.deadline => self.remaining = Some(self.deadline - now),
+            (Some(remaining), false, None) => {
+                self.deadline = now + remaining;
+                self.remaining = None;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn evict(&mut self, now: u64) {
+        if self.exit.is_none() {
+            self.exit = Some((now, OVERFLOW_MS));
+        }
+    }
+
+    pub fn frame(&mut self, now: u64, motion: bool) -> Frame {
+        if self.exit.is_none() && self.remaining.is_none() && now >= self.deadline {
+            self.exit = Some((self.deadline, FADE_MS));
+        }
+        let enter = now.saturating_sub(self.born) as f32 / ENTER_MS as f32;
+        let slide = if motion {
+            (1.0 - enter.clamp(0.0, 1.0)).powi(3)
+        } else {
+            0.0
+        };
+        let fade = self.exit.map(|(start, duration)| {
+            1.0 - (now.saturating_sub(start) as f32 / duration as f32).min(1.0)
+        });
+        let alpha = (255.0 * enter.clamp(0.0, 1.0) * fade.unwrap_or(1.0)).round() as u8;
+        let next = if fade == Some(0.0) {
+            None
+        } else if enter < 1.0 || fade.is_some() {
+            Some(now + 16)
+        } else {
+            self.remaining.is_none().then_some(self.deadline)
+        };
+        Frame {
+            alpha,
+            slide,
+            next,
+            done: fade == Some(0.0),
+        }
+    }
+
+    pub fn can_click(self, now: u64) -> bool {
+        self.exit.is_none() && now.saturating_sub(self.born) >= CLICK_GUARD_MS
+    }
+}
+
+pub struct Frame {
+    pub alpha: u8,
+    pub slide: f32,
+    pub next: Option<u64>,
+    pub done: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_and_validate() {
+        for anchor in Anchor::ALL {
+            let config = Config {
+                width: 480,
+                seconds: 8,
+                opacity: 40,
+                single: true,
+                anchor,
+            };
+            assert_eq!(Config::decode(config.encode()), Some(config));
+        }
+        assert_eq!(Config::decode(0), None);
+        assert_eq!(Config::decode(Config::default().encode() | (1 << 27)), None);
+    }
+
+    #[test]
+    fn placement_respects_negative_monitor_coordinates_and_gravity() {
+        let work = Rect {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1040,
+        };
+        let config = Config::default();
+        let base = placement(config, work, 144, 0);
+        let second = placement(config, work, 144, 1);
+        assert_eq!(
+            (base.x, base.y, base.width, base.height),
+            (-489, 944, 468, 75)
+        );
+        assert!(second.y < base.y);
+        let top = Config {
+            anchor: Anchor::TopCenter,
+            single: true,
+            ..config
+        };
+        assert_eq!(placement(top, work, 96, 0).x, -1116);
+        assert!(placement(top, work, 96, 1).y > placement(top, work, 96, 0).y);
+    }
+
+    #[test]
+    fn hover_freezes_and_eviction_wins_over_hover() {
+        let mut life = Lifetime::new(100, 2);
+        assert!(!life.can_click(399));
+        assert!(life.can_click(400));
+        life.hover(1100, true);
+        assert_eq!(life.frame(8000, true).next, None);
+        life.hover(8000, false);
+        assert_eq!(life.frame(8001, true).next, Some(9000));
+        life.hover(8200, true);
+        life.evict(8300);
+        assert!(!life.can_click(8300));
+        assert!(life.frame(8420, true).done);
+    }
+
+    #[test]
+    fn animation_releases_its_timer_after_settling() {
+        let mut life = Lifetime::new(1, 3);
+        assert!(life.frame(1, true).slide > 0.0);
+        assert_eq!(life.frame(1, false).slide, 0.0);
+        assert_eq!(life.frame(161, true).next, Some(3001));
+        assert_eq!(life.frame(3091, true).alpha, 128);
+        assert!(life.frame(3181, true).done);
+    }
+}

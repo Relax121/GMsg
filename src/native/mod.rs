@@ -1,0 +1,1177 @@
+mod listener;
+mod render;
+mod settings;
+
+use std::{cell::RefCell, mem::size_of, path::Path, ptr};
+use windows::{
+    core::{w, Result, PCWSTR},
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        System::{
+            LibraryLoader::GetModuleHandleW, ProcessStatus::EmptyWorkingSet, Registry::*,
+            SystemInformation::GetTickCount64, Threading::GetCurrentProcess, WinRT::*,
+        },
+        UI::{
+            Accessibility::*, Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*,
+            Shell::*, WindowsAndMessaging::*,
+        },
+    },
+    UI::Shell::FocusSessionManager,
+};
+
+use crate::core::{self, px, Config, Lifetime, Placement, Rect, LIMIT};
+use listener::{Listener, Notice};
+
+const CLASS: PCWSTR = w!("GlanceNotify.Controller.1");
+const NAME: PCWSTR = w!("掠影 · Glance Notify");
+const PACKAGE_NAME: PCWSTR = w!("掠影 · Glance Notify (MSIX)");
+const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
+const PREFERENCES: PCWSTR = w!("Preferences");
+const TIMER: usize = 1;
+const TRAY: u32 = WM_APP + 1;
+const NEW_NOTICE: u32 = WM_APP + 2;
+const ACCESS_CHANGED: u32 = WM_APP + 3;
+const CHANGED: u32 = WM_APP + 4;
+const CLOSED_SETTINGS: u32 = WM_APP + 5;
+const SEND_DEMO: u32 = WM_APP + 6;
+const REQUEST_ACCESS: u32 = WM_APP + 7;
+const CARD_EVENT: u32 = WM_APP + 8;
+const OPEN_SETTINGS: u32 = WM_APP + 9;
+const TOGGLE_PAUSE: u32 = WM_APP + 10;
+const FOREGROUND_CHANGED: u32 = WM_APP + 11;
+const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
+
+thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
+
+pub fn run() -> i32 {
+    let mut args = std::env::args_os().skip(1);
+    let command = args.next();
+    let command = command
+        .as_deref()
+        .and_then(|arg| arg.to_str())
+        .unwrap_or("");
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if RoInitialize(RO_INIT_SINGLETHREADED).is_err() {
+            return 1;
+        }
+        let result = match command {
+            "--export-media" => args
+                .next()
+                .map(|path| export_media(Path::new(&path)))
+                .unwrap_or(2),
+            "--demo" | "--background" | "--settings" | "--quit" | "--toggle" | "" => {
+                desktop(command).map(|_| 0).unwrap_or(1)
+            }
+            _ => 2,
+        };
+        RoUninitialize();
+        result
+    }
+}
+
+unsafe fn desktop(command: &str) -> Result<()> {
+    let action = match command {
+        "--demo" => SEND_DEMO,
+        "--quit" => WM_CLOSE,
+        "--toggle" => TOGGLE_PAUSE,
+        "--background" => 0,
+        _ => OPEN_SETTINGS,
+    };
+    let name = if Listener::packaged() {
+        PACKAGE_NAME
+    } else {
+        NAME
+    };
+    if let Ok(existing) = FindWindowW(CLASS, name) {
+        if action != 0 {
+            if action == OPEN_SETTINGS {
+                let mut process = 0;
+                GetWindowThreadProcessId(existing, Some(&mut process));
+                let _ = AllowSetForegroundWindow(process);
+            }
+            PostMessageW(existing, action, WPARAM(0), LPARAM(0))?;
+        }
+        return Ok(());
+    }
+    if matches!(action, WM_CLOSE | TOGGLE_PAUSE) {
+        return Ok(());
+    }
+    register_classes();
+    let hwnd = CreateWindowExW(
+        WINDOW_EX_STYLE::default(),
+        CLASS,
+        name,
+        WS_OVERLAPPED,
+        0,
+        0,
+        0,
+        0,
+        None,
+        None,
+        instance(),
+        None,
+    )?;
+    APP.with_borrow_mut(|state| *state = Some(App::new(hwnd)));
+    if action != 0 {
+        let _ = PostMessageW(hwnd, action, WPARAM(0), LPARAM(0));
+    }
+    let mut message = MSG::default();
+    loop {
+        let status = GetMessageW(&mut message, None, 0, 0).0;
+        if status <= 0 {
+            break;
+        }
+        let panel = APP.with_borrow(|app| app.as_ref().map(|app| app.panel).unwrap_or_default());
+        if panel.is_invalid() || !IsDialogMessageW(panel, &mut message).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    APP.with_borrow_mut(|state| {
+        state.take();
+    });
+    Ok(())
+}
+
+pub fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain([0]).collect()
+}
+
+pub fn instance() -> HINSTANCE {
+    HINSTANCE(unsafe { GetModuleHandleW(None) }.unwrap_or_default().0)
+}
+
+unsafe fn register_classes() {
+    let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
+    let classes: [(PCWSTR, WNDPROC, HBRUSH); 3] = [
+        (CLASS, Some(controller), HBRUSH::default()),
+        (render::CLASS, Some(card), HBRUSH::default()),
+        (
+            settings::CLASS,
+            Some(settings::procedure),
+            GetSysColorBrush(COLOR_BTNFACE),
+        ),
+    ];
+    for (name, procedure, brush) in classes {
+        let icon = if name == settings::CLASS {
+            app_icon()
+        } else {
+            HICON::default()
+        };
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: procedure,
+            hInstance: instance(),
+            hCursor: cursor,
+            hIcon: icon,
+            hbrBackground: brush,
+            lpszClassName: name,
+            ..Default::default()
+        });
+    }
+}
+
+unsafe extern "system" fn controller(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_DESTROY {
+        PostQuitMessage(0);
+        return LRESULT(0);
+    }
+    if msg == TRAY && matches!(lparam.0 as u16 as u32, WM_CONTEXTMENU | WM_RBUTTONUP) {
+        let paused = APP.with_borrow(|state| state.as_ref().is_some_and(|app| app.paused));
+        tray_menu(hwnd, paused);
+        return LRESULT(0);
+    }
+    let handled = APP.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return false;
+        };
+        state
+            .as_mut()
+            .is_some_and(|app| app.message(msg, wparam, lparam))
+    });
+    if handled {
+        LRESULT(0)
+    } else {
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
+unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_NCCREATE {
+        let create = &*(lparam.0 as *const CREATESTRUCTW);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+    }
+    let controller = HWND(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut _);
+    let notify = |event| {
+        let _ = PostMessageW(
+            controller,
+            CARD_EVENT,
+            WPARAM(hwnd.0 as usize),
+            LPARAM(event),
+        );
+    };
+    match msg {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_MOUSEMOVE => {
+            if GetPropW(hwnd, w!("GlanceNotify.Hover")).is_invalid() {
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                if TrackMouseEvent(&mut track).is_ok() {
+                    let _ = SetPropW(hwnd, w!("GlanceNotify.Hover"), HANDLE(1usize as *mut _));
+                    notify(1);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            let _ = RemovePropW(hwnd, w!("GlanceNotify.Hover"));
+            notify(2);
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            notify(5);
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            notify(3);
+            LRESULT(0)
+        }
+        WM_RBUTTONUP => {
+            notify(4);
+            LRESULT(0)
+        }
+        WM_NCDESTROY => {
+            let _ = RemovePropW(hwnd, w!("GlanceNotify.Hover"));
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+struct Card {
+    hwnd: HWND,
+    notice: Notice,
+    life: Lifetime,
+    surface: Option<(i32, i32, u32, Config, render::Bitmap)>,
+    presented: Option<(i32, i32, u8)>,
+    left_down: bool,
+}
+
+impl Card {
+    fn new(owner: HWND, config: Config, notice: Notice, now: u64, preview: bool) -> Result<Self> {
+        let mut extended = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        if preview {
+            extended |= WS_EX_TRANSPARENT;
+        }
+        let hwnd = unsafe {
+            CreateWindowExW(
+                extended,
+                render::CLASS,
+                w!("掠影通知"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                instance(),
+                Some(owner.0.cast_const()),
+            )?
+        };
+        Ok(Self {
+            hwnd,
+            notice,
+            life: Lifetime::new(now, config.seconds),
+            surface: None,
+            presented: None,
+            left_down: false,
+        })
+    }
+
+    fn present(
+        &mut self,
+        canvas: &render::Canvas,
+        place: Placement,
+        dpi: u32,
+        config: Config,
+        alpha: u8,
+        slide: f32,
+    ) -> Result<()> {
+        let key = (place.width, place.height, dpi, config);
+        let repaint = self
+            .surface
+            .as_ref()
+            .is_none_or(|(w, h, d, old, _)| (*w, *h, *d, *old) != key);
+        if repaint {
+            self.surface = Some((
+                key.0,
+                key.1,
+                key.2,
+                key.3,
+                canvas.paint(place, dpi, config, &self.notice)?,
+            ));
+        }
+        let shift = (slide * px(10, dpi) as f32).round() as i32
+            * if config.anchor.bottom() { 1 } else { -1 };
+        let frame = (place.x, place.y + shift, alpha);
+        if repaint || self.presented != Some(frame) {
+            if let Some((_, _, _, _, surface)) = self.surface.as_ref() {
+                surface.present(self.hwnd, frame.0, frame.1, frame.2)?;
+            }
+            if self.presented.is_none() {
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                }
+                self.life = Lifetime::new(tick(), config.seconds);
+            }
+            self.presented = Some(frame);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Card {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+struct App {
+    hwnd: HWND,
+    panel: HWND,
+    config: Config,
+    persisted: Config,
+    listener: Option<Listener>,
+    status: &'static str,
+    requesting: bool,
+    paused: bool,
+    canvas: Option<render::Canvas>,
+    animated: bool,
+    cards: [Option<Card>; LIMIT],
+    pending: Option<Notice>,
+    preview: Option<Card>,
+    preview_end: Option<u64>,
+    monitor: HMONITOR,
+    area: Option<(Rect, u32)>,
+    motion: bool,
+    hooked: HWINEVENTHOOK,
+    tray: NOTIFYICONDATAW,
+    taskbar_created: u32,
+    sample: usize,
+}
+
+impl App {
+    fn new(hwnd: HWND) -> Self {
+        let config = read_config();
+        let mut app = Self {
+            hwnd,
+            panel: HWND::default(),
+            config,
+            persisted: config,
+            listener: Listener::packaged().then(|| Listener::new().ok()).flatten(),
+            status: "便携预览 · 安装 MSIX 后可监听系统通知",
+            requesting: false,
+            paused: false,
+            canvas: None,
+            animated: false,
+            cards: [const { None }; LIMIT],
+            pending: None,
+            preview: None,
+            preview_end: None,
+            monitor: HMONITOR::default(),
+            area: None,
+            motion: animations_enabled(),
+            hooked: HWINEVENTHOOK::default(),
+            tray: NOTIFYICONDATAW::default(),
+            taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
+            sample: 0,
+        };
+        app.add_tray();
+        app.access();
+        trim();
+        app
+    }
+
+    fn message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+        match msg {
+            WM_CLOSE => unsafe {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
+                let _ = DestroyWindow(self.hwnd);
+            },
+            WM_TIMER if wparam.0 == TIMER => self.refresh(),
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {
+                self.motion = animations_enabled();
+                self.area = None;
+                self.suppress_existing();
+            }
+            TRAY => match lparam.0 as u16 as u32 {
+                NIN_SELECT | NIN_KEYSELECT | WM_LBUTTONUP => self.show_settings(),
+                _ => {}
+            },
+            OPEN_SETTINGS => self.show_settings(),
+            SEND_DEMO => {
+                let notice = Notice::sample(self.sample);
+                self.sample = self.sample.wrapping_add(1);
+                self.push(notice);
+            }
+            TOGGLE_PAUSE => self.toggle_pause(),
+            REQUEST_ACCESS => self.request_access(),
+            ACCESS_CHANGED => {
+                if let Some(listener) = self.listener.as_mut() {
+                    listener.permission_result();
+                }
+                self.requesting = false;
+                self.access();
+            }
+            NEW_NOTICE => self.notification(wparam.0 as u32, lparam.0 != 0),
+            CHANGED => {
+                if let Some(config) = Config::decode(wparam.0 as u32) {
+                    self.config = config;
+                    if lparam.0 != 1 {
+                        self.persist();
+                    }
+                    self.live_preview(lparam.0 == 1);
+                }
+            }
+            CLOSED_SETTINGS if wparam.0 == self.panel.0 as usize => {
+                self.panel = HWND::default();
+                self.preview = None;
+                self.preview_end = None;
+                self.persist();
+                self.refresh();
+                if self.canvas.is_none() {
+                    trim();
+                }
+            }
+            CARD_EVENT => self.card_input(HWND(wparam.0 as *mut _), lparam.0),
+            FOREGROUND_CHANGED => self.suppress_existing(),
+            _ if msg == self.taskbar_created && msg != 0 => self.add_tray(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn show_settings(&mut self) {
+        self.access();
+        if self.panel.is_invalid() {
+            self.panel = settings::show(self.hwnd, self.config, self.status).unwrap_or_default();
+        }
+        if !self.panel.is_invalid() {
+            unsafe {
+                let _ = ShowWindow(self.panel, SW_RESTORE);
+                let _ = SetForegroundWindow(self.panel);
+            }
+        }
+    }
+
+    fn access(&mut self) {
+        let status = match self
+            .listener
+            .as_mut()
+            .map(|listener| listener.attach(self.hwnd))
+        {
+            Some(Ok(true)) => "已连接 Windows 系统通知",
+            Some(Ok(false)) => "请允许通知访问，或在 Windows 隐私设置中授权",
+            Some(Err(_)) => "通知订阅失败，请检查权限后重试",
+            None if Listener::packaged() => "此 Windows 会话暂时无法访问通知服务",
+            None => "便携预览 · 安装 MSIX 后可监听系统通知",
+        };
+        self.set_status(status);
+    }
+
+    fn set_status(&mut self, status: &'static str) {
+        self.status = status;
+        if !self.panel.is_invalid() {
+            settings::set_status(self.panel, status);
+        }
+    }
+
+    fn request_access(&mut self) {
+        if let Some(listener) = self.listener.as_mut() {
+            if self.requesting {
+                return;
+            }
+            if self.status == "已连接 Windows 系统通知" {
+                return;
+            }
+            if listener.request(self.hwnd).is_ok() {
+                self.requesting = true;
+                self.set_status("正在等待 Windows 通知访问权限…");
+            } else {
+                self.set_status("权限请求失败，请在 Windows 隐私设置中检查通知访问");
+            }
+        }
+    }
+
+    fn notification(&mut self, id: u32, added: bool) {
+        if !added {
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|notice| notice.id == Some(id))
+            {
+                self.pending = None;
+            }
+            for card in &mut self.cards {
+                if card.as_ref().is_some_and(|card| card.notice.id == Some(id)) {
+                    *card = None;
+                }
+            }
+            self.refresh();
+            return;
+        }
+        if self.paused || quiet() {
+            return;
+        }
+        if self
+            .cards
+            .iter()
+            .flatten()
+            .any(|card| card.notice.id == Some(id))
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|notice| notice.id == Some(id))
+        {
+            return;
+        }
+        if let Some(notice) = self
+            .listener
+            .as_ref()
+            .and_then(|listener| listener.read(id).ok().flatten())
+        {
+            self.push(notice);
+        }
+    }
+
+    fn push(&mut self, notice: Notice) {
+        let now = tick();
+        if self.cards[0].is_none() && self.preview.is_none() {
+            self.monitor = active_monitor(HWND::default());
+            self.area = None;
+        }
+        let limit = LIMIT - usize::from(self.preview.is_some());
+        if let Some(oldest) = self.cards[limit - 1].as_mut() {
+            oldest.life.evict(now);
+            self.pending = Some(notice);
+        } else {
+            self.insert(notice, now);
+        }
+        self.refresh();
+    }
+
+    fn insert(&mut self, notice: Notice, now: u64) {
+        if let Ok(card) = Card::new(self.hwnd, self.config, notice, now, false) {
+            self.cards.rotate_right(1);
+            self.cards[0] = Some(card);
+        }
+    }
+
+    fn live_preview(&mut self, dragging: bool) {
+        let now = tick();
+        self.monitor = active_monitor(self.panel);
+        self.area = None;
+        if self.preview.is_none() {
+            self.cards[LIMIT - 1] = None;
+            self.preview = Card::new(self.hwnd, self.config, Notice::sample(0), now, true).ok();
+        }
+        self.preview_end = if dragging {
+            None
+        } else {
+            Some(now + self.config.seconds as u64 * 1000 + core::FADE_MS)
+        };
+        self.refresh();
+    }
+
+    fn card_input(&mut self, hwnd: HWND, event: isize) {
+        let now = tick();
+        for slot in &mut self.cards {
+            let Some(card) = slot.as_mut().filter(|card| card.hwnd == hwnd) else {
+                continue;
+            };
+            match event {
+                1 | 2 => {
+                    card.life.hover(now, event == 1);
+                    if event == 2 {
+                        card.left_down = false;
+                    }
+                }
+                3 => {
+                    if std::mem::take(&mut card.left_down)
+                        && card.life.can_click(now)
+                        && card.notice.id.is_some()
+                        && card.notice.open()
+                    {
+                        *slot = None;
+                    }
+                }
+                5 => card.left_down = card.life.can_click(now),
+                4 => *slot = None,
+                _ => {}
+            }
+            break;
+        }
+        self.refresh();
+    }
+
+    fn suppress_existing(&mut self) {
+        if self
+            .cards
+            .iter()
+            .flatten()
+            .any(|card| card.notice.id.is_some())
+            && quiet()
+        {
+            for card in &mut self.cards {
+                if card.as_ref().is_some_and(|card| card.notice.id.is_some()) {
+                    *card = None;
+                }
+            }
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|notice| notice.id.is_some())
+            {
+                self.pending = None;
+            }
+        }
+        self.refresh();
+    }
+
+    fn refresh(&mut self) {
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER);
+        }
+        let now = tick();
+        if self.preview_end.is_some_and(|end| now >= end) {
+            self.preview = None;
+            self.preview_end = None;
+        }
+        let mut next = self.preview_end;
+        for card in &mut self.cards {
+            if card
+                .as_mut()
+                .is_some_and(|card| card.life.frame(now, self.motion).done)
+            {
+                *card = None;
+            }
+        }
+        self.compact();
+        let limit = LIMIT - usize::from(self.preview.is_some());
+        if self.cards[limit - 1].is_none() {
+            if let Some(notice) = self.pending.take() {
+                self.insert(notice, now);
+            }
+        }
+        if self.cards[0].is_none() && self.preview.is_none() {
+            self.release();
+            return;
+        }
+        if self.area.is_none() {
+            let selected = monitor_area(self.monitor);
+            self.area = selected.or_else(|| monitor_area(active_monitor(HWND::default())));
+        }
+        if self.canvas.is_none() {
+            self.canvas = render::Canvas::new().ok();
+        }
+        let (Some((work, dpi)), Some(canvas)) = (self.area, self.canvas.as_ref()) else {
+            self.clear();
+            return;
+        };
+        let preview_slot = usize::from(self.preview.is_some());
+        let mut animating = false;
+        for (index, card) in self.cards.iter_mut().enumerate() {
+            let Some(value) = card.as_mut() else {
+                break;
+            };
+            let frame = value.life.frame(now, self.motion);
+            let place = core::placement(self.config, work, dpi, index + preview_slot);
+            if value
+                .present(canvas, place, dpi, self.config, frame.alpha, frame.slide)
+                .is_err()
+            {
+                *card = None;
+                continue;
+            }
+            earlier(&mut next, frame.next);
+            animating |= frame.next.is_some_and(|deadline| deadline <= now + 16);
+        }
+        if let Some(card) = self.preview.as_mut() {
+            let life = self.preview_end.map_or(255, |end| {
+                (end.saturating_sub(now).min(core::FADE_MS) * 255 / core::FADE_MS) as u8
+            });
+            let place = core::placement(self.config, work, dpi, 0);
+            if card
+                .present(canvas, place, dpi, self.config, life, 0.0)
+                .is_err()
+            {
+                self.preview = None;
+                self.preview_end = None;
+            } else if life < 255 {
+                earlier(&mut next, Some(now + 16));
+            } else if let Some(end) = self.preview_end {
+                earlier(&mut next, Some(end - core::FADE_MS));
+            }
+        }
+        self.compact();
+        if self.cards[0].is_none() && self.preview.is_none() {
+            self.clear();
+            return;
+        }
+        let has_real = self
+            .cards
+            .iter()
+            .flatten()
+            .any(|card| card.notice.id.is_some());
+        self.watch_foreground(has_real);
+        if self.animated && !animating && self.panel.is_invalid() && self.preview.is_none() {
+            trim();
+        }
+        self.animated = animating;
+        if let Some(next) = next {
+            let delay = next.saturating_sub(tick()).clamp(10, u32::MAX as u64) as u32;
+            unsafe {
+                SetTimer(self.hwnd, TIMER, delay, None);
+            }
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut write = 0;
+        for index in 0..LIMIT {
+            if self.cards[index].is_some() {
+                self.cards.swap(write, index);
+                write += 1;
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.cards = [const { None }; LIMIT];
+        self.preview = None;
+        self.pending = None;
+        self.preview_end = None;
+        self.release();
+    }
+
+    fn release(&mut self) {
+        self.watch_foreground(false);
+        self.area = None;
+        self.animated = false;
+        if self.canvas.take().is_some() && self.panel.is_invalid() {
+            trim();
+        }
+    }
+
+    fn watch_foreground(&mut self, enabled: bool) {
+        unsafe {
+            if enabled && self.hooked.is_invalid() {
+                self.hooked = SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(foreground_event),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                );
+            } else if !enabled && !self.hooked.is_invalid() {
+                let _ = UnhookWinEvent(self.hooked);
+                self.hooked = HWINEVENTHOOK::default();
+            }
+        }
+    }
+
+    fn persist(&mut self) {
+        if self.config == self.persisted {
+            return;
+        }
+        let value = self.config.encode();
+        let status = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                REGISTRY,
+                PREFERENCES,
+                REG_DWORD.0,
+                Some(ptr::from_ref(&value).cast()),
+                size_of::<u32>() as u32,
+            )
+        };
+        if status == ERROR_SUCCESS {
+            self.persisted = self.config;
+        }
+    }
+
+    fn add_tray(&mut self) {
+        unsafe {
+            let mut data = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: 1,
+                uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+                uCallbackMessage: TRAY,
+                hIcon: app_icon(),
+                ..Default::default()
+            };
+            for (cell, value) in data
+                .szTip
+                .iter_mut()
+                .zip("掠影 · Glance Notify".encode_utf16())
+            {
+                *cell = value;
+            }
+            let _ = Shell_NotifyIconW(NIM_ADD, &data);
+            data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+            let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
+            self.tray = data;
+        }
+    }
+
+    fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        if self.paused {
+            self.clear();
+        }
+        self.refresh();
+    }
+}
+
+fn app_icon() -> HICON {
+    static ICON: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    HICON(*ICON.get_or_init(|| unsafe {
+        let data = include_bytes!("../../docs/media/tray.png");
+        CreateIconFromResourceEx(data, true, 0x0003_0000, 32, 32, IMAGE_FLAGS(0))
+            .or_else(|_| LoadIconW(None, IDI_INFORMATION))
+            .unwrap_or_default()
+            .0 as usize
+    }) as *mut _)
+}
+
+unsafe fn tray_menu(hwnd: HWND, paused: bool) {
+    let Ok(menu) = CreatePopupMenu() else {
+        return;
+    };
+    let _ = AppendMenuW(menu, MF_STRING, 1, w!("通知设置"));
+    let _ = AppendMenuW(menu, MF_STRING, 2, w!("发送样张"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        3,
+        if paused {
+            w!("恢复通知")
+        } else {
+            w!("暂停通知")
+        },
+    );
+    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+    let _ = AppendMenuW(menu, MF_STRING, 4, w!("退出"));
+    let mut cursor = POINT::default();
+    let _ = GetCursorPos(&mut cursor);
+    let _ = SetForegroundWindow(hwnd);
+    let command = TrackPopupMenu(
+        menu,
+        TPM_RIGHTBUTTON | TPM_RETURNCMD,
+        cursor.x,
+        cursor.y,
+        0,
+        hwnd,
+        None,
+    )
+    .0;
+    let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+    let _ = DestroyMenu(menu);
+    let msg = match command {
+        1 => OPEN_SETTINGS,
+        2 => SEND_DEMO,
+        3 => TOGGLE_PAUSE,
+        4 => WM_CLOSE,
+        _ => return,
+    };
+    let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.clear();
+        if !self.panel.is_invalid() {
+            unsafe {
+                let _ = DestroyWindow(self.panel);
+            }
+        }
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
+        }
+    }
+}
+
+unsafe extern "system" fn foreground_event(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    let window = APP.with(|state| {
+        state
+            .try_borrow()
+            .ok()
+            .and_then(|state| state.as_ref().map(|app| app.hwnd))
+    });
+    if let Some(hwnd) = window {
+        let _ = PostMessageW(hwnd, FOREGROUND_CHANGED, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn tick() -> u64 {
+    unsafe { GetTickCount64() }
+}
+fn trim() {
+    unsafe {
+        let _ = EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
+fn earlier(next: &mut Option<u64>, candidate: Option<u64>) {
+    if let Some(candidate) = candidate {
+        *next = Some(next.map_or(candidate, |now| now.min(candidate)));
+    }
+}
+
+fn read_config() -> Config {
+    let mut data = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            REGISTRY,
+            PREFERENCES,
+            RRF_RT_REG_DWORD,
+            None,
+            Some(ptr::from_mut(&mut data).cast()),
+            Some(&mut size),
+        )
+    };
+    if status == ERROR_SUCCESS && size == size_of::<u32>() as u32 {
+        Config::decode(data).unwrap_or_default()
+    } else {
+        Config::default()
+    }
+}
+
+fn animations_enabled() -> bool {
+    let mut enabled = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(ptr::from_mut(&mut enabled).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    enabled.as_bool()
+}
+
+fn active_monitor(window: HWND) -> HMONITOR {
+    unsafe {
+        let window = if window.is_invalid() {
+            GetForegroundWindow()
+        } else {
+            window
+        };
+        if !window.is_invalid() {
+            return MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        }
+        let mut cursor = POINT::default();
+        let _ = GetCursorPos(&mut cursor);
+        MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY)
+    }
+}
+
+fn monitor_area(monitor: HMONITOR) -> Option<(Rect, u32)> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let (mut dpi, mut dy) = (96, 96);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+        let mut work = info.rcWork;
+        if info.dwFlags & MONITORINFOF_PRIMARY != 0 {
+            let _ = SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some(ptr::from_mut(&mut work).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            );
+        }
+        for edge in [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM] {
+            let mut bar = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                uEdge: edge as u32,
+                rc: info.rcMonitor,
+                ..Default::default()
+            };
+            let handle = HWND(SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) as *mut _);
+            if handle.is_invalid() {
+                continue;
+            }
+            let mut area = RECT::default();
+            let inset = GetWindowRect(handle, &mut area)
+                .ok()
+                .map(|()| {
+                    if edge == ABE_LEFT || edge == ABE_RIGHT {
+                        area.right - area.left
+                    } else {
+                        area.bottom - area.top
+                    }
+                })
+                .filter(|inset| *inset > 3)
+                .unwrap_or_else(|| px(48, dpi))
+                .min(px(120, dpi));
+            match edge {
+                ABE_LEFT => work.left = work.left.max(info.rcMonitor.left + inset),
+                ABE_TOP => work.top = work.top.max(info.rcMonitor.top + inset),
+                ABE_RIGHT => work.right = work.right.min(info.rcMonitor.right - inset),
+                _ => work.bottom = work.bottom.min(info.rcMonitor.bottom - inset),
+            }
+        }
+        Some((
+            Rect {
+                left: work.left,
+                top: work.top,
+                right: work.right,
+                bottom: work.bottom,
+            },
+            dpi,
+        ))
+    }
+}
+
+fn quiet() -> bool {
+    unsafe {
+        if SHQueryUserNotificationState().is_ok_and(|state| state != QUNS_ACCEPTS_NOTIFICATIONS) {
+            return true;
+        }
+        if FocusSessionManager::IsSupported().unwrap_or(false)
+            && FocusSessionManager::GetDefault()
+                .and_then(|manager| manager.IsFocusActive())
+                .unwrap_or(false)
+        {
+            return true;
+        }
+        let foreground = GetForegroundWindow();
+        if foreground.is_invalid()
+            || foreground == GetShellWindow()
+            || foreground == GetDesktopWindow()
+        {
+            return false;
+        }
+        let mut class = [0u16; 64];
+        let size = GetClassNameW(foreground, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..size]);
+        if matches!(
+            class.as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow"
+        ) {
+            return true;
+        }
+        if IsZoomed(foreground).as_bool()
+            && WINDOW_STYLE(GetWindowLongW(foreground, GWL_STYLE) as u32).contains(WS_CAPTION)
+        {
+            return false;
+        }
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let mut window = RECT::default();
+        if GetWindowRect(foreground, &mut window).is_err()
+            || !GetMonitorInfoW(active_monitor(foreground), &mut monitor).as_bool()
+        {
+            return false;
+        }
+        let screen = monitor.rcMonitor;
+        window.left <= screen.left
+            && window.top <= screen.top
+            && window.right >= screen.right
+            && window.bottom >= screen.bottom
+    }
+}
+
+fn export_media(directory: &Path) -> i32 {
+    let export = || -> std::result::Result<(), Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(directory)?;
+        let canvas = render::Canvas::new()?;
+        for (index, config) in [
+            Config::default(),
+            Config {
+                width: 220,
+                ..Config::default()
+            },
+            Config {
+                width: 420,
+                ..Config::default()
+            },
+            Config {
+                single: true,
+                ..Config::default()
+            },
+            Config {
+                opacity: 65,
+                ..Config::default()
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for sample in 0..4 {
+                let place = Placement {
+                    x: 0,
+                    y: 0,
+                    width: config.width,
+                    height: config.height(),
+                };
+                canvas
+                    .paint(place, 96, config, &Notice::sample(sample))?
+                    .export(&directory.join(format!("card-{index}-{sample}.bgra")))?;
+            }
+        }
+        unsafe {
+            register_classes();
+            let hwnd = settings::show(
+                HWND::default(),
+                Config::default(),
+                "便携预览 · 安装 MSIX 后可监听系统通知",
+            )?;
+            let image = render::Bitmap::capture(hwnd);
+            let _ = DestroyWindow(hwnd);
+            image?.export(&directory.join("settings.bgra"))?;
+        }
+        Ok(())
+    };
+    match export() {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = std::fs::write(directory.join("error.txt"), error.to_string());
+            1
+        }
+    }
+}

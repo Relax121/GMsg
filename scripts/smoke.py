@@ -1,0 +1,167 @@
+"""Exercise the portable build in a Windows desktop session using synthetic cards."""
+import ctypes as ct
+import ctypes.wintypes as wt
+import json
+import platform
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+USER = ct.WinDLL("user32", use_last_error=True)
+KERNEL = ct.WinDLL("kernel32", use_last_error=True)
+PSAPI = ct.WinDLL("psapi", use_last_error=True)
+CONTROLLER = "GlanceNotify.Controller.1"
+PANEL = "GlanceNotify.Settings"
+CARD = "GlanceNotify.Card"
+WNDENUMPROC = ct.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+
+def bind(dll, name, result, *args):
+    method = getattr(dll, name)
+    method.restype = result
+    method.argtypes = args
+    return method
+
+
+enum_windows = bind(USER, "EnumWindows", wt.BOOL, WNDENUMPROC, wt.LPARAM)
+get_class = bind(USER, "GetClassNameW", ct.c_int, wt.HWND, wt.LPWSTR, ct.c_int)
+get_pid = bind(USER, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
+get_style = bind(USER, "GetWindowLongPtrW", ct.c_ssize_t, wt.HWND, ct.c_int)
+is_visible = bind(USER, "IsWindowVisible", wt.BOOL, wt.HWND)
+get_control = bind(USER, "GetDlgItem", wt.HWND, wt.HWND, ct.c_int)
+foreground = bind(USER, "GetForegroundWindow", wt.HWND)
+post = bind(USER, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+send_wait = bind(USER, "SendMessageTimeoutW", ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM,
+                 wt.LPARAM, wt.UINT, wt.UINT, ct.POINTER(ct.c_size_t))
+
+
+class Counters(ct.Structure):
+    _fields_ = [("cb", wt.DWORD), ("faults", wt.DWORD)] + [
+        (field, ct.c_size_t) for field in (
+            "peak_ws", "ws", "peak_paged_pool", "paged_pool", "peak_nonpaged_pool",
+            "nonpaged_pool", "pagefile", "peak_pagefile", "private",
+        )
+    ]
+
+
+get_memory = bind(PSAPI, "GetProcessMemoryInfo", wt.BOOL, wt.HANDLE,
+                  ct.POINTER(Counters), wt.DWORD)
+get_process_times = bind(KERNEL, "GetProcessTimes", wt.BOOL, wt.HANDLE,
+                         *[ct.POINTER(wt.FILETIME)] * 4)
+
+
+def windows(process_id, class_name, *, visible=False):
+    matches = []
+
+    @WNDENUMPROC
+    def callback(hwnd, _):
+        pid = wt.DWORD()
+        get_pid(hwnd, ct.byref(pid))
+        if pid.value == process_id and (not visible or is_visible(hwnd)):
+            buffer = ct.create_unicode_buffer(80)
+            get_class(hwnd, buffer, len(buffer))
+            if buffer.value == class_name:
+                matches.append(hwnd)
+        return 1
+
+    enum_windows(callback, 0)
+    return matches
+
+
+def wait_for(predicate, description, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.01)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def memory(process):
+    info = Counters()
+    info.cb = ct.sizeof(info)
+    if not get_memory(int(process._handle), ct.byref(info), info.cb):
+        raise ct.WinError(ct.get_last_error())
+    return {"working_set_mib": round(info.ws / 2**20, 2), "private_commit_mib": round(info.private / 2**20, 2),
+            "peak_working_set_mib": round(info.peak_ws / 2**20, 2)}
+
+
+def cpu_time(process):
+    times = [wt.FILETIME() for _ in range(4)]
+    if not get_process_times(int(process._handle), *(ct.byref(value) for value in times)):
+        raise ct.WinError(ct.get_last_error())
+    return sum((time.dwHighDateTime << 32) | time.dwLowDateTime for time in times[2:]) / 10000
+
+
+def exercise(binary):
+    start = time.perf_counter()
+    process = subprocess.Popen([str(binary), "--background"], creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        controller = wait_for(lambda: windows(process.pid, CONTROLLER), "controller")[0]
+        if not send_wait(controller, 0, 0, 0, 2, 4000, None):
+            raise AssertionError("Controller message loop did not respond")
+        ready_ms = round((time.perf_counter() - start) * 1000, 1)
+        cold_memory = memory(process)
+        before = foreground()
+        start = time.perf_counter()
+        post(controller, 0x8006, 0, 0)  # Same dispatch as the tray's sample command.
+        visible_cards = lambda: windows(process.pid, CARD, visible=True)
+        first = wait_for(visible_cards, "first card")[0]
+        first_ms = round((time.perf_counter() - start) * 1000, 1)
+        assert foreground() == before, "A card changed the foreground window"
+        required = 0x08000000 | 0x00000008 | 0x00080000 | 0x00000080
+        assert get_style(first, -20) & required == required, "Missing overlay window style"
+        start = time.perf_counter()
+        post(controller, 0x8006, 0, 0)
+        wait_for(lambda: len(visible_cards()) == 2, "next card")
+        next_ms = round((time.perf_counter() - start) * 1000, 1)
+        for _ in range(2):
+            post(controller, 0x8006, 0, 0)
+        observed = set()
+        for _ in range(35):
+            observed.add(len(visible_cards()))
+            time.sleep(0.01)
+        assert max(observed) == 3, f"Expected a strict three-card stack: {observed}"
+        active_memory = memory(process)
+        card = visible_cards()[0]
+        post(card, 0x0205, 0, 0)
+        wait_for(lambda: card not in visible_cards(), "right-click dismissal")
+        wait_for(lambda: not visible_cards(), "natural card expiry")
+        time.sleep(0.1)
+        warm_memory = memory(process)
+        cpu_start = cpu_time(process)
+        time.sleep(3)
+        idle_cpu_ms = round(cpu_time(process) - cpu_start, 2)
+        post(controller, 0x8009, 0, 0)
+        panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
+        panel_memory = memory(process)
+        slider = get_control(panel, 100)
+        assert slider and post(panel, 0x0114, 5, slider), "Could not start a width slider preview"
+        preview = wait_for(visible_cards, "slider preview")[0]
+        assert get_style(preview, -20) & 0x20, "The settings preview is not click-through"
+        post(panel, 0x0010, 0, 0)
+        wait_for(lambda: not windows(process.pid, PANEL), "settings destruction")
+        wait_for(lambda: not visible_cards(), "preview destruction")
+        post(controller, 0x0010, 0, 0)
+        assert process.wait(timeout=5) == 0, "Quit returned an error"
+        return {
+            "windows": platform.version(), "binary_bytes": binary.stat().st_size,
+            "controller_ready_ms_upper_bound": ready_ms, "first_sample_visible_ms_upper_bound": first_ms,
+            "next_sample_visible_ms_upper_bound": next_ms,
+            "cold_idle": cold_memory, "three_sample_cards": active_memory, "warm_idle": warm_memory,
+            "settings_visible": panel_memory, "cpu_ms_during_three_seconds_idle": idle_cpu_ms,
+            "no_focus_steal": True, "required_styles": True, "stack_limit": 3,
+            "right_click": True, "slider_preview": True, "settings_destroyed": True, "clean_exit": True,
+        }
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+
+
+if __name__ == "__main__":
+    report = exercise(Path(sys.argv[1]).resolve())
+    print(json.dumps(report, ensure_ascii=False, indent=2))
