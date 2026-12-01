@@ -4,7 +4,7 @@
          xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap3 rescap">
-  <Identity Name="GlanceNotify.Desktop" Publisher="CN=Glance Notify, OID.2.25.311729368913984317654407730594956997722=1" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="GlanceNotify.Desktop" Publisher="CN=Glance Notify Local Test" Version="0.1.1.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>掠影 · Glance Notify</DisplayName>
     <PublisherDisplayName>Glance Notify</PublisherDisplayName>

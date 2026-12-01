@@ -1,8 +1,17 @@
 [package]
 name = "glance-notify"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Compact native notification cards for Windows 11"
+default-run = "glance-notify"
+
+[features]
+installer = ["windows/Management_Deployment", "windows/Win32_Security_Cryptography"]
+
+[[bin]]
+name = "glance-notify-setup"
+path = "src/setup.rs"
+required-features = ["installer"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58.0", features = [

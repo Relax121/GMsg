@@ -33,17 +33,15 @@ Glance Notify turns Windows system notifications into small, temporary cards. Th
 
 ## Install
 
-**Preview.** Download the EXE or preview ZIP from the release and run it on Windows 11 x64. Select **发送样张** to display a sample. The tray can be in the taskbar overflow menu. [GitHub Releases](https://github.com/Relax121/glance-notify/releases)
+**Live notifications.** On Windows 11 x64, double-click `GlanceNotify-0.1.1-x64-Setup.exe` and approve the Windows administrator prompt for the first installation. The setup installs the signed package for your Windows account. Open **掠影 · Glance Notify** and select **通知访问** to grant Windows notification access. [Download setup](https://github.com/Relax121/glance-notify/releases/download/v0.1.1/GlanceNotify-0.1.1-x64-Setup.exe)
 
-**Live notifications.** Install a signed MSIX with a trusted publisher, or use the included unsigned development MSIX in an administrator Windows PowerShell session. Launch **掠影 · Glance Notify** from Start, select **通知访问** and grant Windows notification access. The unsigned package is intended for local testing. [Microsoft's unsigned MSIX instructions](https://learn.microsoft.com/windows/msix/package/unsigned-package)
+The test installer adds its public signing certificate to the machine's Trusted People store. Use a trusted publisher signing certificate for production distribution. [Microsoft's MSIX signing guide](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)
 
-```powershell
-Add-AppxPackage -Path .\GlanceNotify-0.1.0-x64-dev.msix -AllowUnsigned
-```
+**Preview.** Run `glance-notify.exe` or extract the preview ZIP, then select **发送样张** to display a sample. The tray can be in the taskbar overflow menu. [GitHub Releases](https://github.com/Relax121/glance-notify/releases)
 
 For each source, open **Windows Settings → System → Notifications → app**, turn off its banners and keep it enabled in Notification Center. Enable system notifications in Feishu, DingTalk, QQ or your browser where the application offers that option. Only Windows system toasts delivered to the listener feed Glance Notify. [Windows notification settings](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
 
-To update the preview, quit and replace the EXE. To update the installed version, install a newer MSIX from the same publisher. Remove an installed package from **Settings → Apps → Installed apps**.
+To update the preview, quit and replace the EXE. To update the installed version, run the newer setup. Remove an installed package from **Settings → Apps → Installed apps**.
 
 ## Commands
 

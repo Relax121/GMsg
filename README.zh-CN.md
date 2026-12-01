@@ -34,21 +34,19 @@
 
 ## 安装
 
-### 先试样张
-
-从 Release 下载 EXE 或解压便携预览 ZIP 后启动。点击 **发送样张**。托盘图标可能收在任务栏的展开菜单中。 [GitHub Releases](https://github.com/Relax121/glance-notify/releases)
-
 ### 接入真实通知
 
-1. 在管理员 Windows PowerShell 中安装本地测试 MSIX。正式分发时使用受信任证书签名的 MSIX。 [微软未签名 MSIX 说明](https://learn.microsoft.com/windows/msix/package/unsigned-package)
-2. 从开始菜单打开 **掠影 · Glance Notify**。在设置面板点击 **通知访问**，允许 Windows 授权。
-3. 到 **Windows 设置 → 系统 → 通知 → 对应应用**，关闭 **显示通知横幅**，保持通知开关和 **在通知中心显示通知** 开启。飞书、钉钉、QQ 或浏览器也需开启自身的系统通知选项。 [Windows 通知设置](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
+1. 在 Windows 11 x64 上下载并双击 **`GlanceNotify-0.1.1-x64-Setup.exe`**。本地构建的安装器在 `dist` 目录。首次安装时确认 Windows 管理员提示，安装器会信任本版的本地签名证书并安装程序。 [直接下载安装器](https://github.com/Relax121/glance-notify/releases/download/v0.1.1/GlanceNotify-0.1.1-x64-Setup.exe)
+2. 安装后打开 **掠影 · Glance Notify**，点击 **通知访问**，在 Windows 提示中允许。从开始菜单也可以再次打开设置。
+3. 先发一条新消息，同时检查掠影卡片和 **Win+N**。验证成功后，到 **设置 → 系统 → 通知 → 对应应用** 关闭 **显示通知横幅**，保留通知和 **在通知中心显示通知**。来源应用也需要开启自己的 Windows 系统通知选项。 [Windows 通知设置](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
 
-```powershell
-Add-AppxPackage -Path .\GlanceNotify-0.1.0-x64-dev.msix -AllowUnsigned
-```
+安装器只把本版签名者的公开证书加入本机 **受信任的人员** 存储区。测试签名用于本机安装，正式对外分发时应使用受信任发布者签名。 [微软 MSIX 签名说明](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)
 
-更新时，便携版退出后替换 EXE。MSIX 版安装同一发布者签名的新版本。需要卸载时，在 **设置 → 应用 → 已安装的应用** 移除掠影。
+### 先试样张
+
+双击 `glance-notify.exe` 或解压便携预览 ZIP，再点击 **发送样张**。托盘图标可能收在任务栏的展开菜单中。 [GitHub Releases](https://github.com/Relax121/glance-notify/releases)
+
+更新时，下载并运行新版安装器。便携版退出后可替换 EXE。需要卸载时，在 **设置 → 应用 → 已安装的应用** 移除掠影。
 
 ## 资源与隐私
 
@@ -63,6 +61,6 @@ Add-AppxPackage -Path .\GlanceNotify-0.1.0-x64-dev.msix -AllowUnsigned
 
 ## 开发与发布
 
-安装 Rust MSVC 工具链、C++ Build Tools 与 Windows SDK。运行 `./scripts/check.ps1` 检查格式、编译和测试，运行 `./scripts/package.ps1` 生成发布文件。演示媒体可用 `./scripts/readme-media.ps1` 重建，需要 Python 与 Pillow。
+安装 Rust MSVC 工具链、C++ Build Tools 与 Windows SDK。运行 `./scripts/check.ps1` 检查格式、编译和测试，运行 `./scripts/package.ps1` 生成签名测试包与安装器。演示媒体可用 `./scripts/readme-media.ps1` 重建，需要 Python 与 Pillow。
 
 详细说明见 [产品决策](docs/product/README.md)、[架构](docs/architecture/README.md)、[验收步骤](docs/verification.md) 与 [贡献指南](CONTRIBUTING.md)。项目介绍与工程组织参考了 [ftop](https://github.com/Nongfsq/ftop)，Windows 源码和媒体为本项目创作。源码采用 [MIT 许可证](LICENSE)。
