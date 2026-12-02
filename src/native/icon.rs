@@ -1,16 +1,27 @@
-use std::{ptr, sync::Arc};
+use std::{
+    ffi::OsString,
+    mem::size_of,
+    os::windows::ffi::OsStringExt,
+    path::{Component, Path, Prefix},
+    ptr,
+    sync::Arc,
+};
 use windows::{
     core::{Interface, Result, HRESULT, PCWSTR},
     ApplicationModel::AppDisplayInfo,
     Foundation::Size,
     Win32::{
-        Foundation::SIZE,
+        Foundation::{ERROR_SUCCESS, SIZE},
         Graphics::{Gdi::DeleteObject, Imaging::*},
         System::{
             Com::{CoCreateInstance, IStream, CLSCTX_INPROC_SERVER},
+            Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
             WinRT::*,
         },
-        UI::Shell::*,
+        UI::{
+            Shell::*,
+            WindowsAndMessaging::{DestroyIcon, HICON},
+        },
     },
 };
 
@@ -46,11 +57,82 @@ pub fn load(app_id: &str, info: Option<AppDisplayInfo>) -> Option<AppIcon> {
             info.as_ref()
                 .and_then(|info| from_app_info(&factory, info).ok())
                 .or_else(|| from_shell(&factory, app_id).ok())
+                .or_else(|| from_registered_sender(&factory, app_id))
         });
         drop(info);
         RoUninitialize();
         icon
     }
+}
+
+fn from_registered_sender(factory: &IWICImagingFactory, app_id: &str) -> Option<AppIcon> {
+    if !app_id.eq_ignore_ascii_case("Adobe.Acrobat.Notification.Manager") {
+        return None;
+    }
+    // Acrobat's notification helper uses a different ID from its Start menu shortcut.
+    from_shell(factory, "AcrobatReader").ok().or_else(|| {
+        ["Acrobat.exe", "AcroRd32.exe"]
+            .into_iter()
+            .find_map(|exe| from_registered_executable(factory, exe))
+    })
+}
+
+fn from_registered_executable(factory: &IWICImagingFactory, executable: &str) -> Option<AppIcon> {
+    let key = wide(&format!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{executable}"
+    ));
+    for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        let mut path = [0u16; 512];
+        let mut size = (path.len() * size_of::<u16>()) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                hive,
+                PCWSTR(key.as_ptr()),
+                None,
+                RRF_RT_REG_SZ,
+                None,
+                Some(path.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            continue;
+        }
+        let Some(end) = path.iter().position(|&unit| unit == 0) else {
+            continue;
+        };
+        let value = OsString::from_wide(&path[..end]);
+        let value = Path::new(&value);
+        if !value.is_absolute()
+            || !matches!(
+                value.components().next(),
+                Some(Component::Prefix(prefix))
+                    if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+            )
+            || !value
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(executable))
+            || !value.is_file()
+        {
+            continue;
+        }
+        let icon = unsafe {
+            let mut icon = HICON::default();
+            ExtractIconExW(PCWSTR(path.as_ptr()), 0, None, Some(&mut icon), 1);
+            if icon.is_invalid() {
+                continue;
+            }
+            let result = factory
+                .CreateBitmapFromHICON(icon)
+                .and_then(|bitmap| copy_pixels(factory, bitmap.cast()?));
+            let _ = DestroyIcon(icon);
+            result
+        };
+        if let Ok(icon) = icon {
+            return Some(icon);
+        }
+    }
+    None
 }
 
 unsafe fn imaging_factory() -> Result<IWICImagingFactory> {
