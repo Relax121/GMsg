@@ -1,6 +1,6 @@
 [package]
 name = "gmsg"
-version = "0.2.11"
+version = "0.2.12"
 edition = "2021"
 description = "Compact native notification cards for Windows 11"
 default-run = "gmsg"
