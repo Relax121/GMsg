@@ -41,13 +41,16 @@ def gif(path, frames, durations):
     first.save(path, save_all=True, append_images=rest, duration=durations, loop=0, optimize=True)
 
 
-def stack(staged, background):
+def stack(staged, background, *, timeline="stack.csv", until=None):
     cards = [native_image(staged / f"card-0-{sample}.bgra") for sample in range(4)]
     frames = []
     timestamps = []
-    with (staged / "stack.csv").open(newline="", encoding="utf-8") as file:
+    with (staged / timeline).open(newline="", encoding="utf-8") as file:
         for stamp, *values in csv.reader(file):
-            timestamps.append(int(stamp))
+            stamp = int(stamp)
+            if until is not None and stamp > until:
+                break
+            timestamps.append(stamp)
             scene = background.copy()
             entries = [int(value) for value in values]
             for start in range(0, len(entries), 4):
@@ -86,14 +89,15 @@ class SettingsStage:
             for offset, coordinate, edge in zip(PANEL_AT, position, self.bounds[:2])
         )
 
-    def frame(self, panel, card, *, menu=None):
+    def frame(self, panel, card=None, *, menu=None):
         scene = self.background.copy()
         panel = native_image(self.staged / f"{panel}.bgra").crop(self.bounds)
         scene.alpha_composite(panel.resize(self.size(panel), Image.Resampling.LANCZOS), PANEL_AT)
         if menu is not None:
             popup = native_image(self.staged / "density-menu.bgra")
             scene.alpha_composite(popup.resize(self.size(popup), Image.Resampling.LANCZOS), self.point(menu))
-        corner(scene, card)
+        if card is not None:
+            corner(scene, card)
         return scene
 
 

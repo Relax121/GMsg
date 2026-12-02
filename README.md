@@ -13,21 +13,33 @@
 
 卡片贴在屏幕边缘，最多同时显示三张。消息来源、发件人和正文都在上面，键盘焦点留在当前窗口。GMsg 读取到 Windows「请勿打扰」开启时，会收起卡片并暂停弹出。
 
+![通知在编辑文档时依次堆叠，开启请勿打扰后收起](docs/media/v0.2.12/notifications-and-dnd.gif)
+
 ### 鼠标移上去，卡片就等你
 
 悬停会固定卡片并暂停倒计时，移开后继续。新消息会绕开悬停的卡片，堆满时最早的非悬停卡片先淡出。右键可以立即关闭卡片。
+
+![悬停固定一张通知，新通知绕开它，移开鼠标后恢复倒计时并右键关闭另一张卡片](docs/media/v0.2.12/hover-and-dismiss.gif)
 
 ### 点击卡片，回到原通知
 
 左键点击真实通知，GMsg 会尝试在 Windows 通知中心打开唯一匹配的原通知。找不到唯一匹配时，通知中心会保持打开，供你选择。卡片出现后的前 300 毫秒会忽略左键误触。
 
+![点击合成通知卡片以打开唯一匹配项，遇到重复通知时留在通知中心](docs/media/v0.2.12/open-original-notification.gif)
+
 ### 保留通知中心里的消息
 
 在 GMsg 点击「系统通知设置」，进入对应应用，关闭「显示通知横幅」，保留该应用的通知开关和「在通知中心显示通知」。QQ、飞书、钉钉需要开启客户端的 Windows 系统通知。Chrome、Edge 的网站通知还需要网站权限。[Windows 通知设置](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
 
+![从 GMsg 打开系统通知设置，只关闭横幅并保留通知中心](docs/media/v0.2.12/keep-notification-center.gif)
+
 ### 设置关掉，GMsg 留在托盘
 
 点击托盘图标打开设置，关闭窗口会保存偏好。安装版可以在设置里开启「开机自启」，点击「检查更新」会在浏览器打开 GitHub Releases。
+
+![从托盘打开设置，开启自启，关闭设置后从托盘再次打开并检查更新](docs/media/v0.2.12/settings-and-tray.gif)
+
+动图采用 GMsg 原生卡片、设置界面和合成通知。标有「流程示意」的画面用于说明 Windows 或浏览器中的操作。
 
 同一条合成通知在左侧为实拍的 Windows 横幅，右侧为 GMsg 默认单行卡片。两者按同一比例展示，高度分别为 113 DIP 和 34 DIP。Windows 横幅高度会随应用、内容和系统设置变化。
 

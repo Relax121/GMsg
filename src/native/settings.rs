@@ -215,6 +215,28 @@ pub(super) unsafe fn export_media(
         );
         render::Bitmap::capture(panel)?.export(&directory.join("settings.bgra"))?;
 
+        for (name, id) in [
+            ("startup", STARTUP),
+            ("system-notifications", SYSTEM_NOTIFICATIONS),
+            ("updates", UPDATES),
+        ] {
+            let mut bounds = RECT::default();
+            GetWindowRect(GetDlgItem(panel, id as i32)?, &mut bounds)?;
+            writeln!(
+                frames,
+                "{name},{},{}",
+                (bounds.left + bounds.right) / 2 - panel_rect.left,
+                (bounds.top + bounds.bottom) / 2 - panel_rect.top
+            )?;
+        }
+        set_status(panel, Access::Connected.status(), Access::Connected);
+        set_startup(panel, startup::State::Off);
+        render::Bitmap::capture(panel)?.export(&directory.join("settings-connected.bgra"))?;
+        set_startup(panel, startup::State::On);
+        render::Bitmap::capture(panel)?.export(&directory.join("settings-startup.bgra"))?;
+        set_status(panel, PREVIEW_STATUS, Access::Preview);
+        set_startup(panel, startup::State::Unavailable);
+
         let density = GetDlgItem(panel, DENSITY as i32)?;
         let mut combo = COMBOBOXINFO {
             cbSize: size_of::<COMBOBOXINFO>() as u32,

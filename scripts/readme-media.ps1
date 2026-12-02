@@ -24,4 +24,6 @@ try {
     }
     python scripts/readme_media.py $staged $version
     if ($LASTEXITCODE -ne 0) { throw 'Media composition failed' }
+    python scripts/readme_features.py $staged $version
+    if ($LASTEXITCODE -ne 0) { throw 'Feature animation composition failed' }
 } finally { Pop-Location }

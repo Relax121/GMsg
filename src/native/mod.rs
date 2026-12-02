@@ -1416,7 +1416,8 @@ fn quiet() -> bool {
 fn export_media(directory: &Path) -> i32 {
     let export = || -> std::result::Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(directory)?;
-        export_stack_frames(directory)?;
+        export_stack_frames(directory, false)?;
+        export_stack_frames(directory, true)?;
         let canvas = render::Canvas::new()?;
         for (index, config) in [
             Config::default(),
@@ -1452,6 +1453,13 @@ fn export_media(directory: &Path) -> i32 {
                     .export(&directory.join(format!("card-{index}-{sample}.bgra")))?;
             }
         }
+        let config = Config::default();
+        let mut sample = Notice::sample(0);
+        sample.app = "Windows PowerShell".into();
+        let place = core::placement(config, media_work_area(), 96, 0);
+        canvas
+            .paint(place, 96, config, &sample)?
+            .export(&directory.join("card-system-demo.bgra"))?;
         unsafe {
             register_classes();
             settings::export_media(directory, &canvas)?;
@@ -1467,26 +1475,43 @@ fn export_media(directory: &Path) -> i32 {
     }
 }
 
-fn export_stack_frames(directory: &Path) -> std::io::Result<()> {
-    use std::io::{BufWriter, Write};
-
-    let mut frames = BufWriter::new(std::fs::File::create(directory.join("stack.csv"))?);
-    let config = Config::default();
-    let work = Rect {
+fn media_work_area() -> Rect {
+    Rect {
         left: 0,
         top: 0,
         right: 960,
         bottom: 506,
-    };
+    }
+}
+
+fn export_stack_frames(directory: &Path, hover_demo: bool) -> std::io::Result<()> {
+    use std::io::{BufWriter, Write};
+
+    let name = if hover_demo { "hover.csv" } else { "stack.csv" };
+    let mut frames = BufWriter::new(std::fs::File::create(directory.join(name))?);
+    let config = Config::default();
+    let work = media_work_area();
     let mut arrivals = [300, 1000, 1700, 2500].into_iter().enumerate().peekable();
     let mut cards: Vec<(usize, Lifetime)> = Vec::with_capacity(LIMIT);
     let mut pending = None;
-    for now in (0..=7500).step_by(50) {
+    let end = if hover_demo { 8350 } else { 7500 };
+    for now in (0..=end).step_by(50) {
         cards.retain_mut(|(_, life)| !life.frame(now, true).done);
+        if hover_demo {
+            if let Some((_, life)) = cards.iter_mut().find(|(sample, _)| *sample == 0) {
+                life.hover(now, (2050..5300).contains(&now));
+            }
+            if now == 5800 {
+                cards.retain(|(sample, _)| *sample != 3);
+            }
+        }
         if arrivals.peek().is_some_and(|&(_, time)| time == now) {
             pending = arrivals.next().map(|(index, _)| index);
             if cards.len() == LIMIT {
-                cards[LIMIT - 1].1.evict(now);
+                if let Some((_, life)) = cards.iter_mut().rev().find(|(_, life)| !life.is_hovered())
+                {
+                    life.evict(now);
+                }
             }
         }
         if cards.len() < LIMIT {
@@ -1495,10 +1520,16 @@ fn export_stack_frames(directory: &Path) -> std::io::Result<()> {
             }
         }
         write!(frames, "{now}")?;
+        let hovered = cards.iter().position(|(_, life)| life.is_hovered());
+        let slots = core::stack_slots(hovered.map(|index| (index, LIMIT - 1)));
         for (index, (sample, life)) in cards.iter_mut().enumerate().rev() {
-            let place = core::placement(config, work, 96, index);
+            let place = core::placement(config, work, 96, slots[index]);
             let frame = life.frame(now, true);
-            let y = place.y + (frame.slide * 10.0).round() as i32;
+            let y = if hovered.is_some() {
+                place.y
+            } else {
+                place.y + (frame.slide * 10.0).round() as i32
+            };
             write!(frames, ",{sample},{},{y},{}", place.x, frame.alpha)?;
         }
         writeln!(frames)?;
