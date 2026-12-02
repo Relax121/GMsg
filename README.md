@@ -1,34 +1,33 @@
 <p align="center"><img src="docs/media/branding/icon.png" width="96" alt="GMsg 图标"></p>
 <h1 align="center">GMsg</h1>
 <p align="center"><strong>把 Windows 通知留在屏幕一角。</strong><br>适用于 Windows 11 x64 的轻量通知卡片。</p>
-<p align="center"><a href="#下载和安装">下载和安装</a> · <a href="#卡片设置">卡片设置</a> · <a href="#你的数据">你的数据</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
+<p align="center"><a href="#下载">下载</a> · <a href="#卡片设置">卡片设置</a> · <a href="#你的数据">你的数据</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
 
 ![GMsg 0.2.12 默认右下角的通知卡片依次出现、堆叠和淡出](docs/media/v0.2.12/notification-stack.gif)
 
 在笔记本内屏看文档、表格或代码时，Windows 原生横幅容易遮挡正文，开「请勿打扰」又会漏掉消息。GMsg 用一张贴边短卡片实时显示消息来源、发件人和正文，在及时看到提醒的同时保留完整的阅读视野。卡片出现时，键盘焦点留在正在使用的窗口；错过的通知可以按 **Win + N** 回看。
 
-## 下载和安装
-
-当前说明对应 **GMsg 0.2.12**。已有这版安装包时，使用下表中的文件。已公开的版本可在 GitHub 查看。[GitHub Releases](https://github.com/Relax121/GMsg/releases)
-
-| 文件 | 用途 |
-| --- | --- |
-| `GMsg-0.2.12-x64-Setup.exe` | Windows 11 x64 安装和覆盖升级 |
-| `GMsg-0.2.12-x64-Setup.exe.sha256` | 用于核对安装器的 SHA-256 |
-| `LICENSE.txt` | MIT 许可证 |
-
-1. 双击安装器。首次安装本地测试签名包时，按 Windows 提示确认测试证书。升级时直接运行新版安装器。
-2. 打开 GMsg 设置。如果看到「通知访问」，点击并在 Windows 提示中选择「允许」。连接成功后，设置显示「已连接 Windows 系统通知」，授权按钮会隐藏。
-3. 点击「发送样张」体验卡片。要验证真实通知，关闭 Windows「请勿打扰」，让一个启用了系统通知的应用发送新消息，再用 **Win + N** 核对。
-
-从 **Windows 设置 → 应用 → 已安装的应用** 可以卸载 GMsg。签名和校验方式见[打包说明](dist/README.md)。
-
 ## 能做什么
 
-- **直接操作卡片。** 悬停会固定卡片并暂停倒计时，移开后继续。右键关闭卡片。左键点击真实通知时，GMsg 会尝试在 Windows 通知中心打开唯一匹配的原通知。找不到唯一匹配时，通知中心会保持打开。新卡片出现后的前 300 毫秒会忽略左键误触。
-- **继续收消息。** 最多同时显示三张卡片。新消息绕过悬停的卡片，堆满时最早的非悬停卡片先淡出。GMsg 读取到 Windows「请勿打扰」开启时，会收起卡片并暂停弹出。
-- **按应用保留系统通知。** 在 GMsg 点击「系统通知设置」，进入对应应用，关闭「显示通知横幅」，保留该应用的通知开关和「在通知中心显示通知」。QQ、飞书、钉钉需在客户端启用 Windows 系统通知。Chrome、Edge 的网站通知还需要网站权限。[Windows 通知设置](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
-- **从托盘管理。** 点击托盘图标打开设置。关闭设置窗口会保存偏好，GMsg 继续在托盘运行。安装版支持「开机自启」。「检查更新」会用默认浏览器打开 GitHub Releases。
+### 消息来了，看一眼就好
+
+卡片贴在屏幕边缘，最多同时显示三张。消息来源、发件人和正文都在上面，键盘焦点留在当前窗口。GMsg 读取到 Windows「请勿打扰」开启时，会收起卡片并暂停弹出。
+
+### 鼠标移上去，卡片就等你
+
+悬停会固定卡片并暂停倒计时，移开后继续。新消息会绕开悬停的卡片，堆满时最早的非悬停卡片先淡出。右键可以立即关闭卡片。
+
+### 点击卡片，回到原通知
+
+左键点击真实通知，GMsg 会尝试在 Windows 通知中心打开唯一匹配的原通知。找不到唯一匹配时，通知中心会保持打开，供你选择。卡片出现后的前 300 毫秒会忽略左键误触。
+
+### 保留通知中心里的消息
+
+在 GMsg 点击「系统通知设置」，进入对应应用，关闭「显示通知横幅」，保留该应用的通知开关和「在通知中心显示通知」。QQ、飞书、钉钉需要开启客户端的 Windows 系统通知。Chrome、Edge 的网站通知还需要网站权限。[Windows 通知设置](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
+
+### 设置关掉，GMsg 留在托盘
+
+点击托盘图标打开设置，关闭窗口会保存偏好。安装版可以在设置里开启「开机自启」，点击「检查更新」会在浏览器打开 GitHub Releases。
 
 同一条合成通知在左侧为实拍的 Windows 横幅，右侧为 GMsg 默认单行卡片。两者按同一比例展示，高度分别为 113 DIP 和 34 DIP。Windows 横幅高度会随应用、内容和系统设置变化。
 
@@ -60,6 +59,24 @@
 
 演示用 0.2.12 便携预览界面、原生渲染的合成通知和提供的桌面背景合成。各动图均从默认设置开始。
 
+## 性能
+
+GMsg 使用 Rust、Win32、Direct2D 和 DirectWrite，卡片全部关闭后会回收绘图资源。
+
+内部构建 `0.1.4` 在一台 Windows 11 x64 电脑上测得 15 条系统合成通知的可见延迟中位数为 195 毫秒。[历史测量方法和原始数据](docs/performance.md)
+
+## 下载
+
+GMsg 需要 Windows 11 x64。已发布的安装包在 [GitHub Releases](https://github.com/Relax121/GMsg/releases) 查看，选择要安装的版本，下载其中的 `GMsg-<版本>-x64-Setup.exe`。本说明对应 0.2.12，本地升级包位于 `dist/local-upgrade/0.2.12/`，包含安装器、同名 `.sha256` 校验文件和 `LICENSE.txt`。
+
+双击安装器，按 Windows 提示完成安装。首次使用本地测试签名包时，需要确认测试证书。升级时运行新版安装器。安装后打开 GMsg，若看到「通知访问」，点击并在 Windows 提示中选择「允许」。连接成功后，设置会显示「已连接 Windows 系统通知」。
+
+点击「发送样张」看看效果。要验证真实通知，先关闭 Windows「请勿打扰」，让一个启用了系统通知的应用发送新消息，再按 **Win + N** 核对。想开机就运行，在 GMsg 设置里打开「开机自启」。
+
+想自己构建，准备 Rust MSVC 工具链、C++ Build Tools 和 Windows SDK，在仓库根目录运行 `./scripts/package.ps1`。安装包校验和打包方式见[打包说明](dist/README.md)。
+
+不想用了，在 **Windows 设置 → 应用 → 已安装的应用** 中卸载 GMsg。下载文件和本地测试证书的位置见下面的「你的数据」。
+
 ## 你的数据
 
 | 内容 | 存储位置 |
@@ -76,12 +93,6 @@
 
 GMsg 在本机处理通知。点击「检查更新」会由默认浏览器打开 GitHub 发布页。
 
-## 性能
-
-GMsg 使用 Rust、Win32、Direct2D 和 DirectWrite，卡片全部关闭后会回收绘图资源。
-
-内部构建 `0.1.4` 在一台 Windows 11 x64 电脑上测得 15 条系统合成通知的可见延迟中位数为 195 毫秒。[历史测量方法和原始数据](docs/performance.md)
-
 ## 文件与开发
 
 | 路径 | 包含内容 |
@@ -96,4 +107,6 @@ GMsg 使用 Rust、Win32、Direct2D 和 DirectWrite，卡片全部关闭后会�
 
 开发需要 Rust MSVC 工具链、C++ Build Tools 和 Windows SDK。运行 `./scripts/check.ps1` 验证，运行 `./scripts/package.ps1` 构建测试包。[贡献指南](CONTRIBUTING.md)
 
-目录与文档结构参考 [frun](https://github.com/Nongfsq/frun)。GMsg 使用 [MIT 许可](LICENSE)。
+## 许可
+
+GMsg 使用 [MIT 许可](LICENSE)。文档结构参考 [frun](https://github.com/Nongfsq/frun)。

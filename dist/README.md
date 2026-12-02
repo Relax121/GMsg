@@ -14,4 +14,4 @@ Get-FileHash .\GMsg-0.2.12-x64-Setup.exe -Algorithm SHA256
 
 从仓库根目录运行 `./scripts/package.ps1 -ReleaseOnly` 生成 `dist/release/` 的发布附件。要按版本保存本地升级包，可以加上 `-OutputDirectory 'dist/local-upgrade/0.2.12'`。运行 `./scripts/package.ps1` 生成完整的本地测试产物。
 
-本地测试包使用测试证书，首次安装时按 Windows 提示确认。公开发布附件和自动生成的源码存档由 GitHub Releases 提供。[安装步骤](../README.md#下载和安装) · [GitHub Releases](https://github.com/Relax121/GMsg/releases)
+本地测试包使用测试证书，首次安装时按 Windows 提示确认。公开发布附件和自动生成的源码存档由 GitHub Releases 提供。[安装步骤](../README.md#下载) · [GitHub Releases](https://github.com/Relax121/GMsg/releases)
