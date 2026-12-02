@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/media/branding/icon.png" width="96" alt="GMsg 图标"></p>
 <h1 align="center">GMsg</h1>
 <p align="center"><strong>把 Windows 通知留在屏幕一角。</strong><br>适用于 Windows 11 x64 的轻量通知卡片。</p>
-<p align="center"><a href="#下载和安装">下载和安装</a> · <a href="#卡片设置">卡片设置</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
+<p align="center"><a href="#下载和安装">下载和安装</a> · <a href="#卡片设置">卡片设置</a> · <a href="#你的数据">你的数据</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
 
 ![GMsg 0.2.12 默认右下角的通知卡片依次出现、堆叠和淡出](docs/media/v0.2.12/notification-stack.gif)
 
-在笔记本内屏看文档、表格或代码时，GMsg 用一张短卡片显示消息来源、发件人和正文。卡片出现时，键盘焦点留在正在使用的窗口。错过的通知可以按 **Win + N** 回看。
+在笔记本内屏看文档、表格或代码时，Windows 原生横幅容易遮挡正文，开「请勿打扰」又会漏掉消息。GMsg 用一张贴边短卡片实时显示消息来源、发件人和正文，在及时看到提醒的同时保留完整的阅读视野。卡片出现时，键盘焦点留在正在使用的窗口；错过的通知可以按 **Win + N** 回看。
 
 ## 下载和安装
 
@@ -60,9 +60,25 @@
 
 演示用 0.2.12 便携预览界面、原生渲染的合成通知和提供的桌面背景合成。各动图均从默认设置开始。
 
-## 数据与性能
+## 你的数据
 
-GMsg 使用 Rust、Win32、Direct2D 和 DirectWrite。通知内容仅在需要显示时留在内存，配置只保存显示偏好。卡片全部关闭后会回收绘图资源。点击「检查更新」由浏览器访问发布页。
+| 内容 | 存储位置 |
+| --- | --- |
+| 下载文件和便携版 | 安装器、`.exe.sha256`、`LICENSE.txt` 放在你选择的下载或解压目录。便携预览的 `gmsg.exe` 从解压目录运行。 |
+| 安装版程序和图标 | 由 Windows 管理，默认在 `C:\Program Files\WindowsApps\<包全名>\`。程序是 `gmsg.exe`，包内图标放在 `Assets\`。 |
+| 卡片设置 | 保存在当前用户注册表 `HKEY_CURRENT_USER\Software\GlanceNotify` 的 `Preferences` 值（`REG_DWORD`），包含宽度、停留时长、底色不透明度、排版和位置。安装版的写入由 Windows 存在该用户的 MSIX 专用注册表中，便携版直接写入当前用户注册表。 |
+| 通知和来源图标 | GMsg 在内存中处理消息和图标。原始通知由 Windows 管理，可通过 **Win + N** 查看。GMsg 无消息日志、磁盘图标缓存或独立的 AppData 配置文件。 |
+| 通知授权和开机自启 | 由 Windows 按用户和应用包管理。分别可在 **设置 → 隐私和安全性 → 通知** 与 **设置 → 应用 → 启动** 查看。 |
+| 安装临时文件 | 安装器将内置的 MSIX 写入系统临时目录（通常为 `%TEMP%`），文件名为 `gmsg-install-<进程号>-<计时值>.msix`。安装器正常退出时会清理该文件。 |
+| 本地测试证书 | 首次信任本地测试签名时，安装器将证书导入 **本地计算机 → 受信任的人 → 证书**（`Cert:\LocalMachine\TrustedPeople`）。 |
+
+安装版的实际目录可在 PowerShell 中用 `Get-AppxPackage -Name GlanceNotify.Desktop | Select-Object -ExpandProperty InstallLocation` 查询。Windows 卸载 MSIX 时会清理应用包和包专用设置。下载文件、便携版写入的设置和本地测试证书仍可在上表对应的位置找到。若要重置便携版设置，从托盘退出 GMsg 后，在注册表编辑器中删除上述 `Preferences` 值即可。[Windows 的 MSIX 文件和注册表存储](https://learn.microsoft.com/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
+
+GMsg 在本机处理通知。点击「检查更新」会由默认浏览器打开 GitHub 发布页。
+
+## 性能
+
+GMsg 使用 Rust、Win32、Direct2D 和 DirectWrite，卡片全部关闭后会回收绘图资源。
 
 内部构建 `0.1.4` 在一台 Windows 11 x64 电脑上测得 15 条系统合成通知的可见延迟中位数为 195 毫秒。[历史测量方法和原始数据](docs/performance.md)
 
