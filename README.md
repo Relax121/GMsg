@@ -19,7 +19,7 @@ The captured Windows banner is 113 DIP tall in this example. The GMsg two-line c
 | `GMsg-<version>-x64-Setup.exe.sha256` | Installer checksum |
 | `LICENSE.txt` | MIT license |
 
-Get the files from [GitHub Releases](https://github.com/Relax121/GMsg/releases/latest). For the test installer, approve the certificate prompt and select **通知访问** in GMsg to grant notification access. Run newer installers to upgrade. Uninstall from **Settings → Apps → Installed apps**. [Installer and checksums](dist/README.md)
+Get the files from [GitHub Releases](https://github.com/Relax121/GMsg/releases/latest). For the test installer, approve the certificate prompt. If GMsg displays **通知访问**, select it and allow access in the Windows prompt. The button disappears once GMsg is connected. Run newer installers to upgrade. Uninstall from **Settings → Apps → Installed apps**. [Installer and checksums](dist/README.md)
 
 ## Use
 

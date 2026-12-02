@@ -19,7 +19,7 @@
 | `GMsg-<版本>-x64-Setup.exe.sha256` | 安装器校验值 |
 | `LICENSE.txt` | MIT 许可证 |
 
-从 [GitHub Releases](https://github.com/Relax121/GMsg/releases/latest) 下载。首次安装按 Windows 提示确认测试证书，然后打开 GMsg，点击「通知访问」授权。升级时运行新版安装器。卸载入口在 **设置 → 应用 → 已安装的应用**。测试签名相关说明见 [打包目录](dist/README.md)。
+从 [GitHub Releases](https://github.com/Relax121/GMsg/releases/latest) 下载。首次安装按 Windows 提示确认测试证书。打开 GMsg 后，若出现「通知访问」按钮，点击并在 Windows 提示中选择「允许」。连接系统通知后，按钮会隐藏。升级时运行新版安装器。卸载入口在 **设置 → 应用 → 已安装的应用**。测试签名相关说明见 [打包目录](dist/README.md)。
 
 ## 用法
 

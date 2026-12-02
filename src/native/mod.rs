@@ -420,8 +420,7 @@ struct App {
     listener: Option<Listener>,
     dnd_watch: Option<dnd::Watch>,
     startup: startup::State,
-    status: &'static str,
-    requesting: bool,
+    access_state: settings::Access,
     paused: bool,
     canvas: Option<render::Canvas>,
     animated: bool,
@@ -448,11 +447,10 @@ impl App {
             panel: HWND::default(),
             config,
             persisted: config,
-            listener: Listener::packaged().then(|| Listener::new().ok()).flatten(),
+            listener: None,
             dnd_watch: dnd::Watch::new(hwnd),
             startup: startup::State::Unavailable,
-            status: "便携预览 · 安装 MSIX 后可监听系统通知",
-            requesting: false,
+            access_state: settings::Access::Preview,
             paused: false,
             canvas: None,
             animated: false,
@@ -471,7 +469,7 @@ impl App {
             sample: 0,
         };
         app.add_tray();
-        app.access();
+        app.refresh_access();
         trim();
         app
     }
@@ -519,8 +517,7 @@ impl App {
                 if let Some(listener) = self.listener.as_mut() {
                     listener.permission_result();
                 }
-                self.requesting = false;
-                self.access();
+                self.refresh_access();
             }
             NEW_NOTICE => self.notifications(),
             ICON_READY => self.icon_ready(),
@@ -545,14 +542,7 @@ impl App {
                 }
             }
             CLOSED_SETTINGS if wparam.0 == self.panel.0 as usize => {
-                self.panel = HWND::default();
-                self.preview = None;
-                self.preview_end = None;
-                self.persist();
-                self.refresh();
-                if self.canvas.is_none() {
-                    trim();
-                }
+                self.settings_closed();
             }
             CARD_EVENT => self.card_input(HWND(wparam.0 as *mut _), lparam.0),
             NOTIFICATION_CENTER_OPENED => {
@@ -574,11 +564,21 @@ impl App {
     }
 
     fn show_settings(&mut self) {
-        self.access();
+        if !self.panel.is_invalid() && !unsafe { IsWindow(self.panel).as_bool() } {
+            self.settings_closed();
+        }
+        if self.access_state != settings::Access::Waiting {
+            self.refresh_access();
+        }
         if self.panel.is_invalid() {
-            self.panel =
-                settings::show(self.hwnd, self.config, self.visible_status(), self.startup)
-                    .unwrap_or_default();
+            self.panel = settings::show(
+                self.hwnd,
+                self.config,
+                self.visible_status(),
+                self.access_state,
+                self.startup,
+            )
+            .unwrap_or_default();
         }
         if !self.panel.is_invalid() {
             unsafe {
@@ -588,6 +588,17 @@ impl App {
             if Listener::packaged() {
                 self.request_startup(false);
             }
+        }
+    }
+
+    fn settings_closed(&mut self) {
+        self.panel = HWND::default();
+        self.preview = None;
+        self.preview_end = None;
+        self.persist();
+        self.refresh();
+        if self.canvas.is_none() {
+            trim();
         }
     }
 
@@ -619,23 +630,23 @@ impl App {
         }
     }
 
-    fn access(&mut self) {
-        let status = match self
+    fn refresh_access(&mut self) {
+        use settings::Access;
+        let packaged = Listener::packaged();
+        if self.listener.is_none() && packaged {
+            self.listener = Listener::new().ok();
+        }
+        self.access_state = match self
             .listener
             .as_mut()
             .map(|listener| listener.attach(self.hwnd))
         {
-            Some(Ok(true)) => "已连接 Windows 系统通知",
-            Some(Ok(false)) => "请允许通知访问，或在 Windows 隐私设置中授权",
-            Some(Err(_)) => "通知订阅失败，请检查权限后重试",
-            None if Listener::packaged() => "此 Windows 会话暂时无法访问通知服务",
-            None => settings::PREVIEW_STATUS,
+            Some(Ok(listener::Access::Connected)) => Access::Connected,
+            Some(Ok(listener::Access::NeedsConsent)) => Access::NeedsConsent,
+            Some(Ok(listener::Access::Denied)) => Access::Denied,
+            None if !packaged => Access::Preview,
+            _ => Access::Retry,
         };
-        self.set_status(status);
-    }
-
-    fn set_status(&mut self, status: &'static str) {
-        self.status = status;
         self.sync_status();
     }
 
@@ -645,30 +656,34 @@ impl App {
         } else if self.paused {
             "GMsg 已暂停 · 从托盘恢复通知"
         } else {
-            self.status
+            self.access_state.status()
         }
     }
 
     fn sync_status(&self) {
         if !self.panel.is_invalid() {
-            settings::set_status(self.panel, self.visible_status());
+            settings::set_status(self.panel, self.visible_status(), self.access_state);
         }
     }
 
     fn request_access(&mut self) {
-        if let Some(listener) = self.listener.as_mut() {
-            if self.requesting {
-                return;
+        use settings::Access;
+        match self.access_state {
+            Access::NeedsConsent => {
+                self.access_state = if self
+                    .listener
+                    .as_mut()
+                    .is_some_and(|listener| listener.request(self.hwnd).is_ok())
+                {
+                    Access::Waiting
+                } else {
+                    Access::Retry
+                };
+                self.sync_status();
             }
-            if self.status == "已连接 Windows 系统通知" {
-                return;
-            }
-            if listener.request(self.hwnd).is_ok() {
-                self.requesting = true;
-                self.set_status("正在等待 Windows 通知访问权限…");
-            } else {
-                self.set_status("权限请求失败，请在 Windows 隐私设置中检查通知访问");
-            }
+            Access::Denied => self.open_settings_link(w!("ms-settings:privacy-notifications")),
+            Access::Retry => self.refresh_access(),
+            _ => {}
         }
     }
 
@@ -1443,6 +1458,7 @@ fn export_media(directory: &Path) -> i32 {
                 HWND::default(),
                 Config::default(),
                 settings::PREVIEW_STATUS,
+                settings::Access::Preview,
                 startup::State::Unavailable,
             )?;
             let image = render::Bitmap::capture(hwnd);

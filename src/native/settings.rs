@@ -13,7 +13,7 @@ use windows::{
         UI::{
             Controls::*,
             HiDpi::*,
-            Input::KeyboardAndMouse::{EnableWindow, GetCapture, GetFocus},
+            Input::KeyboardAndMouse::{EnableWindow, GetCapture, GetFocus, SetFocus},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
@@ -54,6 +54,38 @@ const ACCENTS: [u32; 3] = [0x78acff, 0xbda8ff, 0x6adecb];
 const DENSITIES: &[&str] = &["紧凑双行", "极简单行"];
 const POSITIONS: &[&str] = &["右下角", "左下角", "右上角", "左上角", "顶部居中"];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Access {
+    Preview,
+    Connected,
+    NeedsConsent,
+    Denied,
+    Waiting,
+    Retry,
+}
+
+impl Access {
+    pub fn status(self) -> &'static str {
+        match self {
+            Self::Preview => PREVIEW_STATUS,
+            Self::Connected => "已连接 Windows 系统通知",
+            Self::NeedsConsent => "请允许 GMsg 读取 Windows 通知",
+            Self::Denied => "请在 Windows 设置中允许通知访问",
+            Self::Waiting => "正在等待 Windows 通知访问权限…",
+            Self::Retry => "暂时无法连接 Windows 通知服务",
+        }
+    }
+
+    fn button(self) -> Option<&'static str> {
+        match self {
+            Self::NeedsConsent => Some("通知访问"),
+            Self::Denied => Some("通知权限设置"),
+            Self::Retry => Some("重试连接"),
+            _ => None,
+        }
+    }
+}
+
 struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
@@ -62,6 +94,7 @@ struct Panel {
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 2],
     connected: Cell<bool>,
+    access: Cell<Access>,
     startup: Cell<startup::State>,
     config: Cell<Config>,
     dragging: Cell<bool>,
@@ -73,6 +106,7 @@ struct Initial {
     controller: HWND,
     config: Config,
     status: &'static str,
+    access: Access,
     startup: startup::State,
 }
 
@@ -80,6 +114,7 @@ pub fn show(
     controller: HWND,
     config: Config,
     status: &'static str,
+    access: Access,
     startup: startup::State,
 ) -> windows::core::Result<HWND> {
     unsafe {
@@ -92,6 +127,7 @@ pub fn show(
             controller,
             config,
             status,
+            access,
             startup,
         };
         CreateWindowExW(
@@ -131,7 +167,7 @@ fn startup_available(state: startup::State) -> bool {
     )
 }
 
-pub fn set_status(window: HWND, text: &str) {
+pub fn set_status(window: HWND, text: &str, access: Access) {
     unsafe {
         if let Ok(label) = GetDlgItem(window, STATUS as i32) {
             let value = wide(text);
@@ -139,7 +175,10 @@ pub fn set_status(window: HWND, text: &str) {
         }
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
         if let Some(panel) = panel.as_ref() {
-            panel.connected.set(text.starts_with("已连接"));
+            panel.connected.set(text == Access::Connected.status());
+            if panel.access.replace(access) != access {
+                panel.update_access_button(window);
+            }
             let _ = InvalidateRect(window, Some(&panel.area(24, 310, 14, 40)), false);
         }
     }
@@ -164,7 +203,8 @@ pub unsafe extern "system" fn procedure(
             ],
             slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 2],
-            connected: Cell::new(initial.status.starts_with("已连接")),
+            connected: Cell::new(initial.status == Access::Connected.status()),
+            access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
@@ -354,8 +394,9 @@ impl Panel {
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, id as usize);
         }
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
-        child(hwnd, w!("BUTTON"), "通知访问", button, ACCESS)?;
+        child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         child(hwnd, w!("BUTTON"), "发送样张", button, DEMO)?;
+        self.update_access_button(hwnd);
         child(hwnd, w!("STATIC"), initial.status, WINDOW_STYLE(0), STATUS)?;
         let startup = child(hwnd, w!("BUTTON"), initial.startup.label(), button, STARTUP)?;
         let _ = EnableWindow(startup, startup_available(initial.startup));
@@ -369,6 +410,25 @@ impl Panel {
         child(hwnd, w!("BUTTON"), "检查更新", button, UPDATES)?;
         self.values(hwnd, config, None);
         Ok(())
+    }
+
+    unsafe fn update_access_button(&self, hwnd: HWND) {
+        let Ok(button) = GetDlgItem(hwnd, ACCESS as i32) else {
+            return;
+        };
+        if let Some(label) = self.access.get().button() {
+            let label = wide(label);
+            let _ = SetWindowTextW(button, PCWSTR(label.as_ptr()));
+            let _ = ShowWindow(button, SW_SHOWNA);
+            let _ = InvalidateRect(button, None, false);
+        } else {
+            if GetFocus() == button {
+                if let Ok(demo) = GetDlgItem(hwnd, DEMO as i32) {
+                    let _ = SetFocus(demo);
+                }
+            }
+            let _ = ShowWindow(button, SW_HIDE);
+        }
     }
 
     fn area(&self, x: i32, y: i32, width: i32, height: i32) -> RECT {
@@ -630,7 +690,7 @@ impl Panel {
                     DEMO => "发送样张",
                     SYSTEM_NOTIFICATIONS => "系统通知设置",
                     UPDATES => "检查更新",
-                    _ => "通知访问",
+                    _ => self.access.get().button().unwrap_or_default(),
                 };
                 let (fill_color, label_color) = match (primary, pressed) {
                     (true, true) => (0x6497ec, 0x0e203c),

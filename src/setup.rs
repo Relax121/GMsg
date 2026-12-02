@@ -259,7 +259,7 @@ mod installer {
         }
         if launch(&manager).is_err() {
             show(
-                "安装成功。请从开始菜单打开「GMsg」，点击「通知访问」。",
+                "安装成功。请从开始菜单打开「GMsg」，按需授予通知访问权限。",
                 MB_ICONINFORMATION,
             );
         }

@@ -155,6 +155,8 @@ def exercise(binary):
         idle_cpu_ms = round(cpu_time(process) - cpu_start, 2)
         post(controller, 0x8009, 0, 0)
         panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
+        access = get_control(panel, 120)
+        assert access and not is_visible(access), "Portable preview should hide notification access"
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
         slider = get_control(panel, 100)

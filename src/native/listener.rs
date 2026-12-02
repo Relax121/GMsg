@@ -157,6 +157,12 @@ pub struct Listener {
     inbox: Arc<Mutex<Inbox>>,
 }
 
+pub(super) enum Access {
+    Connected,
+    NeedsConsent,
+    Denied,
+}
+
 #[derive(Default)]
 struct Inbox {
     paused: bool,
@@ -213,12 +219,17 @@ impl Listener {
         }
     }
 
-    pub fn attach(&mut self, hwnd: HWND) -> Result<bool> {
-        if self.api.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
+    pub fn attach(&mut self, hwnd: HWND) -> Result<Access> {
+        let status = self.api.GetAccessStatus()?;
+        if status != UserNotificationListenerAccessStatus::Allowed {
             if let Some(token) = self.token.take() {
                 let _ = self.api.RemoveNotificationChanged(token);
             }
-            return Ok(false);
+            return Ok(if status == UserNotificationListenerAccessStatus::Denied {
+                Access::Denied
+            } else {
+                Access::NeedsConsent
+            });
         }
         if self.token.is_none() {
             let hwnd = hwnd.0 as usize;
@@ -240,7 +251,7 @@ impl Listener {
             });
             self.token = Some(self.api.NotificationChanged(&handler)?);
         }
-        Ok(true)
+        Ok(Access::Connected)
     }
 
     pub fn request(&mut self, hwnd: HWND) -> Result<()> {
