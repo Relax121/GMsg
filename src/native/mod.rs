@@ -3,6 +3,7 @@ mod icon;
 mod listener;
 mod render;
 mod settings;
+mod startup;
 
 use std::{
     cell::RefCell,
@@ -53,6 +54,10 @@ const TOGGLE_PAUSE: u32 = WM_APP + 10;
 const FOREGROUND_CHANGED: u32 = WM_APP + 11;
 const ICON_READY: u32 = WM_APP + 12;
 const DND_CHANGED: u32 = WM_APP + 13;
+const TOGGLE_STARTUP: u32 = WM_APP + 14;
+const STARTUP_READY: u32 = WM_APP + 15;
+const CHECK_UPDATES: u32 = WM_APP + 16;
+const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -69,6 +74,11 @@ pub fn run() -> i32 {
         if RoInitialize(RO_INIT_SINGLETHREADED).is_err() {
             return 1;
         }
+        let command = if Listener::packaged() && startup::activation() {
+            "--background"
+        } else {
+            command
+        };
         let result = match command {
             "--export-media" => args
                 .next()
@@ -305,7 +315,7 @@ impl Card {
         Ok(Self {
             hwnd,
             notice,
-            life: Lifetime::new(now, config.seconds),
+            life: Lifetime::new(now, config.duration_ms()),
             surface: None,
             presented: None,
             left_down: false,
@@ -328,13 +338,23 @@ impl Card {
                 || old.opacity != config.opacity
         });
         if repaint {
-            self.surface = Some((
-                key.0,
-                key.1,
-                key.2,
-                key.3,
-                canvas.paint(place, dpi, config, &self.notice)?,
-            ));
+            match self.surface.as_mut() {
+                Some((w, h, old_dpi, old, bitmap))
+                    if (*w, *h, *old_dpi) == (key.0, key.1, key.2) =>
+                {
+                    canvas.paint_into(bitmap, place, dpi, config, &self.notice)?;
+                    *old = config;
+                }
+                _ => {
+                    self.surface = Some((
+                        key.0,
+                        key.1,
+                        key.2,
+                        key.3,
+                        canvas.paint(place, dpi, config, &self.notice)?,
+                    ));
+                }
+            }
         }
         let shift = (slide * px(10, dpi) as f32).round() as i32
             * if config.anchor.bottom() { 1 } else { -1 };
@@ -347,7 +367,7 @@ impl Card {
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 }
-                self.life = Lifetime::new(tick(), config.seconds);
+                self.life = Lifetime::new(tick(), config.duration_ms());
             }
             self.presented = Some(frame);
         }
@@ -376,6 +396,7 @@ struct App {
     persisted: Config,
     listener: Option<Listener>,
     dnd_watch: Option<dnd::Watch>,
+    startup: startup::State,
     status: &'static str,
     requesting: bool,
     paused: bool,
@@ -405,6 +426,7 @@ impl App {
             persisted: config,
             listener: Listener::packaged().then(|| Listener::new().ok()).flatten(),
             dnd_watch: dnd::Watch::new(hwnd),
+            startup: startup::State::Unavailable,
             status: "便携预览 · 安装 MSIX 后可监听系统通知",
             requesting: false,
             paused: false,
@@ -455,6 +477,18 @@ impl App {
                 }
             }
             TOGGLE_PAUSE => self.toggle_pause(),
+            TOGGLE_STARTUP => {
+                if self.startup == startup::State::Managed {
+                    self.open_settings_link(w!("ms-settings:startupapps"));
+                } else if matches!(self.startup, startup::State::Off | startup::State::On) {
+                    self.request_startup(true);
+                }
+            }
+            STARTUP_READY => self.set_startup(startup::State::from_message(wparam.0)),
+            CHECK_UPDATES => {
+                self.open_settings_link(w!("https://github.com/Relax121/GMsg/releases/latest"))
+            }
+            OPEN_SYSTEM_NOTIFICATIONS => self.open_settings_link(w!("ms-settings:notifications")),
             REQUEST_ACCESS => self.request_access(),
             ACCESS_CHANGED => {
                 if let Some(listener) = self.listener.as_mut() {
@@ -480,7 +514,9 @@ impl App {
                     if lparam.0 != 1 {
                         self.persist();
                     }
-                    self.live_preview(lparam.0 == 1);
+                    if lparam.0 != 0 {
+                        self.live_preview(lparam.0 == 1);
+                    }
                 }
             }
             CLOSED_SETTINGS if wparam.0 == self.panel.0 as usize => {
@@ -505,13 +541,45 @@ impl App {
         self.access();
         if self.panel.is_invalid() {
             self.panel =
-                settings::show(self.hwnd, self.config, self.visible_status()).unwrap_or_default();
+                settings::show(self.hwnd, self.config, self.visible_status(), self.startup)
+                    .unwrap_or_default();
         }
         if !self.panel.is_invalid() {
             unsafe {
                 let _ = ShowWindow(self.panel, SW_RESTORE);
                 let _ = SetForegroundWindow(self.panel);
             }
+            if Listener::packaged() {
+                self.request_startup(false);
+            }
+        }
+    }
+
+    fn request_startup(&mut self, toggle: bool) {
+        if self.startup != startup::State::Checking && startup::request(self.hwnd, toggle) {
+            self.set_startup(startup::State::Checking);
+        }
+    }
+
+    fn set_startup(&mut self, state: startup::State) {
+        self.startup = state;
+        if !self.panel.is_invalid() {
+            settings::set_startup(self.panel, state);
+        }
+    }
+
+    fn open_settings_link(&self, target: PCWSTR) {
+        let result =
+            unsafe { ShellExecuteW(self.panel, w!("open"), target, None, None, SW_SHOWNORMAL) };
+        if result.0 as isize <= 32 {
+            unsafe {
+                MessageBoxW(
+                    self.panel,
+                    w!("Windows 无法打开此页面。"),
+                    NAME,
+                    MB_OK | MB_ICONWARNING,
+                )
+            };
         }
     }
 
@@ -712,7 +780,7 @@ impl App {
         self.preview_end = if dragging {
             None
         } else {
-            Some(now + self.config.seconds as u64 * 1000 + core::FADE_MS)
+            Some(now + self.config.duration_ms() + core::FADE_MS)
         };
         self.refresh();
     }
@@ -1263,7 +1331,7 @@ fn export_media(directory: &Path) -> i32 {
                 ..Config::default()
             },
             Config {
-                single: true,
+                single: false,
                 ..Config::default()
             },
             Config {
@@ -1288,8 +1356,12 @@ fn export_media(directory: &Path) -> i32 {
         }
         unsafe {
             register_classes();
-            let hwnd =
-                settings::show(HWND::default(), Config::default(), settings::PREVIEW_STATUS)?;
+            let hwnd = settings::show(
+                HWND::default(),
+                Config::default(),
+                settings::PREVIEW_STATUS,
+                startup::State::Unavailable,
+            )?;
             let image = render::Bitmap::capture(hwnd);
             let _ = DestroyWindow(hwnd);
             image?.export(&directory.join("settings.bgra"))?;
@@ -1329,7 +1401,7 @@ fn export_stack_frames(directory: &Path) -> std::io::Result<()> {
         }
         if cards.len() < LIMIT {
             if let Some(index) = pending.take() {
-                cards.insert(0, (index, Lifetime::new(now, config.seconds)));
+                cards.insert(0, (index, Lifetime::new(now, config.duration_ms())));
             }
         }
         write!(frames, "{now}")?;

@@ -1,4 +1,7 @@
-use std::{cell::Cell, mem::size_of};
+use std::{
+    cell::{Cell, RefCell},
+    mem::size_of,
+};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -13,15 +16,21 @@ use windows::{
         UI::{
             Controls::*,
             HiDpi::*,
-            Input::KeyboardAndMouse::{GetCapture, GetFocus},
+            Input::KeyboardAndMouse::{EnableWindow, GetCapture, GetFocus},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
     },
 };
 
-use super::{instance, wide, CHANGED, CLOSED_SETTINGS, REQUEST_ACCESS, SEND_DEMO};
-use crate::core::{px, Anchor, Config};
+use super::{
+    instance,
+    listener::Notice,
+    render::{Bitmap, Canvas},
+    startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS,
+    REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
+};
+use crate::core::{px, Anchor, Config, Placement};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub const PREVIEW_STATUS: &str = "便携预览 · 安装后可读取通知";
@@ -32,12 +41,15 @@ const POSITION: u16 = 111;
 const ACCESS: u16 = 120;
 const DEMO: u16 = 121;
 const STATUS: u16 = 122;
+const STARTUP: u16 = 123;
+const UPDATES: u16 = 124;
+const SYSTEM_NOTIFICATIONS: u16 = 125;
 const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
 const WIDTH: i32 = 560;
-const HEIGHT: i32 = 363;
+const HEIGHT: i32 = 411;
 const BACKGROUND: u32 = 0x151a28;
 const SURFACE: u32 = 0x202739;
 const EDGE: u32 = 0x343f56;
@@ -56,19 +68,75 @@ struct Panel {
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 2],
     connected: Cell<bool>,
+    startup: Cell<startup::State>,
     config: Cell<Config>,
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
     pending_preview: Cell<Option<Config>>,
+    opacity_preview: RefCell<Option<OpacityPreview>>,
+}
+
+struct OpacityPreview {
+    canvas: Canvas,
+    bitmap: Option<Bitmap>,
+    notice: Notice,
+    size: (u32, bool),
+    opacity: i32,
+}
+
+impl OpacityPreview {
+    fn new() -> windows::core::Result<Self> {
+        let mut notice = Notice::sample(0);
+        notice.app = "透明度预览".into();
+        notice.title.clear();
+        notice.body = "拖动查看底色".into();
+        Ok(Self {
+            canvas: Canvas::new()?,
+            bitmap: None,
+            notice,
+            size: (0, false),
+            opacity: 0,
+        })
+    }
+
+    fn draw(&mut self, dc: HDC, dpi: u32, config: Config) -> windows::core::Result<()> {
+        let place = Placement {
+            x: 0,
+            y: 0,
+            width: px(222, dpi),
+            height: px(config.height(), dpi),
+        };
+        let size = (dpi, config.single);
+        if self.size != size || self.bitmap.is_none() {
+            self.bitmap = Some(self.canvas.paint(place, dpi, config, &self.notice)?);
+            self.size = size;
+            self.opacity = config.opacity;
+        }
+        if let Some(bitmap) = self.bitmap.as_ref() {
+            if self.opacity != config.opacity {
+                self.canvas
+                    .paint_into(bitmap, place, dpi, config, &self.notice)?;
+                self.opacity = config.opacity;
+            }
+            bitmap.blend_into(dc, px(300, dpi), px(44, dpi) - place.height / 2);
+        }
+        Ok(())
+    }
 }
 
 struct Initial {
     controller: HWND,
     config: Config,
     status: &'static str,
+    startup: startup::State,
 }
 
-pub fn show(controller: HWND, config: Config, status: &'static str) -> windows::core::Result<HWND> {
+pub fn show(
+    controller: HWND,
+    config: Config,
+    status: &'static str,
+    startup: startup::State,
+) -> windows::core::Result<HWND> {
     unsafe {
         let controls = INITCOMMONCONTROLSEX {
             dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
@@ -79,6 +147,7 @@ pub fn show(controller: HWND, config: Config, status: &'static str) -> windows::
             controller,
             config,
             status,
+            startup,
         };
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
@@ -95,6 +164,26 @@ pub fn show(controller: HWND, config: Config, status: &'static str) -> windows::
             Some((&initial as *const Initial).cast()),
         )
     }
+}
+
+pub fn set_startup(window: HWND, state: startup::State) {
+    unsafe {
+        let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
+        if let (Some(panel), Ok(button)) = (panel.as_ref(), GetDlgItem(window, STARTUP as i32)) {
+            panel.startup.set(state);
+            let label = wide(state.label());
+            let _ = SetWindowTextW(button, PCWSTR(label.as_ptr()));
+            let _ = EnableWindow(button, startup_available(state));
+            let _ = InvalidateRect(button, None, false);
+        }
+    }
+}
+
+fn startup_available(state: startup::State) -> bool {
+    !matches!(
+        state,
+        startup::State::Unavailable | startup::State::Checking
+    )
 }
 
 pub fn set_status(window: HWND, text: &str) {
@@ -131,10 +220,12 @@ pub unsafe extern "system" fn procedure(
             slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 2],
             connected: Cell::new(initial.status.starts_with("已连接")),
+            startup: Cell::new(initial.startup),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
             pending_preview: Cell::new(None),
+            opacity_preview: RefCell::new(None),
         });
         if panel.populate(hwnd, initial).is_err() {
             return LRESULT(-1);
@@ -235,10 +326,20 @@ pub unsafe extern "system" fn procedure(
                 DEMO if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, SEND_DEMO, WPARAM(0), LPARAM(0));
                 }
+                STARTUP | UPDATES | SYSTEM_NOTIFICATIONS if event == BN_CLICKED => {
+                    let command = match id {
+                        STARTUP => TOGGLE_STARTUP,
+                        SYSTEM_NOTIFICATIONS => OPEN_SYSTEM_NOTIFICATIONS,
+                        _ => CHECK_UPDATES,
+                    };
+                    let _ = PostMessageW(panel.controller, command, WPARAM(0), LPARAM(0));
+                }
                 _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
             }
         }
-        WM_CLOSE => {
+        WM_CLOSE | WM_SYSCOMMAND if msg == WM_CLOSE || (wparam.0 as u32 & 0xfff0) == SC_CLOSE => {
+            // The last coalesced position can still be pending when the panel closes.
+            panel.send_change(panel.config.get(), 0);
             let _ = DestroyWindow(hwnd);
         }
         WM_NCDESTROY => {
@@ -262,7 +363,7 @@ impl Panel {
         let config = initial.config;
         for (index, (title, min, max, value)) in [
             ("卡片宽度", 200, 480, config.width),
-            ("停留时长", 2, 8, config.seconds),
+            ("停留时长", 20, 80, config.duration_tenths),
             ("背景不透明度", 40, 100, config.opacity),
         ]
         .into_iter()
@@ -278,6 +379,8 @@ impl Panel {
             )?;
             SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min));
             SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max));
+            SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(1));
+            SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
             SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
             let _ = SetWindowSubclass(track, Some(slider_proc), 1, index);
             child(hwnd, w!("STATIC"), "", WINDOW_STYLE(0), VALUE[index])?;
@@ -310,6 +413,16 @@ impl Panel {
         child(hwnd, w!("BUTTON"), "通知访问", button, ACCESS)?;
         child(hwnd, w!("BUTTON"), "发送样张", button, DEMO)?;
         child(hwnd, w!("STATIC"), initial.status, WINDOW_STYLE(0), STATUS)?;
+        let startup = child(hwnd, w!("BUTTON"), initial.startup.label(), button, STARTUP)?;
+        let _ = EnableWindow(startup, startup_available(initial.startup));
+        child(
+            hwnd,
+            w!("BUTTON"),
+            "系统通知设置",
+            button,
+            SYSTEM_NOTIFICATIONS,
+        )?;
+        child(hwnd, w!("BUTTON"), "检查更新", button, UPDATES)?;
         self.values(hwnd, config, None);
         Ok(())
     }
@@ -404,6 +517,13 @@ impl Panel {
         place(item(STATUS), self.area(42, 318, 245, 38), fonts[0]);
         place(item(ACCESS), self.area(304, 309, 108, 36), fonts[0]);
         place(item(DEMO), self.area(424, 309, 112, 36), fonts[0]);
+        place(item(STARTUP), self.area(24, 359, 170, 34), fonts[0]);
+        place(
+            item(SYSTEM_NOTIFICATIONS),
+            self.area(206, 359, 126, 34),
+            fonts[0],
+        );
+        place(item(UPDATES), self.area(344, 359, 104, 34), fonts[0]);
 
         for old in old_fonts {
             let _ = DeleteObject(old);
@@ -448,11 +568,20 @@ impl Panel {
             TEXT,
             DT_LEFT,
         );
+        self.paint_opacity_preview(dc);
         for index in 0..TRACK.len() {
             self.surface(dc, tile_x(index), 82, 162, 113);
         }
         self.surface(dc, 24, 207, 512, 80);
         fill(dc, self.area(24, 298, 512, 1), 0, EDGE);
+        text(
+            dc,
+            self.fonts.get()[0],
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            self.area(458, 359, 78, 34),
+            MUTED,
+            DT_RIGHT,
+        );
         fill(
             dc,
             self.area(24, 322, 10, 10),
@@ -463,6 +592,29 @@ impl Panel {
                 ACCENTS[0]
             },
         );
+    }
+
+    fn opacity_preview_area(&self) -> RECT {
+        self.area(290, 16, 246, 56)
+    }
+
+    unsafe fn paint_opacity_preview(&self, dc: HDC) {
+        let dpi = self.dpi.get();
+        fill(dc, self.opacity_preview_area(), px(12, dpi), 0x394b62);
+        for (index, color) in [0xd9e4ef, 0xb8cadc, 0x7289a2, 0x546a83]
+            .into_iter()
+            .enumerate()
+        {
+            fill(dc, self.area(295 + 59 * index as i32, 21, 59, 46), 0, color);
+        }
+        if let Ok(mut cached) = self.opacity_preview.try_borrow_mut() {
+            if cached.is_none() {
+                *cached = OpacityPreview::new().ok();
+            }
+            if let Some(preview) = cached.as_mut() {
+                let _ = preview.draw(dc, dpi, self.config.get());
+            }
+        }
     }
 
     unsafe fn surface(&self, dc: HDC, x: i32, y: i32, width: i32, height: i32) {
@@ -480,6 +632,69 @@ impl Panel {
         );
     }
 
+    unsafe fn draw_startup(&self, drawing: &DRAWITEMSTRUCT, focused: bool) {
+        let dc = drawing.hDC;
+        let bounds = drawing.rcItem;
+        let dpi = self.dpi.get();
+        let sx = |value| px(value, dpi);
+        let middle = bounds.bottom / 2;
+        let state = self.startup.get();
+        let enabled = state == startup::State::On;
+        let edge = if focused { ACCENTS[0] } else { EDGE };
+        fill(dc, bounds, 0, BACKGROUND);
+        outline(dc, bounds, dpi, edge, SURFACE);
+        text(
+            dc,
+            self.fonts.get()[0],
+            "开机自启",
+            rect(sx(12), 0, sx(77), bounds.bottom),
+            TEXT,
+            DT_LEFT,
+        );
+        let (left, right) = (sx(79), sx(111));
+        let knob = sx(5);
+        let center = if enabled { right - sx(8) } else { left + sx(8) };
+        let managed = matches!(state, startup::State::Managed | startup::State::Checking);
+        if !managed && startup_available(state) {
+            fill(
+                dc,
+                rect(left, middle - sx(8), right, middle + sx(8)),
+                sx(16),
+                if enabled { ACCENTS[0] } else { EDGE },
+            );
+            fill(
+                dc,
+                rect(center - knob, middle - knob, center + knob, middle + knob),
+                knob * 2,
+                TEXT,
+            );
+        }
+        let status = match state {
+            startup::State::On => "开",
+            startup::State::Off => "关",
+            startup::State::Managed => "系统管理",
+            startup::State::Checking => "读取中",
+            startup::State::Unavailable => "安装后可用",
+        };
+        text(
+            dc,
+            self.fonts.get()[0],
+            status,
+            rect(
+                sx(if startup_available(state) && !managed {
+                    116
+                } else {
+                    80
+                }),
+                0,
+                bounds.right - sx(9),
+                bounds.bottom,
+            ),
+            MUTED,
+            DT_LEFT,
+        );
+    }
+
     unsafe fn draw_item(&self, drawing: &DRAWITEMSTRUCT) {
         let dc = drawing.hDC;
         let bounds = drawing.rcItem;
@@ -487,14 +702,22 @@ impl Panel {
         let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
         let dpi = self.dpi.get();
         match drawing.CtlID as u16 {
-            DEMO | ACCESS => {
+            STARTUP => self.draw_startup(drawing, focused),
+            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS => {
                 fill(dc, bounds, 0, BACKGROUND);
                 let primary = drawing.CtlID == u32::from(DEMO);
-                let (label, fill_color, label_color) = match (primary, pressed) {
-                    (true, true) => ("发送样张", 0x6497ec, 0x0e203c),
-                    (true, false) => ("发送样张", ACCENTS[0], 0x0e203c),
-                    (false, true) => ("通知访问", 0x303d57, TEXT),
-                    (false, false) => ("通知访问", SURFACE, TEXT),
+                let label = match drawing.CtlID as u16 {
+                    DEMO => "发送样张",
+                    SYSTEM_NOTIFICATIONS => "系统通知设置",
+                    UPDATES => "检查更新",
+                    _ => "通知访问",
+                };
+                let (fill_color, label_color) = match (primary, pressed) {
+                    (true, true) => (0x6497ec, 0x0e203c),
+                    (true, false) => (ACCENTS[0], 0x0e203c),
+                    (false, true) => (0x303d57, TEXT),
+                    _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => (FIELD, MUTED),
+                    _ => (SURFACE, TEXT),
                 };
                 outline(
                     dc,
@@ -547,7 +770,7 @@ impl Panel {
         };
         let config = Config {
             width: position(TRACK[0], TBM_GETPOS),
-            seconds: position(TRACK[1], TBM_GETPOS),
+            duration_tenths: position(TRACK[1], TBM_GETPOS),
             opacity: position(TRACK[2], TBM_GETPOS),
             single: position(DENSITY, CB_GETCURSEL) == 1,
             anchor: Anchor::ALL
@@ -561,6 +784,9 @@ impl Panel {
             return;
         }
         self.values(hwnd, config, Some(previous));
+        if previous.opacity != config.opacity || previous.single != config.single {
+            let _ = InvalidateRect(hwnd, Some(&self.opacity_preview_area()), false);
+        }
         if dragging {
             if self.preview_timer.get() {
                 self.pending_preview.set(Some(config));
@@ -591,18 +817,18 @@ impl Panel {
     }
 
     unsafe fn values(&self, hwnd: HWND, config: Config, previous: Option<Config>) {
-        let values = |config: Config| [config.width, config.seconds, config.opacity];
+        let values = |config: Config| [config.width, config.duration_tenths, config.opacity];
         let old = previous.map(values);
-        for (index, (value, unit)) in values(config)
-            .into_iter()
-            .zip([" DIP", " 秒", "%"])
-            .enumerate()
-        {
+        for (index, value) in values(config).into_iter().enumerate() {
             if old.is_some_and(|old| old[index] == value) {
                 continue;
             }
             if let Ok(control) = GetDlgItem(hwnd, VALUE[index] as i32) {
-                let label = wide(&format!("{value}{unit}"));
+                let label = wide(&match index {
+                    0 => format!("{value} DIP"),
+                    1 => format!("{}.{} 秒", value / 10, value % 10),
+                    _ => format!("{value}%"),
+                });
                 let _ = SetWindowTextW(control, PCWSTR(label.as_ptr()));
             }
         }
@@ -679,6 +905,18 @@ unsafe extern "system" fn slider_proc(
         WM_SETFOCUS | WM_KILLFOCUS => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
             let _ = InvalidateRect(hwnd, None, false);
+            result
+        }
+        WM_CAPTURECHANGED => {
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            if let Ok(parent) = GetParent(hwnd) {
+                let _ = PostMessageW(
+                    parent,
+                    WM_HSCROLL,
+                    WPARAM(TB_ENDTRACK as usize),
+                    LPARAM(hwnd.0 as isize),
+                );
+            }
             result
         }
         WM_NCDESTROY => {

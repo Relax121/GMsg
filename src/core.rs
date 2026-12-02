@@ -30,7 +30,7 @@ impl Anchor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub width: i32,
-    pub seconds: i32,
+    pub duration_tenths: i32,
     pub opacity: i32,
     pub single: bool,
     pub anchor: Anchor,
@@ -39,10 +39,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            width: 312,
-            seconds: 4,
+            width: 276,
+            duration_tenths: 40,
             opacity: 94,
-            single: false,
+            single: true,
             anchor: Anchor::BottomRight,
         }
     }
@@ -51,31 +51,40 @@ impl Default for Config {
 impl Config {
     pub fn encode(self) -> u32 {
         self.width as u32
-            | (self.seconds as u32) << 10
+            | (self.duration_tenths as u32 / 10) << 10
             | (self.opacity as u32) << 14
             | u32::from(self.single) << 21
             | (self.anchor as u32) << 22
+            | (self.duration_tenths as u32 % 10) << 25
     }
 
     pub fn decode(bits: u32) -> Option<Self> {
         let width = (bits & 1023) as i32;
         let seconds = ((bits >> 10) & 15) as i32;
+        // Older preferences left the fractional digits at zero.
+        let tenths = ((bits >> 25) & 15) as i32;
+        let duration_tenths = seconds * 10 + tenths;
         let opacity = ((bits >> 14) & 127) as i32;
         let anchor = *Anchor::ALL.get(((bits >> 22) & 7) as usize)?;
-        if bits >> 25 != 0
+        if bits >> 29 != 0
             || !(200..=480).contains(&width)
-            || !(2..=8).contains(&seconds)
+            || tenths > 9
+            || !(20..=80).contains(&duration_tenths)
             || !(40..=100).contains(&opacity)
         {
             return None;
         }
         Some(Self {
             width,
-            seconds,
+            duration_tenths,
             opacity,
             single: bits & (1 << 21) != 0,
             anchor,
         })
+    }
+
+    pub fn duration_ms(self) -> u64 {
+        self.duration_tenths as u64 * 100
     }
 
     pub fn height(self) -> i32 {
@@ -139,10 +148,10 @@ pub struct Lifetime {
 }
 
 impl Lifetime {
-    pub fn new(now: u64, seconds: i32) -> Self {
+    pub fn new(now: u64, duration_ms: u64) -> Self {
         Self {
             born: now,
-            deadline: now + seconds as u64 * 1000,
+            deadline: now + duration_ms,
             remaining: None,
             exit: None,
         }
@@ -212,10 +221,15 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_validate() {
+        let defaults = Config::default();
+        assert_eq!(
+            (defaults.width, defaults.single, defaults.anchor),
+            (276, true, Anchor::BottomRight)
+        );
         for anchor in Anchor::ALL {
             let config = Config {
                 width: 480,
-                seconds: 8,
+                duration_tenths: 80,
                 opacity: 40,
                 single: true,
                 anchor,
@@ -223,7 +237,30 @@ mod tests {
             assert_eq!(Config::decode(config.encode()), Some(config));
         }
         assert_eq!(Config::decode(0), None);
-        assert_eq!(Config::decode(Config::default().encode() | (1 << 27)), None);
+        assert_eq!(
+            Config::decode(Config::default().encode() | (15 << 25)),
+            None
+        );
+        let legacy = 312 | (4 << 10) | (94 << 14);
+        assert_eq!(
+            Config::decode(legacy),
+            Some(Config {
+                width: 312,
+                single: false,
+                ..Config::default()
+            })
+        );
+        let fractional = Config {
+            duration_tenths: 23,
+            ..Config::default()
+        };
+        assert_eq!(Config::decode(fractional.encode()), Some(fractional));
+        assert_eq!(
+            Lifetime::new(100, fractional.duration_ms())
+                .frame(400, true)
+                .next,
+            Some(2400)
+        );
     }
 
     #[test]
@@ -234,7 +271,11 @@ mod tests {
             right: 0,
             bottom: 1040,
         };
-        let config = Config::default();
+        let config = Config {
+            width: 312,
+            single: false,
+            ..Config::default()
+        };
         let base = placement(config, work, 144, 0);
         let second = placement(config, work, 144, 1);
         assert_eq!(
@@ -253,7 +294,7 @@ mod tests {
 
     #[test]
     fn hover_freezes_and_eviction_wins_over_hover() {
-        let mut life = Lifetime::new(100, 2);
+        let mut life = Lifetime::new(100, 2000);
         assert!(!life.can_click(399));
         assert!(life.can_click(400));
         life.hover(1100, true);
@@ -268,7 +309,7 @@ mod tests {
 
     #[test]
     fn animation_releases_its_timer_after_settling() {
-        let mut life = Lifetime::new(1, 3);
+        let mut life = Lifetime::new(1, 3000);
         assert!(life.frame(1, true).slide > 0.0);
         assert_eq!(life.frame(1, false).slide, 0.0);
         assert_eq!(life.frame(161, true).next, Some(3001));

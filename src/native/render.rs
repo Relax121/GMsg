@@ -92,6 +92,29 @@ impl Bitmap {
         }
     }
 
+    pub(super) fn blend_into(&self, target: HDC, x: i32, y: i32) {
+        let _ = unsafe {
+            GdiAlphaBlend(
+                target,
+                x,
+                y,
+                self.size.cx,
+                self.size.cy,
+                self.dc,
+                0,
+                0,
+                self.size.cx,
+                self.size.cy,
+                BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                    ..Default::default()
+                },
+            )
+        };
+    }
+
     pub fn export(&self, path: &Path) -> std::io::Result<()> {
         let mut file = File::create(path)?;
         let len = (self.size.cx * self.size.cy * 4) as usize;
@@ -161,6 +184,18 @@ impl Canvas {
         notice: &Notice,
     ) -> Result<Bitmap> {
         let bitmap = Bitmap::new(place.width, place.height)?;
+        self.paint_into(&bitmap, place, dpi, config, notice)?;
+        Ok(bitmap)
+    }
+
+    pub fn paint_into(
+        &self,
+        bitmap: &Bitmap,
+        place: Placement,
+        dpi: u32,
+        config: Config,
+        notice: &Notice,
+    ) -> Result<()> {
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -306,7 +341,7 @@ impl Canvas {
             painted?;
             ended?;
         }
-        Ok(bitmap)
+        Ok(())
     }
 
     unsafe fn text(

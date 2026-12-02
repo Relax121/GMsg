@@ -101,7 +101,7 @@ def stack(timeline, cards, background):
 def comparison(background, native, compact):
     canvas = Image.new("RGBA", (1280, 490), "#101a29")
     draw = ImageDraw.Draw(canvas)
-    for x, title, card in [(20, "Windows 11 原生横幅", native), (650, "GMsg · 默认双行", compact)]:
+    for x, title, card in [(20, "Windows 11 原生横幅", native), (650, "GMsg · 默认单行", compact)]:
         preview = background.copy()
         paste(preview, card, SIZE[0] - 14 - card.width, 506 - 14 - card.height)
         preview = preview.resize((610, 343), Image.Resampling.LANCZOS)
@@ -119,10 +119,10 @@ def matrix(images):
     label(draw, (33, 25), "同一张卡片，五种展示方式", 24, "#ebf2f8", bold=True)
     label(draw, (35, 62), "宽度和密度控制占位，不透明度控制底色。", 14, "#aac0d6")
     entries = [
-        (0, "双行 · 默认", "312 × 50 DIP", 35, 112),
-        (1, "窄版", "220 × 50 DIP", 500, 112),
-        (2, "宽版", "420 × 50 DIP", 35, 227),
-        (3, "单行 · 胶囊", "312 × 34 DIP", 500, 227),
+        (0, "单行 · 默认", "276 × 34 DIP", 35, 112),
+        (1, "窄版", "220 × 34 DIP", 500, 112),
+        (2, "宽版", "420 × 34 DIP", 35, 227),
+        (3, "紧凑双行", "276 × 50 DIP", 500, 227),
         (4, "半透明背景", "65% 不透明度", 35, 342),
     ]
     for index, heading, specification, x, y in entries:

@@ -1,18 +1,22 @@
 """Export the approved GMsg logo at the sizes used by the app."""
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def mark(source, size):
-    padding = size // 16
-    side = size - 2 * padding
-    resized = source.resize((side, side), Image.Resampling.LANCZOS)
-    image = Image.new("RGBA", (size, size))
-    image.paste(resized, (padding, padding))
+    crop_x = round(source.width * 0.105)
+    crop_y = round(source.height * 0.105)
+    cropped = source.crop((crop_x, crop_y, source.width - crop_x, source.height - crop_y))
+    image = cropped.resize((size, size), Image.Resampling.LANCZOS)
+    supersample = size * 4
+    mask = Image.new("L", (supersample, supersample))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, supersample - 1, supersample - 1),
+                                           radius=round(supersample * 0.22), fill=255)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.resize(image.size, Image.Resampling.LANCZOS)))
     return image
 
 
