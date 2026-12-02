@@ -1,8 +1,8 @@
-use std::{cell::Cell, mem::size_of};
+use std::{cell::Cell, io::Write, mem::size_of, path::Path};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
@@ -21,10 +21,10 @@ use windows::{
 };
 
 use super::{
-    instance, startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS,
-    REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
+    instance, listener::Notice, render, startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS,
+    OPEN_SYSTEM_NOTIFICATIONS, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
 };
-use crate::core::{px, Anchor, Config};
+use crate::core::{px, Anchor, Config, Placement};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub const PREVIEW_STATUS: &str = "便携预览 · 安装后可读取通知";
@@ -145,6 +145,119 @@ pub fn show(
             Some((&initial as *const Initial).cast()),
         )
     }
+}
+
+pub(super) unsafe fn export_media(
+    directory: &Path,
+    canvas: &render::Canvas,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let defaults = Config::default();
+    let panel = show(
+        HWND::default(),
+        defaults,
+        PREVIEW_STATUS,
+        Access::Preview,
+        startup::State::Unavailable,
+    )?;
+    let export = || -> Result<(), Box<dyn std::error::Error>> {
+        let mut frames = std::fs::File::create(directory.join("settings.csv"))?;
+        let mut panel_rect = RECT::default();
+        GetWindowRect(panel, &mut panel_rect)?;
+        let slider = GetDlgItem(panel, TRACK[0] as i32)?;
+        let mut slider_origin = POINT::default();
+        ClientToScreen(slider, &mut slider_origin).ok()?;
+        let sample = Notice::sample(0);
+        for width in (defaults.width..=420).step_by(18) {
+            SendMessageW(slider, TBM_SETPOS, WPARAM(1), LPARAM(width as isize));
+            SendMessageW(
+                panel,
+                WM_HSCROLL,
+                WPARAM(TB_THUMBTRACK as usize),
+                LPARAM(slider.0 as isize),
+            );
+            let mut thumb = RECT::default();
+            SendMessageW(
+                slider,
+                TBM_GETTHUMBRECT,
+                WPARAM(0),
+                LPARAM((&mut thumb as *mut RECT) as isize),
+            );
+            writeln!(
+                frames,
+                "{width},{},{}",
+                slider_origin.x - panel_rect.left + (thumb.left + thumb.right) / 2,
+                slider_origin.y - panel_rect.top + (thumb.top + thumb.bottom) / 2
+            )?;
+            render::Bitmap::capture(panel)?
+                .export(&directory.join(format!("width-{width}.bgra")))?;
+            let config = Config { width, ..defaults };
+            let placement = Placement {
+                x: 0,
+                y: 0,
+                width,
+                height: config.height(),
+            };
+            canvas
+                .paint(placement, 96, config, &sample)?
+                .export(&directory.join(format!("preview-{width}.bgra")))?;
+        }
+        SendMessageW(
+            slider,
+            TBM_SETPOS,
+            WPARAM(1),
+            LPARAM(defaults.width as isize),
+        );
+        SendMessageW(
+            panel,
+            WM_HSCROLL,
+            WPARAM(TB_ENDTRACK as usize),
+            LPARAM(slider.0 as isize),
+        );
+        render::Bitmap::capture(panel)?.export(&directory.join("settings.bgra"))?;
+
+        let density = GetDlgItem(panel, DENSITY as i32)?;
+        let mut combo = COMBOBOXINFO {
+            cbSize: size_of::<COMBOBOXINFO>() as u32,
+            ..Default::default()
+        };
+        GetComboBoxInfo(density, &mut combo)?;
+        let mut button = POINT {
+            x: (combo.rcButton.left + combo.rcButton.right) / 2,
+            y: (combo.rcButton.top + combo.rcButton.bottom) / 2,
+        };
+        ClientToScreen(density, &mut button).ok()?;
+        writeln!(
+            frames,
+            "density,{},{}",
+            button.x - panel_rect.left,
+            button.y - panel_rect.top
+        )?;
+
+        let _ = ShowWindow(panel, SW_SHOWNOACTIVATE);
+        SendMessageW(density, CB_SHOWDROPDOWN, WPARAM(1), LPARAM(0));
+        let mut list = RECT::default();
+        GetWindowRect(combo.hwndList, &mut list)?;
+        render::Bitmap::capture(combo.hwndList)?.export(&directory.join("density-menu.bgra"))?;
+        writeln!(
+            frames,
+            "menu,{},{}",
+            list.left - panel_rect.left,
+            list.top - panel_rect.top
+        )?;
+        SendMessageW(density, CB_SHOWDROPDOWN, WPARAM(0), LPARAM(0));
+        SendMessageW(density, CB_SETCURSEL, WPARAM(0), LPARAM(0));
+        SendMessageW(
+            panel,
+            WM_COMMAND,
+            WPARAM(DENSITY as usize | ((CBN_SELCHANGE as usize) << 16)),
+            LPARAM(density.0 as isize),
+        );
+        render::Bitmap::capture(panel)?.export(&directory.join("density-double.bgra"))?;
+        Ok(())
+    };
+    let result = export();
+    let _ = DestroyWindow(panel);
+    result
 }
 
 pub fn set_startup(window: HWND, state: startup::State) {

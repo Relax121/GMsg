@@ -1454,16 +1454,7 @@ fn export_media(directory: &Path) -> i32 {
         }
         unsafe {
             register_classes();
-            let hwnd = settings::show(
-                HWND::default(),
-                Config::default(),
-                settings::PREVIEW_STATUS,
-                settings::Access::Preview,
-                startup::State::Unavailable,
-            )?;
-            let image = render::Bitmap::capture(hwnd);
-            let _ = DestroyWindow(hwnd);
-            image?.export(&directory.join("settings.bgra"))?;
+            settings::export_media(directory, &canvas)?;
         }
         Ok(())
     };

@@ -23,7 +23,7 @@ def mark(source, size):
 
 if __name__ == "__main__":
     package = ROOT / "packaging" / "Assets"
-    media = ROOT / "docs" / "media"
+    media = ROOT / "docs" / "media" / "branding"
     package.mkdir(parents=True, exist_ok=True)
     with Image.open(media / "logo-source.png") as original:
         source = original.convert("RGBA")

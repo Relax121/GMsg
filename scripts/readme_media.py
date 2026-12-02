@@ -1,26 +1,18 @@
-"""Compose documented sample cards and the real settings window on a staged desktop."""
+"""Compose native sample cards and settings captures for the Chinese README."""
 import csv
-import os
 import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = ROOT / "docs" / "media"
-FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 SIZE = (960, 540)
-
-
-def font(size, *, bold=False, mono=False):
-    name = "consola.ttf" if mono else "msyhbd.ttc" if bold else "msyh.ttc"
-    return ImageFont.truetype(FONTS / name, size)
-
-
-def label(draw, xy, value, size=13, fill="#738a9e", *, bold=False, mono=False):
-    draw.text(xy, value, font=font(size, bold=bold, mono=mono), fill=fill)
+WORK_BOTTOM = 506
+MARGIN = 14
+PANEL_AT = (28, 24)
 
 
 def native_image(path):
@@ -31,134 +23,149 @@ def native_image(path):
     return Image.frombytes("RGBa", (width, height), data[8:], "raw", "BGRa").convert("RGBA")
 
 
-def stage():
-    image = Image.new("RGBA", SIZE, "#101f2f")
-    draw = ImageDraw.Draw(image)
-    for y in range(SIZE[1]):
-        draw.line((0, y, SIZE[0], y), fill=(16 + y // 36, 32 + y // 32, 48 + y // 24))
-    draw.rounded_rectangle((32, 32, 927, 488), 15, fill="#122235", outline="#42546a", width=1)
-    draw.rounded_rectangle((33, 33, 926, 86), 14, fill="#1b2b3f")
-    draw.rectangle((33, 69, 926, 89), fill="#1b2b3f")
-    draw.line((34, 89, 926, 89), fill="#385066")
-    label(draw, (54, 51), "评审工作区", 16, "#e0ecf7", bold=True)
-    label(draw, (799, 54), "通知交互规范", 13, "#9fb5c9")
-    draw.rectangle((34, 90, 223, 485), fill="#172739")
-    draw.line((223, 90, 223, 486), fill="#384d63")
-    label(draw, (55, 112), "项目文档", 13, "#a8bed2", bold=True)
-    draw.rounded_rectangle((45, 147, 210, 182), 6, fill="#253c53")
-    for y, text in [(153, "交互规范.md"), (198, "跨屏验收.md"), (234, "发布清单.md")]:
-        label(draw, (57, y), text, 14, "#d2dfeb")
-    code = [
-        "# 通知交互规范", "", "## 窗口定位", "",
-        "根据当前显示器的工作区计算可用坐标。", "靠近屏幕边缘时保留任务栏的操作空间。", "",
-        "## 生命周期", "", "进入 → 停留 → 淡出", "",
-        "鼠标移入时暂存剩余时长。", "移出后恢复倒计时。", "",
-        "## 压力场景", "", "当新消息快速连续到达时，优先显示最新消息。",
-        "确认正文后把修改同步到发布清单，再交给下一位审阅者。",
-        "若还有问题，记录所在章节、复现步骤和下次确认时间。",
-        "交付前核对附件、会议链接和最后的更新时间。",
-    ]
-    for index, text in enumerate(code):
-        y = 106 + index * 20
-        label(draw, (250, y + 1), f"{index + 1:02}", 12, "#72869b", mono=True)
-        label(draw, (282, y), text, 14, "#a2dfcb" if text.startswith("#") else "#a7bed2")
-    draw.rectangle((0, 507, 960, 540), fill="#111d2b")
-    draw.line((0, 506, 960, 506), fill="#374a5e")
-    for x, shade in zip((449, 475, 501), ("#82b9ee", "#c4a36e", "#69b5aa")):
-        draw.rounded_rectangle((x, 516, x + 13, 529), 3, fill=shade)
-    label(draw, (890, 514), "15:00", 13, "#c1d1e0", mono=True)
-    return image
+def desktop(media):
+    with Image.open(media / "source" / "desktop-background.png") as original:
+        # Frame the wallpaper above the shortcut overlay in the supplied desktop image.
+        wallpaper = original.crop((0, 0, original.width, round(original.height * 0.83)))
+        background = Image.new("RGBA", SIZE, original.getpixel((original.width // 2, original.height - 1)))
+        background.paste(ImageOps.fit(wallpaper, (SIZE[0], WORK_BOTTOM), Image.Resampling.LANCZOS))
+    return background
 
 
-def paste(image, card, x, y, opacity=1.0):
-    if opacity < 1.0:
-        card = card.copy()
-        card.putalpha(card.getchannel("A").point(lambda value: round(value * max(0.0, opacity))))
-    image.alpha_composite(card, (x, y))
+def gif(path, frames, durations):
+    samples = Image.new("RGB", (SIZE[0], SIZE[1] * 3))
+    for index, frame in enumerate((frames[0], frames[len(frames) // 3], frames[len(frames) * 2 // 3])):
+        samples.paste(frame, (0, index * SIZE[1]))
+    palette = samples.quantize(colors=256)
+    first, *rest = (frame.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames)
+    first.save(path, save_all=True, append_images=rest, duration=durations, loop=0, optimize=True)
 
 
-def stack(timeline, cards, background):
+def stack(staged, background):
+    cards = [native_image(staged / f"card-0-{sample}.bgra") for sample in range(4)]
     frames = []
-    duration = []
-    last = None
-    with timeline.open(newline="", encoding="utf-8") as file:
+    timestamps = []
+    with (staged / "stack.csv").open(newline="", encoding="utf-8") as file:
         for stamp, *values in csv.reader(file):
-            stamp = int(stamp)
-            if last is not None:
-                duration.append(stamp - last)
-            last = stamp
+            timestamps.append(int(stamp))
             scene = background.copy()
             entries = [int(value) for value in values]
             for start in range(0, len(entries), 4):
                 sample, x, y, alpha = entries[start:start + 4]
                 if alpha:
-                    paste(scene, cards[sample], x, y, alpha / 255)
+                    card = cards[sample].copy()
+                    if alpha < 255:
+                        card.putalpha(card.getchannel("A").point(lambda value: round(value * alpha / 255)))
+                    scene.alpha_composite(card, (x, y))
             frames.append(scene.convert("RGB"))
-    duration.append(duration[-1])
-    return frames, duration
+    durations = [end - start for start, end in zip(timestamps, timestamps[1:])]
+    return frames, durations + [durations[-1]]
 
 
-def comparison(background, native, compact):
-    canvas = Image.new("RGBA", (1280, 490), "#101a29")
-    draw = ImageDraw.Draw(canvas)
-    for x, title, card in [(20, "Windows 11 原生横幅", native), (650, "GMsg · 默认单行", compact)]:
-        preview = background.copy()
-        paste(preview, card, SIZE[0] - 14 - card.width, 506 - 14 - card.height)
-        preview = preview.resize((610, 343), Image.Resampling.LANCZOS)
-        draw.rounded_rectangle((x, 20, x + 609, 441), 14, fill="#16263a", outline="#344b63")
-        label(draw, (x + 16, 34), title, 21, "#ebf3fc", bold=True)
-        label(draw, (x + 420, 41), f"{card.width} × {card.height} DIP", 15, "#a8c0d7")
-        canvas.alpha_composite(preview, (x, 77))
-    label(draw, (22, 455), "同一条合成消息 · 相同工作区和比例 · Windows 横幅尺寸取自本机截图", 15, "#a8c0d7")
-    return canvas.convert("RGB")
+def corner(scene, card):
+    scene.alpha_composite(card, (SIZE[0] - MARGIN - card.width, WORK_BOTTOM - MARGIN - card.height))
 
 
-def matrix(images):
-    canvas = Image.new("RGBA", (960, 446), "#152537")
-    draw = ImageDraw.Draw(canvas)
-    label(draw, (33, 25), "同一张卡片，五种展示方式", 24, "#ebf2f8", bold=True)
-    label(draw, (35, 62), "宽度和密度控制占位，不透明度控制底色。", 14, "#aac0d6")
-    entries = [
-        (0, "单行 · 默认", "276 × 34 DIP", 35, 112),
-        (1, "窄版", "220 × 34 DIP", 500, 112),
-        (2, "宽版", "420 × 34 DIP", 35, 227),
-        (3, "紧凑双行", "276 × 50 DIP", 500, 227),
-        (4, "半透明背景", "65% 不透明度", 35, 342),
+class SettingsStage:
+    def __init__(self, staged, background):
+        self.staged = staged
+        self.background = background
+        panel = native_image(staged / "settings.bgra").convert("RGB")
+        self.bounds = ImageChops.difference(panel, Image.new("RGB", panel.size)).getbbox()
+        if self.bounds is None:
+            raise ValueError("The native settings capture is blank")
+        left, top, right, bottom = self.bounds
+        self.scale = min(540 / (right - left), 418 / (bottom - top))
+
+    def size(self, image):
+        return tuple(round(side * self.scale) for side in image.size)
+
+    def point(self, position):
+        return tuple(
+            offset + round((coordinate - edge) * self.scale)
+            for offset, coordinate, edge in zip(PANEL_AT, position, self.bounds[:2])
+        )
+
+    def frame(self, panel, card, *, menu=None):
+        scene = self.background.copy()
+        panel = native_image(self.staged / f"{panel}.bgra").crop(self.bounds)
+        scene.alpha_composite(panel.resize(self.size(panel), Image.Resampling.LANCZOS), PANEL_AT)
+        if menu is not None:
+            popup = native_image(self.staged / "density-menu.bgra")
+            scene.alpha_composite(popup.resize(self.size(popup), Image.Resampling.LANCZOS), self.point(menu))
+        corner(scene, card)
+        return scene
+
+
+def cursor(frame, position, *, pressed=False):
+    scene = frame.copy()
+    draw = ImageDraw.Draw(scene)
+    x, y = position
+    if pressed:
+        draw.ellipse((x - 11, y - 11, x + 11, y + 11), outline="#8ac2ff", width=2)
+    points = [(0, 0), (0, 17), (4, 13), (8, 21), (11, 19), (8, 12), (15, 12)]
+    draw.polygon([(x + dx, y + dy) for dx, dy in points], fill="#ffffff", outline="#111827", width=1)
+    return scene
+
+
+def width_demo(stage, positions, destination):
+    frames = []
+    for name, position in positions.items():
+        if not name.isdecimal():
+            continue
+        card = native_image(stage.staged / f"preview-{name}.bgra")
+        frame = stage.frame(f"width-{name}", card)
+        frames.append(cursor(frame, stage.point(position), pressed=True))
+    gif(
+        destination,
+        frames + frames[-2::-1],
+        [900] + [130] * (len(frames) - 2) + [1150] + [120] * (len(frames) - 2) + [850],
+    )
+
+
+def height_demo(stage, positions, default, double, destination):
+    menu = positions["menu"]
+    arrow = stage.point(positions["density"])
+    # The first row is the two-line option.
+    option = stage.point((menu[0] + round(25 / stage.scale), menu[1] + round(14 / stage.scale)))
+    closed = stage.frame("settings", default)
+    opened = stage.frame("settings", default, menu=menu)
+    selected = stage.frame("density-double", double)
+    frames = [
+        cursor(closed, arrow),
+        cursor(opened, arrow, pressed=True),
+        cursor(opened, option),
+        cursor(opened, option, pressed=True),
+        cursor(selected, option),
+        selected,
     ]
-    for index, heading, specification, x, y in entries:
-        label(draw, (x, y), heading, 16, "#e2edf7", bold=True)
-        label(draw, (x + 166, y + 3), specification, 12, "#acc0d4", mono=specification.isascii())
-        if index == 4:
-            for line in range(3):
-                label(draw, (x + 4, y + 27 + line * 16), "配置更新  ·  预览参数  ·  应用工作区  ·  消息生命周期", 12, "#7891a7")
-        paste(canvas, images[index], x, y + 29)
-    return canvas.convert("RGB")
+    gif(destination, frames, [1000, 350, 740, 230, 620, 1300])
 
 
-def main(staged):
-    MEDIA.mkdir(parents=True, exist_ok=True)
-    cards = [[native_image(staged / f"card-{variant}-{sample}.bgra") for sample in range(4)] for variant in range(5)]
-    panel = native_image(staged / "settings.bgra")
-    border = Image.new("RGB", panel.size)
-    frame = ImageChops.difference(panel.convert("RGB"), border).getbbox()
-    if frame:
-        panel = panel.crop(frame)
-    background = stage()
-    frames, durations = stack(staged / "stack.csv", cards[0], background)
-    frames[0].save(MEDIA / "live.gif", save_all=True, append_images=frames[1:], duration=durations, loop=0, optimize=True)
-    with Image.open(MEDIA / "native-toast.png") as native:
-        comparison(background, native.convert("RGBA"), cards[0][0]).save(MEDIA / "native-comparison.png", optimize=True)
-    matrix([group[0] for group in cards]).save(MEDIA / "sizes.png", optimize=True)
-    large = background.copy()
-    paste(large, cards[2][0], 944 - cards[2][0].width, 440)
-    large.convert("RGB").save(MEDIA / "large.png", optimize=True)
-    settings = background.copy()
-    if panel.width > 530 or panel.height > 440:
-        panel.thumbnail((530, 440), Image.Resampling.LANCZOS)
-    paste(settings, panel, 54, 66)
-    paste(settings, cards[0][0], 944 - cards[0][0].width, 440)
-    settings.convert("RGB").save(MEDIA / "settings.png", optimize=True)
+def main(staged, version):
+    media = MEDIA / f"v{version}"
+    background = desktop(media)
+    frames, durations = stack(staged, background)
+    gif(media / "notification-stack.gif", frames, durations)
+
+    default = native_image(staged / "card-0-0.bgra")
+    double = native_image(staged / "card-3-0.bgra")
+    stage = SettingsStage(staged, background)
+    stage.frame("settings", default).convert("RGB").save(media / "settings-default.png", optimize=True)
+
+    with (staged / "settings.csv").open(newline="", encoding="utf-8") as file:
+        positions = {name: (int(x), int(y)) for name, x, y in csv.reader(file)}
+    width_demo(stage, positions, media / "adjust-width.gif")
+    height_demo(stage, positions, default, double, media / "adjust-height.gif")
+
+    with Image.open(MEDIA / "v0.2.0" / "native-toast.png") as native:
+        comparison = Image.new("RGBA", (960, 300))
+        for index, card in enumerate((native.convert("RGBA"), default)):
+            scene = background.copy()
+            corner(scene, card)
+            comparison.paste(scene.crop((480, 240, 960, 540)), (index * 480, 0))
+        comparison.convert("RGB").save(media / "native-comparison.png", optimize=True)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2])

@@ -226,9 +226,10 @@ mod tests {
     fn decodes_application_icon_to_a_bounded_premultiplied_bitmap() {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.unwrap();
         let icon = {
-            let stream =
-                unsafe { SHCreateMemStream(Some(include_bytes!("../../docs/media/icon.png"))) }
-                    .unwrap();
+            let stream = unsafe {
+                SHCreateMemStream(Some(include_bytes!("../../docs/media/branding/icon.png")))
+            }
+            .unwrap();
             let factory = unsafe { imaging_factory() }.unwrap();
             decode(&factory, &stream).unwrap()
         };
