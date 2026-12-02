@@ -253,17 +253,8 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     match msg {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
-            if GetPropW(hwnd, w!("GMsg.Hover")).is_invalid() {
-                let mut track = TRACKMOUSEEVENT {
-                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                if TrackMouseEvent(&mut track).is_ok() {
-                    let _ = SetPropW(hwnd, w!("GMsg.Hover"), HANDLE(1usize as *mut _));
-                    notify(1);
-                }
+            if track_hover(hwnd) {
+                notify(1);
             }
             LRESULT(0)
         }
@@ -292,6 +283,22 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
+unsafe fn track_hover(hwnd: HWND) -> bool {
+    if !GetPropW(hwnd, w!("GMsg.Hover")).is_invalid() {
+        return false;
+    }
+    let mut track = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    if TrackMouseEvent(&mut track).is_err() {
+        return false;
+    }
+    SetPropW(hwnd, w!("GMsg.Hover"), HANDLE(1usize as *mut _)).is_ok()
+}
+
 struct Card {
     hwnd: HWND,
     notice: Notice,
@@ -299,6 +306,8 @@ struct Card {
     surface: Option<(i32, i32, u32, Config, render::Bitmap)>,
     presented: Option<(i32, i32, u8)>,
     left_down: bool,
+    slot: usize,
+    slide: f32,
 }
 
 impl Card {
@@ -330,6 +339,8 @@ impl Card {
             surface: None,
             presented: None,
             left_down: false,
+            slot: 0,
+            slide: 0.0,
         })
     }
 
@@ -382,6 +393,7 @@ impl Card {
             }
             self.presented = Some(frame);
         }
+        self.slide = slide;
         Ok(())
     }
 }
@@ -686,19 +698,14 @@ impl App {
     }
 
     fn push(&mut self, notice: Notice) {
-        let now = tick();
+        self.sync_hover(tick());
         if self.cards[0].is_none() && self.preview.is_none() {
             self.monitor = active_monitor(HWND::default());
             self.area = None;
         }
         self.preview = None;
         self.preview_end = None;
-        if let Some(oldest) = self.cards[LIMIT - 1].as_mut() {
-            oldest.life.evict(now);
-            self.pending = Some(notice);
-        } else {
-            self.insert(notice, now);
-        }
+        self.pending = Some(notice);
         self.refresh();
     }
 
@@ -819,17 +826,16 @@ impl App {
 
     fn card_input(&mut self, hwnd: HWND, event: isize) {
         let now = tick();
+        if matches!(event, 1 | 2) {
+            self.sync_hover(now);
+            self.refresh();
+            return;
+        }
         for slot in &mut self.cards {
             let Some(card) = slot.as_mut().filter(|card| card.hwnd == hwnd) else {
                 continue;
             };
             match event {
-                1 | 2 => {
-                    card.life.hover(now, event == 1);
-                    if event == 2 {
-                        card.left_down = false;
-                    }
-                }
                 3 => {
                     if std::mem::take(&mut card.left_down)
                         && card.life.can_click(now)
@@ -850,6 +856,24 @@ impl App {
             break;
         }
         self.refresh();
+    }
+
+    fn sync_hover(&mut self, now: u64) {
+        let mut point = POINT::default();
+        let Ok(()) = (unsafe { GetCursorPos(&mut point) }) else {
+            return;
+        };
+        let hovered = unsafe { WindowFromPoint(point) };
+        for card in self.cards.iter_mut().flatten() {
+            let inside = card.hwnd == hovered
+                && unsafe {
+                    !GetPropW(hovered, w!("GMsg.Hover")).is_invalid() || track_hover(hovered)
+                };
+            card.life.hover(now, inside);
+            if !inside {
+                card.left_down = false;
+            }
+        }
     }
 
     fn suppress_existing(&mut self) {
@@ -907,6 +931,22 @@ impl App {
             if let Some(notice) = self.pending.take() {
                 self.insert(notice, now);
             }
+        } else if self.pending.is_some()
+            && !self
+                .cards
+                .iter()
+                .flatten()
+                .any(|card| card.life.is_exiting())
+        {
+            if let Some(card) = self
+                .cards
+                .iter_mut()
+                .rev()
+                .flatten()
+                .find(|card| !card.life.is_hovered())
+            {
+                card.life.evict(now);
+            }
         }
         if self.cards[0].is_none() && self.preview.is_none() {
             self.release();
@@ -923,20 +963,29 @@ impl App {
             self.clear();
             return;
         };
+        let hovered = self.cards.iter().enumerate().find_map(|(index, card)| {
+            let card = card.as_ref()?;
+            card.life
+                .is_hovered()
+                .then_some((index, card.slot, card.slide))
+        });
+        let slots = core::stack_slots(hovered.map(|(index, slot, _)| (index, slot)));
         let mut animating = false;
-        for (index, card) in self.cards.iter_mut().enumerate() {
+        for (card, slot) in self.cards.iter_mut().zip(slots) {
             let Some(value) = card.as_mut() else {
                 break;
             };
             let frame = value.life.frame(now, self.motion);
-            let place = core::placement(self.config, work, dpi, index);
+            let place = core::placement(self.config, work, dpi, slot);
+            let slide = hovered.map_or(frame.slide, |(_, _, slide)| slide);
             if value
-                .present(canvas, place, dpi, self.config, frame.alpha, frame.slide)
+                .present(canvas, place, dpi, self.config, frame.alpha, slide)
                 .is_err()
             {
                 *card = None;
                 continue;
             }
+            value.slot = slot;
             earlier(&mut next, frame.next);
             animating |= frame.next.is_some_and(|deadline| deadline <= now + 16);
         }

@@ -27,7 +27,7 @@ Get the files from [GitHub Releases](https://github.com/Relax121/GMsg/releases/l
 2. To show only GMsg cards, click **系统通知设置** to open Windows notification settings. Open the source app and turn off **Show notification banners**. Keep the app's notifications and Notification Center enabled. [Windows notification settings](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
 3. Open settings from the tray. Drag the sliders to update the corner cards or show a sample if the corner is empty. Background opacity is easiest to see over a light window or a patterned wallpaper. Close the window with × to save preferences and keep GMsg in the tray. The installed app can start at sign-in using **开机自启**. **检查更新** opens the GitHub Releases page in your browser.
 
-Hover to pause a card and move away to resume. Right-click closes the card. After the 300 ms click guard, left-click a live card to open the original notification when GMsg finds a unique match in Windows Notification Center. Otherwise, Notification Center stays open for you to choose. The sender decides which conversation or content opens. While GMsg can read an active Do not disturb state, it closes the visible cards and pauses new cards and samples.
+Hover to keep a card in place and pause its countdown. Move away to resume the remaining time. Right-click closes the card. After the 300 ms click guard, left-click a live card to open the original notification when GMsg finds a unique match in Windows Notification Center. Otherwise, Notification Center stays open for you to choose. The sender decides which conversation or content opens. While GMsg can read an active Do not disturb state, it closes the visible cards and pauses new cards and samples.
 
 ![GMsg settings and sample](docs/media/settings.png)
 
@@ -42,7 +42,7 @@ QQ, Feishu and DingTalk work when the client sends Windows system notifications.
 | Duration | 2.0–8.0 seconds in 0.1 second steps |
 | Background opacity | 40%–100%, applies to the card background |
 | Placement | Bottom right by default, with three other corners and top center, 14 DIP from the work area |
-| Stack | Up to three visible cards; the oldest fades first |
+| Stack | Up to three visible cards. New cards work around the hovered card. If full, the oldest card without the pointer fades first |
 
 ![Width, density and opacity examples](docs/media/sizes.png)
 

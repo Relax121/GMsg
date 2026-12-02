@@ -139,6 +139,18 @@ pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement
     }
 }
 
+pub fn stack_slots(hovered: Option<(usize, usize)>) -> [usize; LIMIT] {
+    let mut slots = std::array::from_fn(|index| index);
+    if let Some((index, slot)) = hovered {
+        if index < slot {
+            slots[index..=slot].rotate_right(1);
+        } else {
+            slots[slot..=index].rotate_left(1);
+        }
+    }
+    slots
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Lifetime {
     pub born: u64,
@@ -158,9 +170,15 @@ impl Lifetime {
     }
 
     pub fn hover(&mut self, now: u64, inside: bool) {
-        match (self.remaining, inside, self.exit) {
-            (None, true, None) if now < self.deadline => self.remaining = Some(self.deadline - now),
-            (Some(remaining), false, None) => {
+        match (self.remaining, inside) {
+            (None, true) => {
+                let (fade_start, fade_duration) = self.exit.unwrap_or((self.deadline, FADE_MS));
+                if now.saturating_sub(fade_start) < fade_duration {
+                    self.remaining = Some(self.deadline.saturating_sub(now));
+                    self.exit = None;
+                }
+            }
+            (Some(remaining), false) => {
                 self.deadline = now + remaining;
                 self.remaining = None;
             }
@@ -168,8 +186,16 @@ impl Lifetime {
         }
     }
 
+    pub fn is_hovered(self) -> bool {
+        self.remaining.is_some()
+    }
+
+    pub fn is_exiting(self) -> bool {
+        self.exit.is_some()
+    }
+
     pub fn evict(&mut self, now: u64) {
-        if self.exit.is_none() {
+        if !self.is_hovered() && !self.is_exiting() {
             self.exit = Some((now, OVERFLOW_MS));
         }
     }
@@ -293,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn hover_freezes_and_eviction_wins_over_hover() {
+    fn hover_freezes_and_protects_against_eviction() {
         let mut life = Lifetime::new(100, 2000);
         assert!(!life.can_click(399));
         assert!(life.can_click(400));
@@ -303,8 +329,33 @@ mod tests {
         assert_eq!(life.frame(8001, true).next, Some(9000));
         life.hover(8200, true);
         life.evict(8300);
-        assert!(!life.can_click(8300));
-        assert!(life.frame(8420, true).done);
+        assert!(life.can_click(8300));
+        assert_eq!(life.frame(12000, true).next, None);
+        life.hover(12000, false);
+        assert_eq!(life.frame(12001, true).next, Some(12800));
+    }
+
+    #[test]
+    fn hover_can_save_a_card_during_fade_out() {
+        let mut life = Lifetime::new(100, 2000);
+        life.evict(500);
+        assert!(life.is_exiting());
+        life.hover(560, true);
+        assert!(life.is_hovered());
+        assert!(!life.is_exiting());
+        assert_eq!(life.frame(7000, true).alpha, 255);
+
+        life.hover(7000, false);
+        assert!(life.frame(8720, true).done);
+    }
+
+    #[test]
+    fn stack_slots_leave_hovered_card_in_its_previous_slot() {
+        assert_eq!(stack_slots(None), [0, 1, 2]);
+        assert_eq!(stack_slots(Some((1, 0))), [1, 0, 2]);
+        assert_eq!(stack_slots(Some((2, 0))), [1, 2, 0]);
+        assert_eq!(stack_slots(Some((0, 2))), [2, 0, 1]);
+        assert_eq!(stack_slots(Some((1, 1))), [0, 1, 2]);
     }
 
     #[test]
