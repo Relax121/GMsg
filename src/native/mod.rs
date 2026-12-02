@@ -1,6 +1,7 @@
 mod dnd;
 mod icon;
 mod listener;
+mod notification_center;
 mod render;
 mod settings;
 mod startup;
@@ -413,6 +414,7 @@ struct App {
     animated: bool,
     cards: [Option<Card>; LIMIT],
     icon_job: Option<IconJob>,
+    navigation: Option<std::thread::JoinHandle<()>>,
     pending: Option<Notice>,
     preview: Option<Card>,
     preview_end: Option<u64>,
@@ -443,6 +445,7 @@ impl App {
             animated: false,
             cards: [const { None }; LIMIT],
             icon_job: None,
+            navigation: None,
             pending: None,
             preview: None,
             preview_end: None,
@@ -817,7 +820,7 @@ impl App {
                     if std::mem::take(&mut card.left_down)
                         && card.life.can_click(now)
                         && card.notice.id.is_some()
-                        && open_notification_center()
+                        && notification_center::open(&card.notice, &mut self.navigation)
                     {
                         *slot = None;
                     }
@@ -1274,35 +1277,6 @@ fn monitor_area(monitor: HMONITOR) -> Option<(Rect, u32)> {
             },
             dpi,
         ))
-    }
-}
-
-fn open_notification_center() -> bool {
-    let key = |w_vk, dw_flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: w_vk,
-                dwFlags: dw_flags,
-                ..Default::default()
-            },
-        },
-    };
-    let shortcut = [
-        key(VK_LWIN, KEYBD_EVENT_FLAGS(0)),
-        key(VK_N, KEYBD_EVENT_FLAGS(0)),
-        key(VK_N, KEYEVENTF_KEYUP),
-        key(VK_LWIN, KEYEVENTF_KEYUP),
-    ];
-    unsafe {
-        // A physically held key could change the shell's Win+N shortcut.
-        if [VK_LWIN, VK_RWIN, VK_CONTROL, VK_SHIFT, VK_MENU, VK_N]
-            .into_iter()
-            .any(|key| GetAsyncKeyState(i32::from(key.0)) < 0)
-        {
-            return false;
-        }
-        SendInput(&shortcut, size_of::<INPUT>() as i32) == shortcut.len() as u32
     }
 }
 

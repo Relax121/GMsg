@@ -1,11 +1,14 @@
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
 };
 use windows::{
-    core::{Result, HSTRING, PWSTR},
+    core::{Result, PWSTR},
     Foundation::{
-        AsyncOperationCompletedHandler, EventRegistrationToken, IAsyncOperation, TypedEventHandler,
+        AsyncOperationCompletedHandler, AsyncStatus, EventRegistrationToken, IAsyncOperation,
+        TypedEventHandler,
     },
     Win32::{
         Foundation::{ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM, WPARAM},
@@ -15,7 +18,8 @@ use windows::{
     UI::Notifications::{
         KnownNotificationBindings,
         Management::{UserNotificationListener, UserNotificationListenerAccessStatus},
-        UserNotificationChangedEventArgs, UserNotificationChangedKind,
+        NotificationKinds, UserNotification, UserNotificationChangedEventArgs,
+        UserNotificationChangedKind,
     },
 };
 
@@ -31,6 +35,57 @@ pub struct Notice {
     pub body: String,
     pub accent: u32,
     pub icon: Icon,
+}
+
+pub(super) struct OpenTarget {
+    id: u32,
+    created: i64,
+    app_id: String,
+    pub app: String,
+    pub title: String,
+    pub body: String,
+}
+
+impl OpenTarget {
+    pub fn still_unique(&self, deadline: Instant) -> Result<bool> {
+        let listener = UserNotificationListener::Current()?;
+        if listener.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
+            return Ok(false);
+        }
+        let snapshot = listener.GetNotificationsAsync(NotificationKinds::Toast)?;
+        while snapshot.Status()? == AsyncStatus::Started {
+            if Instant::now() >= deadline {
+                let _ = snapshot.Cancel();
+                return Ok(false);
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        let mut found = false;
+        for toast in snapshot.GetResults()? {
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            let info = toast.AppInfo()?;
+            if compact(info.DisplayInfo()?.DisplayName()?.as_wide(), 48) != self.app {
+                continue;
+            }
+            let Some((title, body)) = content(&toast)? else {
+                continue;
+            };
+            if title != self.title || body != self.body {
+                continue;
+            }
+            if found
+                || toast.Id()? != self.id
+                || toast.CreationTime()?.UniversalTime != self.created
+                || info.AppUserModelId()?.to_string_lossy() != self.app_id
+            {
+                return Ok(false);
+            }
+            found = true;
+        }
+        Ok(found)
+    }
 }
 
 impl Notice {
@@ -76,6 +131,20 @@ impl Notice {
             && self.app == other.app
             && self.title == other.title
             && self.body == other.body
+    }
+
+    pub(super) fn open_target(&self) -> Option<OpenTarget> {
+        if self.app_id.is_empty() {
+            return None;
+        }
+        Some(OpenTarget {
+            id: self.id?,
+            created: self.created?,
+            app_id: self.app_id.clone(),
+            app: self.app.clone(),
+            title: self.title.clone(),
+            body: self.body.clone(),
+        })
     }
 }
 
@@ -203,7 +272,7 @@ impl Listener {
         let app = display
             .as_ref()
             .and_then(|info| info.DisplayName().ok())
-            .map(|name| compact(&name, 48))
+            .map(|name| compact(name.as_wide(), 48))
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "Windows 通知".into());
         let app_id = info
@@ -211,38 +280,9 @@ impl Listener {
             .and_then(|info| info.AppUserModelId().ok())
             .map(|id| id.to_string_lossy())
             .unwrap_or_default();
-        let payload = notification.Notification()?;
-        let binding = payload
-            .Visual()?
-            .GetBinding(&KnownNotificationBindings::ToastGeneric()?)?;
-        let texts = binding.GetTextElements()?;
-        let mut title = String::new();
-        let mut body = String::new();
-        let mut saw_title = false;
-        for text in texts.into_iter().take(8) {
-            let text = compact(&text.Text()?, 180);
-            if text.is_empty() {
-                continue;
-            }
-            if !saw_title {
-                title = text;
-                saw_title = true;
-            } else {
-                if !body.is_empty() {
-                    body.push(' ');
-                }
-                body.push_str(&text);
-                if body.len() >= 480 {
-                    break;
-                }
-            }
-        }
-        if body.is_empty() {
-            body = std::mem::take(&mut title);
-        }
-        if body.is_empty() {
+        let Some((title, body)) = content(&notification)? else {
             return Ok(None);
-        }
+        };
         let accent = [0x2874b8, 0x9b4d54, 0x337c69, 0x694aa8]
             [app_id.bytes().fold(0u8, u8::wrapping_add) as usize % 4];
         let icon = if display.is_some() || !app_id.is_empty() {
@@ -261,6 +301,37 @@ impl Listener {
             icon,
         }))
     }
+}
+
+fn content(notification: &UserNotification) -> Result<Option<(String, String)>> {
+    let payload = notification.Notification()?;
+    let binding = payload
+        .Visual()?
+        .GetBinding(&KnownNotificationBindings::ToastGeneric()?)?;
+    let texts = binding.GetTextElements()?;
+    let mut title = String::new();
+    let mut body = String::new();
+    for text in texts.into_iter().take(8) {
+        let text = compact(text.Text()?.as_wide(), 180);
+        if text.is_empty() {
+            continue;
+        }
+        if title.is_empty() {
+            title = text;
+        } else {
+            if !body.is_empty() {
+                body.push(' ');
+            }
+            body.push_str(&text);
+            if body.len() >= 480 {
+                break;
+            }
+        }
+    }
+    if body.is_empty() {
+        body = std::mem::take(&mut title);
+    }
+    Ok((!body.is_empty()).then_some((title, body)))
 }
 
 fn capture_change(
@@ -294,10 +365,10 @@ impl Drop for Listener {
     }
 }
 
-fn compact(text: &HSTRING, max: usize) -> String {
+pub(super) fn compact(text: &[u16], max: usize) -> String {
     let mut result = String::new();
     let mut space = false;
-    for character in char::decode_utf16(text.as_wide().iter().copied()).take(max) {
+    for character in char::decode_utf16(text.iter().copied()).take(max) {
         let character = character.unwrap_or(char::REPLACEMENT_CHARACTER);
         if character.is_whitespace() || character.is_control() {
             space = !result.is_empty();
