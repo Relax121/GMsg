@@ -25,7 +25,7 @@ use super::{
     NOTIFICATION_CENTER_OPENED,
 };
 
-const TIMEOUT: Duration = Duration::from_millis(1600);
+const TIMEOUT: Duration = Duration::from_secs(2);
 const SHORTCUT_WAIT: Duration = Duration::from_millis(350);
 
 pub(super) fn open(
@@ -160,7 +160,7 @@ unsafe fn invoke(
         }
         thread::sleep(Duration::from_millis(25));
     };
-    let focus = automation.GetFocusedElement()?;
+    let mut focus = automation.GetFocusedElement()?;
     let title = by_id(automation, "Title")?;
     let content = by_id(automation, "Content")?;
     let groups = automation.CreatePropertyCondition(
@@ -172,30 +172,20 @@ unsafe fn invoke(
         &VARIANT::from(UIA_ListItemControlTypeId.0),
     )?;
     let groups = list.FindAll(TreeScope_Children, &groups)?;
-    let mut candidate = None;
+    let mut sender = None;
     for i in 0..groups.Length()? {
         if Instant::now() >= deadline {
             return Ok(());
         }
         let group = groups.GetElement(i)?;
-        if name(&group, TreeScope_Children, &title).as_deref() != Some(&target.app) {
-            continue;
-        }
-        let items = group.FindAll(TreeScope_Children, &rows)?;
-        for i in 0..items.Length()? {
-            if Instant::now() >= deadline {
+        if name(&group, TreeScope_Children, &title).as_deref() == Some(&target.app) {
+            if sender.is_some() {
                 return Ok(());
             }
-            let item = items.GetElement(i)?;
-            if matches(&item, &title, &content, target) {
-                if candidate.is_some() {
-                    return Ok(());
-                }
-                candidate = Some((group.clone(), item));
-            }
+            sender = Some(group);
         }
     }
-    let Some((group, item)) = candidate else {
+    let Some(group) = sender else {
         return Ok(());
     };
     let still_active = || {
@@ -204,6 +194,36 @@ unsafe fn invoke(
             && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_ESCAPE]
                 .into_iter()
                 .all(|key| GetAsyncKeyState(i32::from(key.0)) >= 0)
+    };
+    let same_focus = |expected: &IUIAutomationElement| {
+        automation
+            .GetFocusedElement()
+            .and_then(|current| automation.CompareElements(expected, &current))
+            .is_ok_and(|same| same.as_bool())
+    };
+    let find_item = || find_row(&group, &rows, &title, &content, target, deadline);
+    let mut item = find_item()?;
+    if item.is_none() && still_active() {
+        if let Ok(expand) = group
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+        {
+            if expand.CurrentExpandCollapseState()? == ExpandCollapseState_Collapsed
+                && target.still_unique(deadline)?
+                && same_focus(&focus)
+                && still_active()
+            {
+                expand.Expand()?;
+                let until = deadline.min(Instant::now() + Duration::from_millis(650));
+                while item.is_none() && still_active() && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(25));
+                    item = find_item()?;
+                }
+                focus = automation.GetFocusedElement()?;
+            }
+        }
+    }
+    let Some(item) = item else {
+        return Ok(());
     };
     // The accessibility row has no toast ID. Recheck the Windows records before invoking it.
     if still_active()
@@ -214,15 +234,36 @@ unsafe fn invoke(
     {
         let invoke: IUIAutomationInvokePattern = item.GetCurrentPatternAs(UIA_InvokePatternId)?;
         // A pointer move leaves focus alone. Navigation to another control cancels this click.
-        let unchanged = automation
-            .GetFocusedElement()
-            .and_then(|current| automation.CompareElements(&focus, &current))?
-            .as_bool();
-        if unchanged && still_active() {
+        if same_focus(&focus) && still_active() {
             invoke.Invoke()?;
         }
     }
     Ok(())
+}
+
+unsafe fn find_row(
+    group: &IUIAutomationElement,
+    rows: &IUIAutomationCondition,
+    title: &IUIAutomationCondition,
+    content: &IUIAutomationCondition,
+    target: &OpenTarget,
+    deadline: Instant,
+) -> Result<Option<IUIAutomationElement>> {
+    let items = group.FindAll(TreeScope_Children, rows)?;
+    let mut candidate = None;
+    for i in 0..items.Length()? {
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        let item = items.GetElement(i)?;
+        if matches(&item, title, content, target) {
+            if candidate.is_some() {
+                return Ok(None);
+            }
+            candidate = Some(item);
+        }
+    }
+    Ok(candidate)
 }
 
 unsafe fn by_id(automation: &IUIAutomation2, id: &str) -> Result<IUIAutomationCondition> {
