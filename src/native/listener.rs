@@ -3,18 +3,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 use windows::{
-    core::{w, Result, HSTRING, PCWSTR, PWSTR},
+    core::{Result, HSTRING, PWSTR},
     Foundation::{
         AsyncOperationCompletedHandler, EventRegistrationToken, IAsyncOperation, TypedEventHandler,
     },
     Win32::{
         Foundation::{ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM, WPARAM},
         Storage::Packaging::Appx::GetCurrentPackageFullName,
-        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
-        UI::{
-            Shell::*,
-            WindowsAndMessaging::{PostMessageW, SW_SHOWNORMAL},
-        },
+        UI::WindowsAndMessaging::PostMessageW,
     },
     UI::Notifications::{
         KnownNotificationBindings,
@@ -23,7 +19,7 @@ use windows::{
     },
 };
 
-use super::{icon::Icon, wide, ACCESS_CHANGED, NEW_NOTICE};
+use super::{icon::Icon, ACCESS_CHANGED, NEW_NOTICE};
 use crate::core::LIMIT;
 
 pub struct Notice {
@@ -80,36 +76,6 @@ impl Notice {
             && self.app == other.app
             && self.title == other.title
             && self.body == other.body
-    }
-
-    pub fn open(&self) -> bool {
-        if self.app_id.is_empty() {
-            return false;
-        }
-        let application = wide(&self.app_id);
-        unsafe {
-            let manager: Result<IApplicationActivationManager> =
-                CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_INPROC_SERVER);
-            if manager
-                .and_then(|manager| {
-                    manager.ActivateApplication(PCWSTR(application.as_ptr()), w!(""), AO_NONE)
-                })
-                .is_ok()
-            {
-                return true;
-            }
-            let shell_path = wide(&format!("shell:AppsFolder\\{}", self.app_id));
-            ShellExecuteW(
-                None,
-                w!("open"),
-                PCWSTR(shell_path.as_ptr()),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-            .0 as isize
-                > 32
-        }
     }
 }
 
