@@ -92,29 +92,6 @@ impl Bitmap {
         }
     }
 
-    pub(super) fn blend_into(&self, target: HDC, x: i32, y: i32) {
-        let _ = unsafe {
-            GdiAlphaBlend(
-                target,
-                x,
-                y,
-                self.size.cx,
-                self.size.cy,
-                self.dc,
-                0,
-                0,
-                self.size.cx,
-                self.size.cy,
-                BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                    ..Default::default()
-                },
-            )
-        };
-    }
-
     pub fn export(&self, path: &Path) -> std::io::Result<()> {
         let mut file = File::create(path)?;
         let len = (self.size.cx * self.size.cy * 4) as usize;

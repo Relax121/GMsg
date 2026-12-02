@@ -29,6 +29,7 @@ enum_windows = bind(USER, "EnumWindows", wt.BOOL, WNDENUMPROC, wt.LPARAM)
 get_class = bind(USER, "GetClassNameW", ct.c_int, wt.HWND, wt.LPWSTR, ct.c_int)
 get_pid = bind(USER, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
 get_style = bind(USER, "GetWindowLongPtrW", ct.c_ssize_t, wt.HWND, ct.c_int)
+get_class_property = bind(USER, "GetClassLongPtrW", ct.c_size_t, wt.HWND, ct.c_int)
 is_visible = bind(USER, "IsWindowVisible", wt.BOOL, wt.HWND)
 get_rect = bind(USER, "GetWindowRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
 get_control = bind(USER, "GetDlgItem", wt.HWND, wt.HWND, ct.c_int)
@@ -154,11 +155,26 @@ def exercise(binary):
         idle_cpu_ms = round(cpu_time(process) - cpu_start, 2)
         post(controller, 0x8009, 0, 0)
         panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
+        assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
         slider = get_control(panel, 100)
         assert slider and post(panel, 0x0114, 5, slider), "Could not start a width slider preview"
         preview = wait_for(visible_cards, "slider preview")[0]
         assert get_style(preview, -20) & 0x20, "The settings preview is not click-through"
+        post(controller, 0x8006, 0, 0)
+        sample = wait_for(
+            lambda: next((card for card in visible_cards() if card != preview), None),
+            "notification taking the preview slot",
+        )
+        assert visible_cards() == [sample], "The notification should replace the slider preview"
+        assert not get_style(sample, -20) & 0x20
+        assert send_wait(panel, 0x0114, 8, slider, 2, 2000, None), "Could not finish the slider drag"
+        assert send_wait(controller, 0, 0, 0, 2, 2000, None), "Controller did not process the change"
+        assert visible_cards() == [sample], "Releasing the slider should keep the same notification"
+        post(sample, 0x0205, 0, 0)
+        wait_for(lambda: not visible_cards(), "sample dismissal")
+        assert post(panel, 0x0114, 5, slider), "Could not reopen the slider preview"
+        wait_for(visible_cards, "new slider preview")
         post(panel, 0x0010, 0, 0)
         wait_for(lambda: not windows(process.pid, PANEL), "settings destruction")
         wait_for(lambda: not visible_cards(), "preview destruction")

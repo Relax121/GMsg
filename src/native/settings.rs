@@ -1,7 +1,4 @@
-use std::{
-    cell::{Cell, RefCell},
-    mem::size_of,
-};
+use std::{cell::Cell, mem::size_of};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -24,13 +21,10 @@ use windows::{
 };
 
 use super::{
-    instance,
-    listener::Notice,
-    render::{Bitmap, Canvas},
-    startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS,
+    instance, startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS,
     REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
 };
-use crate::core::{px, Anchor, Config, Placement};
+use crate::core::{px, Anchor, Config};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub const PREVIEW_STATUS: &str = "便携预览 · 安装后可读取通知";
@@ -73,55 +67,6 @@ struct Panel {
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
     pending_preview: Cell<Option<Config>>,
-    opacity_preview: RefCell<Option<OpacityPreview>>,
-}
-
-struct OpacityPreview {
-    canvas: Canvas,
-    bitmap: Option<Bitmap>,
-    notice: Notice,
-    size: (u32, bool),
-    opacity: i32,
-}
-
-impl OpacityPreview {
-    fn new() -> windows::core::Result<Self> {
-        let mut notice = Notice::sample(0);
-        notice.app = "透明度预览".into();
-        notice.title.clear();
-        notice.body = "拖动查看底色".into();
-        Ok(Self {
-            canvas: Canvas::new()?,
-            bitmap: None,
-            notice,
-            size: (0, false),
-            opacity: 0,
-        })
-    }
-
-    fn draw(&mut self, dc: HDC, dpi: u32, config: Config) -> windows::core::Result<()> {
-        let place = Placement {
-            x: 0,
-            y: 0,
-            width: px(222, dpi),
-            height: px(config.height(), dpi),
-        };
-        let size = (dpi, config.single);
-        if self.size != size || self.bitmap.is_none() {
-            self.bitmap = Some(self.canvas.paint(place, dpi, config, &self.notice)?);
-            self.size = size;
-            self.opacity = config.opacity;
-        }
-        if let Some(bitmap) = self.bitmap.as_ref() {
-            if self.opacity != config.opacity {
-                self.canvas
-                    .paint_into(bitmap, place, dpi, config, &self.notice)?;
-                self.opacity = config.opacity;
-            }
-            bitmap.blend_into(dc, px(300, dpi), px(44, dpi) - place.height / 2);
-        }
-        Ok(())
-    }
 }
 
 struct Initial {
@@ -225,7 +170,6 @@ pub unsafe extern "system" fn procedure(
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
             pending_preview: Cell::new(None),
-            opacity_preview: RefCell::new(None),
         });
         if panel.populate(hwnd, initial).is_err() {
             return LRESULT(-1);
@@ -568,7 +512,6 @@ impl Panel {
             TEXT,
             DT_LEFT,
         );
-        self.paint_opacity_preview(dc);
         for index in 0..TRACK.len() {
             self.surface(dc, tile_x(index), 82, 162, 113);
         }
@@ -592,29 +535,6 @@ impl Panel {
                 ACCENTS[0]
             },
         );
-    }
-
-    fn opacity_preview_area(&self) -> RECT {
-        self.area(290, 16, 246, 56)
-    }
-
-    unsafe fn paint_opacity_preview(&self, dc: HDC) {
-        let dpi = self.dpi.get();
-        fill(dc, self.opacity_preview_area(), px(12, dpi), 0x394b62);
-        for (index, color) in [0xd9e4ef, 0xb8cadc, 0x7289a2, 0x546a83]
-            .into_iter()
-            .enumerate()
-        {
-            fill(dc, self.area(295 + 59 * index as i32, 21, 59, 46), 0, color);
-        }
-        if let Ok(mut cached) = self.opacity_preview.try_borrow_mut() {
-            if cached.is_none() {
-                *cached = OpacityPreview::new().ok();
-            }
-            if let Some(preview) = cached.as_mut() {
-                let _ = preview.draw(dc, dpi, self.config.get());
-            }
-        }
     }
 
     unsafe fn surface(&self, dc: HDC, x: i32, y: i32, width: i32, height: i32) {
@@ -784,9 +704,6 @@ impl Panel {
             return;
         }
         self.values(hwnd, config, Some(previous));
-        if previous.opacity != config.opacity || previous.single != config.single {
-            let _ = InvalidateRect(hwnd, Some(&self.opacity_preview_area()), false);
-        }
         if dragging {
             if self.preview_timer.get() {
                 self.pending_preview.set(Some(config));

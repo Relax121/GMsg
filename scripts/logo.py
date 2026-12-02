@@ -5,6 +5,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TASKBAR_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 
 
 def mark(source, size):
@@ -28,5 +29,7 @@ if __name__ == "__main__":
         source = original.convert("RGBA")
     for name, size in {"StoreLogo": 50, "Square150x150Logo": 150, "Square44x44Logo": 44}.items():
         mark(source, size).save(package / f"{name}.png")
+    for size in TASKBAR_SIZES:
+        mark(source, size).save(package / f"Square44x44Logo.targetsize-{size}.png", optimize=True)
     mark(source, 256).save(media / "icon.png")
     mark(source, 32).save(media / "tray.png")

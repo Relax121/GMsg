@@ -6,7 +6,9 @@ param(
     [string]$Binary,
     [string]$TargetTriple,
     [string]$OutputDirectory = 'dist',
-    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
+    [string]$MakePri,
+    [switch]$ReleaseOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +16,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $target = if ($TargetTriple) { $TargetTriple } else { @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Architecture] }
 $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+if ($ReleaseOnly -and !$PSBoundParameters.ContainsKey('OutputDirectory')) {
+    $OutputDirectory = 'dist\release'
+}
 
 function Find-SdkTool($name) {
     $command = Get-Command $name -ErrorAction SilentlyContinue
@@ -71,6 +76,11 @@ try {
     if (!$SignTool) { $SignTool = Find-SdkTool 'signtool.exe' }
     $MakeAppx = (Resolve-Path -LiteralPath $MakeAppx).Path
     $SignTool = (Resolve-Path -LiteralPath $SignTool).Path
+    if (!$MakePri) {
+        $sibling = Join-Path (Split-Path $MakeAppx) 'makepri.exe'
+        $MakePri = if (Test-Path -LiteralPath $sibling) { $sibling } else { Find-SdkTool 'makepri.exe' }
+    }
+    $MakePri = (Resolve-Path -LiteralPath $MakePri).Path
     if ($Pfx -and !$Publisher) { throw 'Pass -Publisher with the exact subject of the signing certificate.' }
     if ($Publisher -and !$Pfx) { throw 'Pass -Pfx to sign with the requested publisher.' }
     $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
@@ -114,8 +124,19 @@ try {
     }
     try {
         Copy-Item -LiteralPath $Binary -Destination $exe
-        Copy-Item -LiteralPath packaging\Assets -Destination (Join-Path $stage 'Assets') -Recurse
+        $assets = Join-Path $stage 'Assets'
+        Copy-Item -LiteralPath packaging\Assets -Destination $assets -Recurse
+        Get-ChildItem -LiteralPath $assets -Filter 'Square44x44Logo.targetsize-*.png' | ForEach-Object {
+            foreach ($form in 'unplated', 'lightunplated') {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $assets "$($_.BaseName)_altform-$form.png")
+            }
+        }
         $manifest.Save($xml)
+        $priConfig = Join-Path $scratch 'priconfig.xml'
+        & $MakePri createconfig /cf $priConfig /dq 'en-US'
+        if ($LASTEXITCODE -ne 0) { throw 'MSIX resource index configuration failed' }
+        & $MakePri new /pr $stage /cf $priConfig /mn $xml /of (Join-Path $stage 'resources.pri')
+        if ($LASTEXITCODE -ne 0) { throw 'MSIX resource index creation failed' }
         & $MakeAppx pack /d $stage /p $tempPackage /o
         if ($LASTEXITCODE -ne 0) { throw 'MSIX creation failed' }
 
@@ -149,10 +170,17 @@ try {
         $validation = Start-Process -FilePath $signedSetup -ArgumentList '--check-payload' -WindowStyle Hidden -PassThru -Wait
         if ($validation.ExitCode -ne 0) { throw 'Installer payload check failed' }
 
+        Copy-Item -LiteralPath $signedSetup -Destination $setup -Force
+        if ($ReleaseOnly) {
+            $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $setup -Leaf)" | Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
+            Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $dist 'LICENSE.txt') -Force
+            return
+        }
+
         $zip = Join-Path $dist "$base-preview.zip"
         $setupZip = Join-Path $dist "$base-Setup.zip"
         Copy-Item -LiteralPath $tempPackage -Destination $msix -Force
-        Copy-Item -LiteralPath $signedSetup -Destination $setup -Force
         Compress-Archive -LiteralPath $setup -DestinationPath $setupZip -Force
         Compress-Archive -LiteralPath $exe, (Join-Path $root 'LICENSE') -DestinationPath $zip -Force
         $publishedExe = Join-Path $dist 'gmsg.exe'

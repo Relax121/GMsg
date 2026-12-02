@@ -16,7 +16,8 @@ The captured Windows banner is 113 DIP tall in this example. The GMsg two-line c
 | File | Use |
 | --- | --- |
 | `GMsg-<version>-x64-Setup.exe` | One-click Windows 11 x64 installer with live notifications |
-| `GMsg-<version>-x64-preview.zip` | Portable settings and sample preview |
+| `GMsg-<version>-x64-Setup.exe.sha256` | Installer checksum |
+| `LICENSE.txt` | MIT license |
 
 Get the files from [GitHub Releases](https://github.com/Relax121/GMsg/releases/latest). For the test installer, approve the certificate prompt and select **通知访问** in GMsg to grant notification access. Run newer installers to upgrade. Uninstall from **Settings → Apps → Installed apps**. [Installer and checksums](dist/README.md)
 
@@ -24,7 +25,7 @@ Get the files from [GitHub Releases](https://github.com/Relax121/GMsg/releases/l
 
 1. Turn off Windows **Do not disturb**. Send a new message and confirm it appears under **Win + N** and in GMsg.
 2. To show only GMsg cards, click **系统通知设置** to open Windows notification settings. Open the source app and turn off **Show notification banners**. Keep the app's notifications and Notification Center enabled. [Windows notification settings](https://support.microsoft.com/windows/notifications-and-do-not-disturb-in-windows-feeca47f-0baf-5680-16f0-8801db1a8466)
-3. Open settings from the tray. Drag the sliders to preview changes, including opacity over light and dark colors beside the heading. Close the window with × to save preferences and keep GMsg in the tray. The installed app can start at sign-in using **开机自启**. **检查更新** opens the GitHub Releases page in your browser.
+3. Open settings from the tray. Drag the sliders to update the corner cards or show a sample if the corner is empty. Background opacity is easiest to see over a light window or a patterned wallpaper. Close the window with × to save preferences and keep GMsg in the tray. The installed app can start at sign-in using **开机自启**. **检查更新** opens the GitHub Releases page in your browser.
 
 Hover to pause a card and move away to resume. Right-click closes the card. A left-click opens the source app when Windows can resolve it, after a 300 ms click guard. While GMsg can read an active Do not disturb state, it closes the visible cards and pauses new cards and samples.
 

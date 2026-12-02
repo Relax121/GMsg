@@ -178,16 +178,25 @@ unsafe fn register_classes() {
         ),
     ];
     for (name, procedure, brush) in classes {
-        let icon = if name == settings::CLASS {
-            app_icon()
+        let (icon, small_icon) = if name == settings::CLASS {
+            let dpi = GetDpiForSystem();
+            (
+                app_icon(),
+                load_app_icon(
+                    GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+                    GetSystemMetricsForDpi(SM_CYSMICON, dpi),
+                ),
+            )
         } else {
-            HICON::default()
+            (HICON::default(), HICON::default())
         };
-        RegisterClassW(&WNDCLASSW {
+        RegisterClassExW(&WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: procedure,
             hInstance: instance(),
             hCursor: cursor,
             hIcon: icon,
+            hIconSm: small_icon,
             hbrBackground: brush,
             lpszClassName: name,
             ..Default::default()
@@ -665,8 +674,9 @@ impl App {
             self.monitor = active_monitor(HWND::default());
             self.area = None;
         }
-        let limit = LIMIT - usize::from(self.preview.is_some());
-        if let Some(oldest) = self.cards[limit - 1].as_mut() {
+        self.preview = None;
+        self.preview_end = None;
+        if let Some(oldest) = self.cards[LIMIT - 1].as_mut() {
             oldest.life.evict(now);
             self.pending = Some(notice);
         } else {
@@ -767,6 +777,12 @@ impl App {
         if dnd::active() {
             return;
         }
+        if self.cards[0].is_some() {
+            self.refresh();
+            if self.cards[0].is_some() {
+                return;
+            }
+        }
         let now = tick();
         let monitor = active_monitor(self.panel);
         if self.monitor != monitor {
@@ -774,7 +790,6 @@ impl App {
             self.area = None;
         }
         if self.preview.is_none() {
-            self.cards[LIMIT - 1] = None;
             self.preview = Card::new(self.hwnd, self.config, Notice::sample(0), now, true).ok();
         }
         self.preview_end = if dragging {
@@ -867,8 +882,7 @@ impl App {
             }
         }
         self.compact();
-        let limit = LIMIT - usize::from(self.preview.is_some());
-        if self.cards[limit - 1].is_none() {
+        if self.cards[LIMIT - 1].is_none() {
             if let Some(notice) = self.pending.take() {
                 self.insert(notice, now);
             }
@@ -888,14 +902,13 @@ impl App {
             self.clear();
             return;
         };
-        let preview_slot = usize::from(self.preview.is_some());
         let mut animating = false;
         for (index, card) in self.cards.iter_mut().enumerate() {
             let Some(value) = card.as_mut() else {
                 break;
             };
             let frame = value.life.frame(now, self.motion);
-            let place = core::placement(self.config, work, dpi, index + preview_slot);
+            let place = core::placement(self.config, work, dpi, index);
             if value
                 .present(canvas, place, dpi, self.config, frame.alpha, frame.slide)
                 .is_err()
@@ -1047,13 +1060,16 @@ impl App {
 
 fn app_icon() -> HICON {
     static ICON: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    HICON(*ICON.get_or_init(|| unsafe {
-        let data = include_bytes!("../../docs/media/tray.png");
-        CreateIconFromResourceEx(data, true, 0x0003_0000, 32, 32, IMAGE_FLAGS(0))
+    HICON(*ICON.get_or_init(|| load_app_icon(32, 32).0 as usize) as *mut _)
+}
+
+fn load_app_icon(width: i32, height: i32) -> HICON {
+    unsafe {
+        let data = include_bytes!("../../packaging/Assets/Square44x44Logo.png");
+        CreateIconFromResourceEx(data, true, 0x0003_0000, width, height, IMAGE_FLAGS(0))
             .or_else(|_| LoadIconW(None, IDI_INFORMATION))
             .unwrap_or_default()
-            .0 as usize
-    }) as *mut _)
+    }
 }
 
 unsafe fn tray_menu(hwnd: HWND, paused: bool) {
