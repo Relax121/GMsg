@@ -43,7 +43,18 @@ const PREVIEW_TIMER: usize = 1;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
 const WIDTH: i32 = 560;
-const HEIGHT: i32 = 411;
+const HEIGHT: i32 = 417;
+const ACTION_ROW_Y: i32 = 309;
+const ACTION_ROW_HEIGHT: i32 = 44;
+const BUTTON_GAP: i32 = 12;
+const DEMO_WIDTH: i32 = 144;
+const DEMO_LEFT: i32 = WIDTH - 24 - DEMO_WIDTH;
+const ACCESS_WIDTH: i32 = 112;
+const ACCESS_HEIGHT: i32 = 36;
+const ACCESS_LEFT: i32 = DEMO_LEFT - BUTTON_GAP - ACCESS_WIDTH;
+const SECONDARY_ROW_Y: i32 = ACTION_ROW_Y + ACTION_ROW_HEIGHT + BUTTON_GAP;
+const SS_CENTERIMAGE: WINDOW_STYLE = WINDOW_STYLE(0x0000_0200);
+const SS_ENDELLIPSIS: WINDOW_STYLE = WINDOW_STYLE(0x0000_4000);
 const BACKGROUND: u32 = 0x151a28;
 const SURFACE: u32 = 0x202739;
 const EDGE: u32 = 0x343f56;
@@ -69,10 +80,10 @@ impl Access {
         match self {
             Self::Preview => PREVIEW_STATUS,
             Self::Connected => "已连接 Windows 系统通知",
-            Self::NeedsConsent => "请允许 GMsg 读取 Windows 通知",
-            Self::Denied => "请在 Windows 设置中允许通知访问",
+            Self::NeedsConsent => "请允许 GMsg 读取系统通知",
+            Self::Denied => "请在 Windows 中允许通知访问",
             Self::Waiting => "正在等待 Windows 通知访问权限…",
-            Self::Retry => "暂时无法连接 Windows 通知服务",
+            Self::Retry => "暂时无法连接系统通知",
         }
     }
 
@@ -89,7 +100,7 @@ impl Access {
 struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
-    fonts: Cell<[HFONT; 3]>,
+    fonts: Cell<[HFONT; 4]>,
     brushes: [HBRUSH; 2],
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 2],
@@ -179,7 +190,7 @@ pub fn set_status(window: HWND, text: &str, access: Access) {
             if panel.access.replace(access) != access {
                 panel.update_access_button(window);
             }
-            let _ = InvalidateRect(window, Some(&panel.area(24, 310, 14, 40)), false);
+            let _ = InvalidateRect(window, Some(&panel.status_marker()), false);
         }
     }
 }
@@ -196,7 +207,7 @@ pub unsafe extern "system" fn procedure(
         let mut panel = Box::new(Panel {
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
-            fonts: Cell::new([HFONT::default(); 3]),
+            fonts: Cell::new([HFONT::default(); 4]),
             brushes: [
                 CreateSolidBrush(rgb(BACKGROUND)),
                 CreateSolidBrush(rgb(SURFACE)),
@@ -397,7 +408,13 @@ impl Panel {
         child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         child(hwnd, w!("BUTTON"), "发送样张", button, DEMO)?;
         self.update_access_button(hwnd);
-        child(hwnd, w!("STATIC"), initial.status, WINDOW_STYLE(0), STATUS)?;
+        child(
+            hwnd,
+            w!("STATIC"),
+            initial.status,
+            SS_CENTERIMAGE | SS_ENDELLIPSIS,
+            STATUS,
+        )?;
         let startup = child(hwnd, w!("BUTTON"), initial.startup.label(), button, STARTUP)?;
         let _ = EnableWindow(startup, startup_available(initial.startup));
         child(
@@ -429,6 +446,22 @@ impl Panel {
             }
             let _ = ShowWindow(button, SW_HIDE);
         }
+        if let Ok(status) = GetDlgItem(hwnd, STATUS as i32) {
+            move_control(status, self.status_area());
+        }
+    }
+
+    fn status_area(&self) -> RECT {
+        let right = if self.access.get().button().is_some() {
+            ACCESS_LEFT
+        } else {
+            DEMO_LEFT
+        };
+        self.area(42, ACTION_ROW_Y, right - BUTTON_GAP - 42, ACTION_ROW_HEIGHT)
+    }
+
+    fn status_marker(&self) -> RECT {
+        self.area(24, ACTION_ROW_Y + (ACTION_ROW_HEIGHT - 10) / 2, 10, 10)
     }
 
     fn area(&self, x: i32, y: i32, width: i32, height: i32) -> RECT {
@@ -464,18 +497,12 @@ impl Panel {
             font(14, 400, w!("Microsoft YaHei UI")),
             font(26, 600, w!("Segoe UI Variable Display")),
             font(22, 600, w!("Microsoft YaHei UI")),
+            font(16, 600, w!("Microsoft YaHei UI")),
         ];
         let old_fonts = self.fonts.replace(fonts);
         let place = |control: HWND, bounds: RECT, font: HFONT| {
             SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0));
-            let _ = MoveWindow(
-                control,
-                bounds.left,
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top,
-                true,
-            );
+            move_control(control, bounds);
         };
         let item = |id| GetDlgItem(hwnd, id as i32).unwrap_or_default();
         for index in 0..TRACK.len() {
@@ -518,16 +545,37 @@ impl Panel {
             );
             place(combo, self.area(x, 245, 234, 188), fonts[0]);
         }
-        place(item(STATUS), self.area(42, 318, 245, 38), fonts[0]);
-        place(item(ACCESS), self.area(304, 309, 108, 36), fonts[0]);
-        place(item(DEMO), self.area(424, 309, 112, 36), fonts[0]);
-        place(item(STARTUP), self.area(24, 359, 170, 34), fonts[0]);
+        place(item(STATUS), self.status_area(), fonts[0]);
         place(
-            item(SYSTEM_NOTIFICATIONS),
-            self.area(206, 359, 126, 34),
+            item(ACCESS),
+            self.area(
+                ACCESS_LEFT,
+                ACTION_ROW_Y + (ACTION_ROW_HEIGHT - ACCESS_HEIGHT) / 2,
+                ACCESS_WIDTH,
+                ACCESS_HEIGHT,
+            ),
             fonts[0],
         );
-        place(item(UPDATES), self.area(344, 359, 104, 34), fonts[0]);
+        place(
+            item(DEMO),
+            self.area(DEMO_LEFT, ACTION_ROW_Y, DEMO_WIDTH, ACTION_ROW_HEIGHT),
+            fonts[3],
+        );
+        place(
+            item(STARTUP),
+            self.area(24, SECONDARY_ROW_Y, 170, 34),
+            fonts[0],
+        );
+        place(
+            item(SYSTEM_NOTIFICATIONS),
+            self.area(206, SECONDARY_ROW_Y, 126, 34),
+            fonts[0],
+        );
+        place(
+            item(UPDATES),
+            self.area(344, SECONDARY_ROW_Y, 104, 34),
+            fonts[0],
+        );
 
         for old in old_fonts {
             let _ = DeleteObject(old);
@@ -581,13 +629,13 @@ impl Panel {
             dc,
             self.fonts.get()[0],
             concat!("v", env!("CARGO_PKG_VERSION")),
-            self.area(458, 359, 78, 34),
+            self.area(458, SECONDARY_ROW_Y, 78, 34),
             MUTED,
             DT_RIGHT,
         );
         fill(
             dc,
-            self.area(24, 322, 10, 10),
+            self.status_marker(),
             scale(10),
             if self.connected.get() {
                 ACCENTS[2]
@@ -714,7 +762,7 @@ impl Panel {
                 );
                 text(
                     dc,
-                    self.fonts.get()[0],
+                    self.fonts.get()[if primary { 3 } else { 0 }],
                     label,
                     bounds,
                     label_color,
@@ -1080,6 +1128,17 @@ unsafe fn outline(dc: HDC, bounds: RECT, dpi: u32, edge: u32, interior: u32) {
         ),
         px(14, dpi),
         interior,
+    );
+}
+
+unsafe fn move_control(window: HWND, bounds: RECT) {
+    let _ = MoveWindow(
+        window,
+        bounds.left,
+        bounds.top,
+        bounds.right - bounds.left,
+        bounds.bottom - bounds.top,
+        true,
     );
 }
 
