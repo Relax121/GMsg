@@ -157,6 +157,9 @@ def exercise(binary):
         panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
         access = get_control(panel, 120)
         assert access and not is_visible(access), "Portable preview should hide notification access"
+        demo = get_control(panel, 121)
+        assert demo and is_visible(demo), "Missing sample button"
+        assert window_rect(demo).right < window_rect(access).left, "Sample button must be left of access"
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
         slider = get_control(panel, 100)

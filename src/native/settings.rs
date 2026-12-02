@@ -48,10 +48,10 @@ const ACTION_ROW_Y: i32 = 309;
 const ACTION_ROW_HEIGHT: i32 = 44;
 const BUTTON_GAP: i32 = 12;
 const DEMO_WIDTH: i32 = 144;
-const DEMO_LEFT: i32 = WIDTH - 24 - DEMO_WIDTH;
 const ACCESS_WIDTH: i32 = 112;
 const ACCESS_HEIGHT: i32 = 36;
-const ACCESS_LEFT: i32 = DEMO_LEFT - BUTTON_GAP - ACCESS_WIDTH;
+const ACCESS_LEFT: i32 = WIDTH - 24 - ACCESS_WIDTH;
+const DEMO_LEFT: i32 = ACCESS_LEFT - BUTTON_GAP - DEMO_WIDTH;
 const SECONDARY_ROW_Y: i32 = ACTION_ROW_Y + ACTION_ROW_HEIGHT + BUTTON_GAP;
 const SS_CENTERIMAGE: WINDOW_STYLE = WINDOW_STYLE(0x0000_0200);
 const SS_ENDELLIPSIS: WINDOW_STYLE = WINDOW_STYLE(0x0000_4000);
@@ -405,8 +405,8 @@ impl Panel {
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, id as usize);
         }
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
-        child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         child(hwnd, w!("BUTTON"), "发送样张", button, DEMO)?;
+        child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         self.update_access_button(hwnd);
         child(
             hwnd,
@@ -446,18 +446,6 @@ impl Panel {
             }
             let _ = ShowWindow(button, SW_HIDE);
         }
-        if let Ok(status) = GetDlgItem(hwnd, STATUS as i32) {
-            move_control(status, self.status_area());
-        }
-    }
-
-    fn status_area(&self) -> RECT {
-        let right = if self.access.get().button().is_some() {
-            ACCESS_LEFT
-        } else {
-            DEMO_LEFT
-        };
-        self.area(42, ACTION_ROW_Y, right - BUTTON_GAP - 42, ACTION_ROW_HEIGHT)
     }
 
     fn status_marker(&self) -> RECT {
@@ -545,7 +533,16 @@ impl Panel {
             );
             place(combo, self.area(x, 245, 234, 188), fonts[0]);
         }
-        place(item(STATUS), self.status_area(), fonts[0]);
+        place(
+            item(STATUS),
+            self.area(
+                42,
+                ACTION_ROW_Y,
+                DEMO_LEFT - BUTTON_GAP - 42,
+                ACTION_ROW_HEIGHT,
+            ),
+            fonts[0],
+        );
         place(
             item(ACCESS),
             self.area(
