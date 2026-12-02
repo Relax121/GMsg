@@ -59,6 +59,7 @@ const TOGGLE_STARTUP: u32 = WM_APP + 14;
 const STARTUP_READY: u32 = WM_APP + 15;
 const CHECK_UPDATES: u32 = WM_APP + 16;
 const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
+const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -542,6 +543,17 @@ impl App {
                 }
             }
             CARD_EVENT => self.card_input(HWND(wparam.0 as *mut _), lparam.0),
+            NOTIFICATION_CENTER_OPENED => {
+                let hwnd = HWND(wparam.0 as *mut _);
+                if let Some(slot) = self
+                    .cards
+                    .iter_mut()
+                    .find(|slot| slot.as_ref().is_some_and(|card| card.hwnd == hwnd))
+                {
+                    *slot = None;
+                    self.refresh();
+                }
+            }
             FOREGROUND_CHANGED => self.suppress_existing(),
             _ if msg == self.taskbar_created && msg != 0 => self.add_tray(),
             _ => return false,
@@ -618,6 +630,8 @@ impl App {
     fn visible_status(&self) -> &'static str {
         if dnd::active() {
             "Windows 勿扰已开启 · 暂停弹卡"
+        } else if self.paused {
+            "GMsg 已暂停 · 从托盘恢复通知"
         } else {
             self.status
         }
@@ -820,9 +834,13 @@ impl App {
                     if std::mem::take(&mut card.left_down)
                         && card.life.can_click(now)
                         && card.notice.id.is_some()
-                        && notification_center::open(&card.notice, &mut self.navigation)
                     {
-                        *slot = None;
+                        notification_center::open(
+                            &card.notice,
+                            self.hwnd,
+                            hwnd,
+                            &mut self.navigation,
+                        );
                     }
                 }
                 5 => card.left_down = card.life.can_click(now),
@@ -1057,6 +1075,7 @@ impl App {
         if self.paused {
             self.clear();
         }
+        self.sync_status();
         self.refresh();
     }
 }
@@ -1285,7 +1304,16 @@ fn quiet() -> bool {
         return true;
     }
     unsafe {
-        if SHQueryUserNotificationState().is_ok_and(|state| state != QUNS_ACCEPTS_NOTIFICATIONS) {
+        // BUSY can also be reported for a normal maximized window. Check the foreground geometry.
+        if SHQueryUserNotificationState().is_ok_and(|state| {
+            matches!(
+                state,
+                QUNS_NOT_PRESENT
+                    | QUNS_RUNNING_D3D_FULL_SCREEN
+                    | QUNS_PRESENTATION_MODE
+                    | QUNS_QUIET_TIME
+            )
+        }) {
             return true;
         }
         if FocusSessionManager::IsSupported().unwrap_or(false)
@@ -1299,20 +1327,7 @@ fn quiet() -> bool {
         if foreground.is_invalid()
             || foreground == GetShellWindow()
             || foreground == GetDesktopWindow()
-        {
-            return false;
-        }
-        let mut class = [0u16; 64];
-        let size = GetClassNameW(foreground, &mut class) as usize;
-        let class = String::from_utf16_lossy(&class[..size]);
-        if matches!(
-            class.as_str(),
-            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow"
-        ) {
-            return true;
-        }
-        if IsZoomed(foreground).as_bool()
-            && WINDOW_STYLE(GetWindowLongW(foreground, GWL_STYLE) as u32).contains(WS_CAPTION)
+            || IsZoomed(foreground).as_bool()
         {
             return false;
         }

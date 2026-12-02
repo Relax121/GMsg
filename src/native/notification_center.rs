@@ -4,9 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{Result, PWSTR, VARIANT},
+    core::{w, Result, PWSTR, VARIANT},
     Win32::{
-        Foundation::{CloseHandle, HWND},
+        Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
         System::{
             Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
             SystemInformation::GetSystemWindowsDirectoryW,
@@ -20,61 +20,149 @@ use windows::{
     },
 };
 
-use super::listener::{compact, Notice, OpenTarget};
+use super::{
+    listener::{compact, Notice, OpenTarget, TEXT_LIMIT},
+    NOTIFICATION_CENTER_OPENED,
+};
 
-const TIMEOUT: Duration = Duration::from_millis(900);
+const TIMEOUT: Duration = Duration::from_millis(1600);
+const SHORTCUT_WAIT: Duration = Duration::from_millis(350);
 
-pub(super) fn open(notice: &Notice, job: &mut Option<JoinHandle<()>>) -> bool {
+pub(super) fn open(
+    notice: &Notice,
+    controller: HWND,
+    card: HWND,
+    job: &mut Option<JoinHandle<()>>,
+) {
     if job.as_ref().is_some_and(|job| !job.is_finished()) {
-        return false;
+        return;
     }
-    let foreground = unsafe { GetForegroundWindow() };
-    if !unsafe { shell_host(foreground) || show_notification_center() } {
-        return false;
-    }
-    *job = notice.open_target().and_then(|target| {
-        let deadline = Instant::now() + TIMEOUT;
-        thread::Builder::new()
-            .name("GMsg notification click".into())
-            .spawn(move || unsafe {
-                if RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
-                    let _ = invoke(&target, deadline);
-                    RoUninitialize();
-                }
-            })
-            .ok()
-    });
-    true
+    let target = notice.open_target();
+    let (controller, card) = (controller.0 as usize, card.0 as usize);
+    *job = thread::Builder::new()
+        .name("GMsg notification click".into())
+        .spawn(move || unsafe {
+            if RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
+                let _ = navigate(target.as_ref(), HWND(controller as *mut _), card);
+                RoUninitialize();
+            } else {
+                let _ = show_notification_center();
+            }
+        })
+        .ok();
 }
 
-unsafe fn invoke(target: &OpenTarget, deadline: Instant) -> Result<()> {
-    let automation: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+unsafe fn navigate(target: Option<&OpenTarget>, controller: HWND, card: usize) -> Result<()> {
+    let deadline = Instant::now() + TIMEOUT;
+    let automation: IUIAutomation2 =
+        match CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) {
+            Ok(automation) => automation,
+            Err(error) => {
+                let _ = show_notification_center();
+                return Err(error);
+            }
+        };
     automation.SetConnectionTimeout(200)?;
     automation.SetTransactionTimeout(200)?;
     let grid = by_id(&automation, "NotificationCenterGrid")?;
-    let list = by_id(&automation, "MainListView")?;
-    let (host, list) = loop {
-        if Instant::now() >= deadline {
+    let find = || {
+        let hwnd = GetForegroundWindow();
+        if !shell_host(hwnd) {
+            return None;
+        }
+        automation
+            .ElementFromHandle(hwnd)
+            .and_then(|root| root.FindFirst(TreeScope_Descendants, &grid))
+            .ok()
+            .map(|pane| (hwnd, pane))
+    };
+    let wait_for_pane = |until: Instant| {
+        while Instant::now() < until {
+            if let Some(pane) = find() {
+                return Some(pane);
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        None
+    };
+    let mut pane = find();
+    if pane.is_none() && show_notification_center() {
+        pane = wait_for_pane(deadline.min(Instant::now() + SHORTCUT_WAIT));
+    }
+    if pane.is_none() {
+        pane = find();
+        if pane.is_none() && Instant::now() < deadline {
+            open_clock(&automation, || {
+                Instant::now() >= deadline || find().is_some()
+            })?;
+            pane = wait_for_pane(deadline);
+        }
+    }
+    let Some((host, pane)) = pane else {
+        return Ok(());
+    };
+    let _ = PostMessageW(
+        controller,
+        NOTIFICATION_CENTER_OPENED,
+        WPARAM(card),
+        LPARAM(0),
+    );
+    if let Some(target) = target {
+        invoke(&automation, &pane, host, target, deadline)?;
+    }
+    Ok(())
+}
+
+unsafe fn open_clock(
+    automation: &IUIAutomation2,
+    already_open: impl FnOnce() -> bool,
+) -> Result<()> {
+    let taskbar = FindWindowW(w!("Shell_TrayWnd"), None)?;
+    if !system_shell(taskbar) {
+        return Ok(());
+    }
+    let root = automation.ElementFromHandle(taskbar)?;
+    let clock = automation.CreatePropertyCondition(
+        UIA_ClassNamePropertyId,
+        &VARIANT::from("SystemTray.OmniButton"),
+    )?;
+    let controls = root.FindAll(TreeScope_Descendants, &clock)?;
+    if controls.Length()? == 1 {
+        let clock = controls.GetElement(0)?;
+        if clock.CurrentControlType()? == UIA_ButtonControlTypeId
+            && clock.CurrentAutomationId()?.to_string() == "SystemTrayIcon"
+            && !clock.CurrentIsOffscreen()?.as_bool()
+        {
+            let action: IUIAutomationInvokePattern =
+                clock.GetCurrentPatternAs(UIA_InvokePatternId)?;
+            if !already_open() {
+                action.Invoke()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+unsafe fn invoke(
+    automation: &IUIAutomation2,
+    pane: &IUIAutomationElement,
+    host: HWND,
+    target: &OpenTarget,
+    deadline: Instant,
+) -> Result<()> {
+    let list_id = by_id(automation, "MainListView")?;
+    let list = loop {
+        if Instant::now() >= deadline || GetForegroundWindow() != host {
             return Ok(());
         }
-        let hwnd = GetForegroundWindow();
-        if shell_host(hwnd) {
-            if let Ok(list) = automation
-                .ElementFromHandle(hwnd)
-                .and_then(|root| root.FindFirst(TreeScope_Descendants, &grid))
-                .and_then(|pane| pane.FindFirst(TreeScope_Descendants, &list))
-            {
-                break (hwnd, list);
-            }
+        if let Ok(list) = pane.FindFirst(TreeScope_Descendants, &list_id) {
+            break list;
         }
         thread::sleep(Duration::from_millis(25));
     };
-
-    let Some(input) = last_input() else {
-        return Ok(());
-    };
-    let title = by_id(&automation, "Title")?;
-    let content = by_id(&automation, "Content")?;
+    let focus = automation.GetFocusedElement()?;
+    let title = by_id(automation, "Title")?;
+    let content = by_id(automation, "Content")?;
     let groups = automation.CreatePropertyCondition(
         UIA_ControlTypePropertyId,
         &VARIANT::from(UIA_GroupControlTypeId.0),
@@ -111,7 +199,11 @@ unsafe fn invoke(target: &OpenTarget, deadline: Instant) -> Result<()> {
         return Ok(());
     };
     let still_active = || {
-        Instant::now() < deadline && GetForegroundWindow() == host && last_input() == Some(input)
+        Instant::now() < deadline
+            && GetForegroundWindow() == host
+            && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_ESCAPE]
+                .into_iter()
+                .all(|key| GetAsyncKeyState(i32::from(key.0)) >= 0)
     };
     // The accessibility row has no toast ID. Recheck the Windows records before invoking it.
     if still_active()
@@ -121,7 +213,12 @@ unsafe fn invoke(target: &OpenTarget, deadline: Instant) -> Result<()> {
         && matches(&item, &title, &content, target)
     {
         let invoke: IUIAutomationInvokePattern = item.GetCurrentPatternAs(UIA_InvokePatternId)?;
-        if still_active() {
+        // A pointer move leaves focus alone. Navigation to another control cancels this click.
+        let unchanged = automation
+            .GetFocusedElement()
+            .and_then(|current| automation.CompareElements(&focus, &current))?
+            .as_bool();
+        if unchanged && still_active() {
             invoke.Invoke()?;
         }
     }
@@ -163,26 +260,36 @@ unsafe fn matches(
     if body.is_empty() {
         body = std::mem::take(&mut title);
     }
-    title == target.title && body == target.body
+    field_matches(&title, &target.title) && field_matches(&body, &target.body)
 }
 
-unsafe fn last_input() -> Option<u32> {
-    let mut info = LASTINPUTINFO {
-        cbSize: size_of::<LASTINPUTINFO>() as u32,
-        ..Default::default()
-    };
-    GetLastInputInfo(&mut info).as_bool().then_some(info.dwTime)
+fn field_matches(actual: &str, captured: &str) -> bool {
+    actual == captured || (captured.chars().count() == TEXT_LIMIT && actual.starts_with(captured))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{field_matches, TEXT_LIMIT};
+
+    #[test]
+    fn notification_field_accepts_only_the_rendering_limit_as_a_prefix() {
+        let body = "字".repeat(TEXT_LIMIT);
+        assert!(field_matches(&format!("{body}尾"), &body));
+        assert!(!field_matches("短正文后续", "短正文"));
+        assert!(!field_matches(&format!("异{body}"), &body));
+    }
 }
 
 unsafe fn shell_host(hwnd: HWND) -> bool {
     let mut class = [0u16; 64];
     let len = GetClassNameW(hwnd, &mut class) as usize;
-    if !matches!(
+    matches!(
         String::from_utf16_lossy(&class[..len]).as_str(),
         "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow"
-    ) {
-        return false;
-    }
+    ) && system_shell(hwnd)
+}
+
+unsafe fn system_shell(hwnd: HWND) -> bool {
     let mut pid = 0;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {

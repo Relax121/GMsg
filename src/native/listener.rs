@@ -26,6 +26,8 @@ use windows::{
 use super::{icon::Icon, ACCESS_CHANGED, NEW_NOTICE};
 use crate::core::LIMIT;
 
+pub(super) const TEXT_LIMIT: usize = 180;
+
 pub struct Notice {
     pub id: Option<u32>,
     created: Option<i64>,
@@ -312,7 +314,7 @@ fn content(notification: &UserNotification) -> Result<Option<(String, String)>> 
     let mut title = String::new();
     let mut body = String::new();
     for text in texts.into_iter().take(8) {
-        let text = compact(text.Text()?.as_wide(), 180);
+        let text = compact(text.Text()?.as_wide(), TEXT_LIMIT);
         if text.is_empty() {
             continue;
         }
