@@ -103,6 +103,8 @@ try {
     $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
     $version = ($metadata.packages | Where-Object name -eq 'gmsg').version
     if (!$version) { throw 'GMsg release version is missing from Cargo metadata.' }
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'MSIX requires a three-part numeric GMsg version.' }
+    $manifest.Package.Identity.Version = "$version.0"
     $base = "GMsg-$version-$Architecture"
     $dist = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('gmsg-package-' + [guid]::NewGuid().ToString('N'))
