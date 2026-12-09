@@ -38,52 +38,73 @@
               </div>
               <template id="template-general">
               <div id="page-general" class="settings-page" role="tabpanel" aria-labelledby="tab-general">
-                <div class="tile" id="duration-tile" data-part="duration">
-                  <label for="duration-slider" id="duration-label"></label>
-                  <output id="duration-value" for="duration-slider"></output>
-                  <input type="range" id="duration-slider" step="1">
+                <div class="setting-row" data-row="LANGUAGE_ROW" data-part="language">
+                  <label for="language" data-bounds="ROW_LABEL_RECT" data-text="LANGUAGE_LABEL"></label>
+                  <select class="choice" id="language" data-bounds="ROW_CONTROL_RECT"></select>
                 </div>
-                <span class="page-surface" id="app-surface" aria-hidden="true"></span>
-                <h2 class="page-heading" id="app-heading"></h2>
-                <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
-                <button id="updates" class="native-button" type="button" data-part="updates"><span aria-live="polite"></span></button>
-                <label class="choice-label" id="language-label" for="language"></label>
-                <select class="choice" id="language" data-part="language"></select>
-                <span class="page-surface" id="notification-surface" aria-hidden="true"></span>
-                <h2 class="page-heading" id="notification-heading"></h2>
-                <span class="status-dot" aria-hidden="true"></span>
-                <button id="native-status" class="native-status" type="button" data-part="status"></button>
-                <button id="access" class="native-button primary" type="button" data-part="access" hidden></button>
-                <button id="system" class="native-button" type="button" data-part="system"></button>
+                <div class="setting-row" id="duration-tile" data-row="DURATION_ROW" data-part="duration">
+                  <label for="duration-slider" data-bounds="ROW_LABEL_RECT" data-text="DURATION_LABEL"></label>
+                  <output id="duration-value" for="duration-slider" data-bounds="ROW_VALUE_RECT"></output>
+                  <input type="range" id="duration-slider" data-bounds="ROW_CONTROL_RECT" step="1">
+                </div>
+                <div class="setting-row" data-row="STARTUP_ROW" data-part="startup">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="STARTUP_LABEL"></span>
+                  <button id="startup" class="native-button startup" type="button" data-bounds="ROW_CONTROL_RECT">
+                    <span class="startup-toggle" aria-hidden="true"></span><span id="startup-state"></span>
+                  </button>
+                </div>
+                <div class="setting-row" data-row="UPDATES_ROW" data-part="updates">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="UPDATES_TITLE"></span>
+                  <button id="updates" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT"><span aria-live="polite"></span></button>
+                </div>
+                <div class="setting-row" data-row="STATUS_ROW" data-part="status">
+                  <span data-bounds="STATUS_TITLE_RECT" data-text="NOTIFICATION_SECTION_LABEL"></span>
+                  <span class="status-dot" data-bounds="STATUS_DOT_RECT" aria-hidden="true"></span>
+                  <button id="native-status" class="native-status" type="button" data-bounds="STATUS_RECT"></button>
+                  <button id="access" class="native-button primary" type="button" data-bounds="ROW_CONTROL_RECT" data-part="access" hidden></button>
+                </div>
+                <div class="setting-row" data-row="SYSTEM_ROW" data-part="system">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="SYSTEM_NOTIFICATIONS_LABEL"></span>
+                  <button id="system" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="SYSTEM_NOTIFICATIONS_ACTION"></button>
+                </div>
               </div>
               </template>
               <template id="template-appearance">
               <div id="page-appearance" class="settings-page" role="tabpanel" aria-labelledby="tab-appearance">
-                <div class="tile" id="width-tile" data-part="width">
-                  <label for="width-slider" id="width-label"></label>
-                  <output id="width-value" for="width-slider"></output>
-                  <input type="range" id="width-slider" step="1">
+                <div class="setting-row" id="width-tile" data-row="WIDTH_ROW" data-part="width">
+                  <label for="width-slider" data-bounds="ROW_LABEL_RECT" data-text="WIDTH_LABEL"></label>
+                  <output id="width-value" for="width-slider" data-bounds="ROW_VALUE_RECT"></output>
+                  <input type="range" id="width-slider" data-bounds="ROW_CONTROL_RECT" step="1">
                 </div>
-                <div class="tile" id="opacity-tile" data-part="opacity">
-                  <label for="opacity-slider" id="opacity-label"></label>
-                  <output id="opacity-value" for="opacity-slider"></output>
-                  <input type="range" id="opacity-slider" step="1">
+                <div class="setting-row" id="opacity-tile" data-row="OPACITY_ROW" data-part="opacity">
+                  <label for="opacity-slider" data-bounds="ROW_LABEL_RECT" data-text="OPACITY_LABEL"></label>
+                  <output id="opacity-value" for="opacity-slider" data-bounds="ROW_VALUE_RECT"></output>
+                  <input type="range" id="opacity-slider" data-bounds="ROW_CONTROL_RECT" step="1">
                 </div>
-                <span class="page-surface" id="choice-surface" aria-hidden="true"></span>
-                <label class="choice-label" id="theme-label" for="theme"></label>
-                <select class="choice" id="theme" data-part="theme"></select>
-                <label class="choice-label" id="density-label" for="density"></label>
-                <select class="choice" id="density" data-part="density"></select>
-                <label class="choice-label" id="position-label" for="position"></label>
-                <select class="choice" id="position" data-part="position"></select>
-                <button id="reposition" class="native-button" type="button" data-part="position" hidden></button>
+                <div class="setting-row" data-row="THEME_ROW" data-part="theme">
+                  <label for="theme" data-bounds="ROW_LABEL_RECT" data-text="THEME_LABEL"></label>
+                  <select class="choice" id="theme" data-bounds="ROW_CONTROL_RECT"></select>
+                </div>
+                <div class="setting-row" data-row="DENSITY_ROW" data-part="density">
+                  <label for="density" data-bounds="ROW_LABEL_RECT" data-text="DENSITY_LABEL"></label>
+                  <select class="choice" id="density" data-bounds="ROW_CONTROL_RECT"></select>
+                </div>
+                <div class="setting-row" data-row="POSITION_ROW" data-part="position">
+                  <label for="position" data-bounds="ROW_LABEL_RECT" data-text="POSITION_LABEL"></label>
+                  <select class="choice" id="position" data-bounds="ROW_CONTROL_RECT"></select>
+                </div>
+                <div class="setting-row" id="reposition-row" data-row="REPOSITION_ROW" data-part="position" hidden>
+                  <span data-bounds="ROW_LABEL_RECT" data-text="REPOSITION_TITLE"></span>
+                  <button id="reposition" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="REPOSITION_LABEL"></button>
+                </div>
               </div>
               </template>
               <template id="template-special">
               <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special">
-                <span class="page-surface" id="sample-surface" aria-hidden="true"></span>
-                <h2 class="page-heading" id="sample-heading"></h2>
-                <button id="demo" class="native-button" type="button" data-part="demo"></button>
+                <div class="setting-row" data-row="DEMO_ROW" data-part="demo">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="SAMPLE_SECTION_LABEL"></span>
+                  <button id="demo" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="DEMO_LABEL"></button>
+                </div>
               </div>
               </template>
               <span class="divider" aria-hidden="true"></span>

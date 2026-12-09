@@ -10,7 +10,7 @@ use windows::{
             },
             Gdi::*,
         },
-        System::SystemServices::SS_OWNERDRAW,
+        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW},
         UI::{
             Controls::*,
             HiDpi::*,
@@ -33,10 +33,10 @@ pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub(super) const PAGE_CLASS: PCWSTR = w!("GMsg.SettingsPage");
 const PAGE_HOST: i32 = 140;
 const PAGE_TOP: i32 = 122;
-const PAGE_HEIGHT: i32 = 244;
+const PAGE_HEIGHT: i32 =
+    design::ROW_RECT[1] + (design::SYSTEM_ROW + 1) * design::ROW_RECT[3] - PAGE_TOP;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
-const DURATION_VALUE: u16 = VALUE[1];
 const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
 const CHOICE_LABEL_IDS: [u16; 4] = [144, 145, 146, 147];
 const DENSITY: u16 = 110;
@@ -97,6 +97,13 @@ impl Page {
 }
 
 const SLIDER_PAGES: [Page; 3] = [Page::Appearance, Page::General, Page::Appearance];
+const SLIDER_ROWS: [i32; 3] = [design::WIDTH_ROW, design::DURATION_ROW, design::OPACITY_ROW];
+const CHOICE_ROWS: [i32; 4] = [
+    design::THEME_ROW,
+    design::DENSITY_ROW,
+    design::POSITION_ROW,
+    design::LANGUAGE_ROW,
+];
 const SLIDER_LABELS: [Text; 3] = [
     design::WIDTH_LABEL,
     design::DURATION_LABEL,
@@ -105,7 +112,7 @@ const SLIDER_LABELS: [Text; 3] = [
 const BUTTON_LABELS: [(u16, Text); 4] = [
     (DEMO, design::DEMO_LABEL),
     (REPOSITION, design::REPOSITION_LABEL),
-    (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_LABEL),
+    (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_ACTION),
     (UPDATES, design::UPDATES_LABEL),
 ];
 
@@ -165,7 +172,7 @@ struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
     fonts: Cell<[HFONT; 3]>,
-    surface_brushes: Cell<[HBRUSH; 2]>,
+    control_brushes: Cell<[HBRUSH; 2]>,
     light: Cell<bool>,
     page: Cell<Page>,
     language: Cell<Language>,
@@ -421,8 +428,8 @@ pub fn set_appearance(window: HWND, light: bool) {
                 return;
             }
             for brush in panel
-                .surface_brushes
-                .replace(surface_brushes(panel.colors()))
+                .control_brushes
+                .replace(control_brushes(panel.colors()))
             {
                 let _ = DeleteObject(brush);
             }
@@ -445,7 +452,7 @@ pub unsafe extern "system" fn procedure(
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
             fonts: Cell::new([HFONT::default(); 3]),
-            surface_brushes: Cell::new(surface_brushes(design::palette(initial.light))),
+            control_brushes: Cell::new(control_brushes(design::palette(initial.light))),
             light: Cell::new(initial.light),
             page: Cell::new(Page::General),
             language: Cell::new(initial.language),
@@ -497,19 +504,19 @@ pub unsafe extern "system" fn procedure(
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
             let palette = panel.colors();
-            let color = if VALUE.contains(&id) {
-                palette.text
-            } else {
+            let color = if id == STATUS {
                 palette.muted
-            };
-            let (background, brush_index) = if id == STATUS {
-                (palette.notice_surface, 1)
             } else {
-                (palette.surface, 0)
+                palette.text
+            };
+            let (background, brush_index) = if msg == WM_CTLCOLORLISTBOX {
+                (palette.field, 1)
+            } else {
+                (palette.background, 0)
             };
             let _ = SetTextColor(dc, rgb(color));
             let _ = SetBkColor(dc, rgb(background));
-            return LRESULT(panel.surface_brushes.get()[brush_index].0 as isize);
+            return LRESULT(panel.control_brushes.get()[brush_index].0 as isize);
         }
         WM_TIMER if wparam.0 == PREVIEW_TIMER => {
             let _ = KillTimer(hwnd, PREVIEW_TIMER);
@@ -797,94 +804,123 @@ impl Panel {
     unsafe fn populate_page(&self, host: HWND, page: Page) -> windows::core::Result<()> {
         let config = self.config.get();
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
-        for (index, (min, max, value)) in [
-            (design::MIN_WIDTH, design::MAX_WIDTH, config.width),
-            (
-                design::MIN_DURATION,
-                design::MAX_DURATION,
-                config.duration_tenths,
-            ),
-            (design::MIN_OPACITY, design::MAX_OPACITY, config.opacity),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if SLIDER_PAGES[index] != page {
-                continue;
+        match page {
+            Page::General => {
+                self.create_choice(host, 3, self.language.get() as usize)?;
+                self.create_slider(
+                    host,
+                    1,
+                    design::MIN_DURATION,
+                    design::MAX_DURATION,
+                    config.duration_tenths,
+                )?;
+                let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
+                let _ = EnableWindow(startup, startup_available(self.startup.get()));
+                self.create_button(host, UPDATES, button)?;
+                child(
+                    host,
+                    w!("STATIC"),
+                    self.label(self.status.get()),
+                    WINDOW_STYLE(SS_CENTERIMAGE.0),
+                    STATUS,
+                )?;
+                child(host, w!("BUTTON"), "", button, ACCESS)?;
+                self.create_button(host, SYSTEM_NOTIFICATIONS, button)?;
             }
-            let title = self.label(SLIDER_LABELS[index]);
-            child(
-                host,
-                w!("STATIC"),
-                title,
-                WINDOW_STYLE(0),
-                SLIDER_LABEL_IDS[index],
-            )?;
-            let track = child(
-                host,
-                TRACKBAR_CLASSW,
-                title,
-                WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS),
-                TRACK[index],
-            )?;
-            SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min as isize));
-            SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max as isize));
-            SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(1));
-            SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
-            SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
-            let _ = SetWindowSubclass(track, Some(slider_proc), 1, 0);
-            let style = if VALUE[index] == DURATION_VALUE {
-                WINDOW_STYLE(SS_OWNERDRAW.0)
-            } else {
-                WINDOW_STYLE(0)
-            };
-            child(host, w!("STATIC"), "", style, VALUE[index])?;
+            Page::Appearance => {
+                self.create_slider(host, 0, design::MIN_WIDTH, design::MAX_WIDTH, config.width)?;
+                self.create_slider(
+                    host,
+                    2,
+                    design::MIN_OPACITY,
+                    design::MAX_OPACITY,
+                    config.opacity,
+                )?;
+                self.create_choice(host, 0, config.theme as usize)?;
+                self.create_choice(host, 1, usize::from(config.single))?;
+                self.create_choice(host, 2, config.anchor as usize)?;
+                self.create_button(host, REPOSITION, button)?;
+            }
+            Page::Special => self.create_button(host, DEMO, button)?,
         }
-        let combo_style = WS_TABSTOP
+        Ok(())
+    }
+
+    unsafe fn create_button(
+        &self,
+        host: HWND,
+        id: u16,
+        style: WINDOW_STYLE,
+    ) -> windows::core::Result<()> {
+        let label = match id {
+            DEMO => design::DEMO_LABEL,
+            REPOSITION => design::REPOSITION_LABEL,
+            SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_ACTION,
+            _ => design::UPDATES_LABEL,
+        };
+        child(host, w!("BUTTON"), self.label(label), style, id)?;
+        Ok(())
+    }
+
+    unsafe fn create_slider(
+        &self,
+        host: HWND,
+        index: usize,
+        min: i32,
+        max: i32,
+        value: i32,
+    ) -> windows::core::Result<()> {
+        let title = self.label(SLIDER_LABELS[index]);
+        child(
+            host,
+            w!("STATIC"),
+            title,
+            WINDOW_STYLE(SS_CENTERIMAGE.0),
+            SLIDER_LABEL_IDS[index],
+        )?;
+        let track = child(
+            host,
+            TRACKBAR_CLASSW,
+            title,
+            WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS),
+            TRACK[index],
+        )?;
+        SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min as isize));
+        SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max as isize));
+        SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(1));
+        SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
+        SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
+        let _ = SetWindowSubclass(track, Some(slider_proc), 1, 0);
+        child(
+            host,
+            w!("STATIC"),
+            "",
+            WINDOW_STYLE(SS_OWNERDRAW.0),
+            VALUE[index],
+        )?;
+        Ok(())
+    }
+
+    unsafe fn create_choice(
+        &self,
+        host: HWND,
+        index: usize,
+        selected: usize,
+    ) -> windows::core::Result<()> {
+        let id = CHOICES[index];
+        child(
+            host,
+            w!("STATIC"),
+            self.label(CHOICE_LABELS[index]),
+            WINDOW_STYLE(SS_CENTERIMAGE.0),
+            CHOICE_LABEL_IDS[index],
+        )?;
+        let style = WS_TABSTOP
             | WS_VSCROLL
             | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS) as u32);
-        for (index, (id, selected)) in CHOICES
-            .into_iter()
-            .zip([
-                config.theme as usize,
-                usize::from(config.single),
-                config.anchor as usize,
-                self.language.get() as usize,
-            ])
-            .enumerate()
-        {
-            if choice_page(id) != page {
-                continue;
-            }
-            let label = self.label(CHOICE_LABELS[index]);
-            child(
-                host,
-                w!("STATIC"),
-                label,
-                WINDOW_STYLE(0),
-                CHOICE_LABEL_IDS[index],
-            )?;
-            let combo = child(host, w!("COMBOBOX"), "", combo_style, id)?;
-            self.set_options(combo, id, selected);
-            let _ = SetWindowSubclass(combo, Some(combo_proc), 1, 0);
-        }
-        for (id, label) in BUTTON_LABELS {
-            if button_page(id) == page {
-                child(host, w!("BUTTON"), self.label(label), button, id)?;
-            }
-        }
-        if page == Page::General {
-            child(host, w!("BUTTON"), "", button, ACCESS)?;
-            child(
-                host,
-                w!("STATIC"),
-                self.label(self.status.get()),
-                WINDOW_STYLE(0),
-                STATUS,
-            )?;
-            let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
-            let _ = EnableWindow(startup, startup_available(self.startup.get()));
-        }
+        let combo = child(host, w!("COMBOBOX"), "", style, id)?;
+        self.set_options(combo, id, selected);
+        let _ = SetWindowSubclass(combo, Some(combo_proc), 1, 0);
         Ok(())
     }
 
@@ -1078,9 +1114,11 @@ impl Panel {
 
     unsafe fn update_reposition_button(&self, hwnd: HWND) {
         if let Ok(button) = control(hwnd, REPOSITION as i32) {
-            let show =
-                self.page.get() == Page::Appearance && self.config.get().anchor == Anchor::Custom;
+            let show = self.config.get().anchor == Anchor::Custom;
             let _ = ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
+            if let Ok(host) = GetParent(button) {
+                let _ = InvalidateRect(host, None, false);
+            }
         }
     }
 
@@ -1193,30 +1231,23 @@ impl Panel {
             bounds.bottom -= page_bounds.top;
             place_control(control, bounds, font);
         };
-        for index in 0..TRACK.len() {
+        for (index, row) in SLIDER_ROWS.into_iter().enumerate() {
             if SLIDER_PAGES[index] != self.page.get() {
                 continue;
             }
-            let [left, top, _, _] = tile_bounds(index);
-            let tile_area =
-                |[x, y, width, height]: [i32; 4]| self.area(left + x, top + y, width, height);
             place(
                 item(SLIDER_LABEL_IDS[index]),
-                tile_area(design::TILE_LABEL_RECT),
+                self.row_area(row, design::ROW_LABEL_RECT),
                 fonts[0],
             );
             place(
                 item(VALUE[index]),
-                tile_area(design::TILE_VALUE_RECT),
+                self.row_area(row, design::ROW_VALUE_RECT),
                 fonts[1],
             );
             place(
                 item(TRACK[index]),
-                tile_area(if SLIDER_PAGES[index] == Page::General {
-                    design::DURATION_TRACK_RECT
-                } else {
-                    design::TILE_TRACK_RECT
-                }),
+                self.row_area(row, design::ROW_CONTROL_RECT),
                 fonts[0],
             );
         }
@@ -1224,49 +1255,58 @@ impl Panel {
             if choice_page(id) != self.page.get() {
                 continue;
             }
-            let choice_area = |[x, y, width, height]: [i32; 4]| {
-                self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
-            };
-            let (label_bounds, combo_bounds) = if id == LANGUAGE {
-                (
-                    self.design_area(design::LANGUAGE_LABEL_RECT),
-                    self.design_area(design::LANGUAGE_SELECT_RECT),
-                )
-            } else {
-                (
-                    choice_area(design::CHOICE_LABEL_RECT),
-                    choice_area(design::SELECT_RECT),
-                )
-            };
-            place(item(CHOICE_LABEL_IDS[index]), label_bounds, fonts[0]);
+            let row = CHOICE_ROWS[index];
+            place(
+                item(CHOICE_LABEL_IDS[index]),
+                self.row_area(row, design::ROW_LABEL_RECT),
+                fonts[0],
+            );
             let combo = item(id);
+            let mut combo_bounds = design::ROW_CONTROL_RECT;
+            let item_height = combo_bounds[3] - 4;
             SendMessageW(
                 combo,
                 CB_SETITEMHEIGHT,
                 WPARAM(usize::MAX),
-                LPARAM(scale(design::SELECT_ROW_HEIGHT) as isize),
+                LPARAM(scale(item_height) as isize),
             );
             SendMessageW(
                 combo,
                 CB_SETITEMHEIGHT,
                 WPARAM(0),
-                LPARAM(scale(design::SELECT_ROW_HEIGHT + 1) as isize),
+                LPARAM(scale(item_height + 1) as isize),
             );
-            place(combo, combo_bounds, fonts[0]);
+            combo_bounds[3] = 224;
+            place(combo, self.row_area(row, combo_bounds), fonts[0]);
         }
-        for (id, bounds) in [
-            (STATUS, design::STATUS_RECT),
-            (DEMO, design::DEMO_RECT),
-            (REPOSITION, design::REPOSITION_RECT),
-            (ACCESS, design::ACCESS_RECT),
-            (STARTUP, design::STARTUP_RECT),
-            (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_RECT),
-            (UPDATES, design::UPDATES_RECT),
+        for (id, row) in [
+            (DEMO, design::DEMO_ROW),
+            (REPOSITION, design::REPOSITION_ROW),
+            (ACCESS, design::STATUS_ROW),
+            (STARTUP, design::STARTUP_ROW),
+            (SYSTEM_NOTIFICATIONS, design::SYSTEM_ROW),
+            (UPDATES, design::UPDATES_ROW),
         ] {
             if let Ok(control) = GetDlgItem(host, id as i32) {
-                place(control, self.design_area(bounds), fonts[0]);
+                place(
+                    control,
+                    self.row_area(row, design::ROW_CONTROL_RECT),
+                    fonts[0],
+                );
             }
         }
+        if let Ok(status) = GetDlgItem(host, STATUS as i32) {
+            place(
+                status,
+                self.row_area(design::STATUS_ROW, design::STATUS_RECT),
+                fonts[0],
+            );
+        }
+    }
+
+    fn row_area(&self, row: i32, [x, y, width, height]: [i32; 4]) -> RECT {
+        let [left, top, _, row_height] = design::ROW_RECT;
+        self.area(left + x, top + row * row_height + y, width, height)
     }
 
     unsafe fn paint(&self, dc: HDC) {
@@ -1345,84 +1385,64 @@ impl Panel {
             0,
             palette.background,
         );
-        let page = self.page.get();
-        for (index, slider_page) in SLIDER_PAGES.into_iter().enumerate() {
-            if page == slider_page {
-                self.surface(dc, tile_bounds(index), palette.surface);
+        let custom_position = self.config.get().anchor == Anchor::Custom;
+        let labels: &[(i32, Text)] = match self.page.get() {
+            Page::General => &[
+                (design::STARTUP_ROW, design::STARTUP_LABEL),
+                (design::UPDATES_ROW, design::UPDATES_TITLE),
+                (design::SYSTEM_ROW, design::SYSTEM_NOTIFICATIONS_LABEL),
+            ],
+            Page::Appearance if custom_position => {
+                &[(design::REPOSITION_ROW, design::REPOSITION_TITLE)]
             }
-        }
-        match page {
-            Page::General => {
-                self.section(
-                    dc,
-                    design::APP_SECTION_RECT,
-                    design::APP_HEADING_RECT,
-                    design::APP_SECTION_LABEL,
-                    palette.surface,
-                );
-                self.section(
-                    dc,
-                    design::NOTIFICATION_SECTION_RECT,
-                    design::NOTIFICATION_HEADING_RECT,
-                    design::NOTIFICATION_SECTION_LABEL,
-                    palette.notice_surface,
-                );
-                fill(
-                    dc,
-                    self.design_area(design::STATUS_DOT_RECT),
-                    scale(10),
-                    self.access
-                        .get()
-                        .indicator(self.status.get() == self.access.get().status(), palette),
-                );
-            }
-            Page::Appearance => {
-                self.surface(dc, design::CHOICE_GROUP_RECT, palette.surface);
-            }
-            Page::Special => self.section(
+            Page::Appearance => &[],
+            Page::Special => &[(design::DEMO_ROW, design::SAMPLE_SECTION_LABEL)],
+        };
+        let last_row = match self.page.get() {
+            Page::General => design::SYSTEM_ROW,
+            Page::Appearance if custom_position => design::REPOSITION_ROW,
+            Page::Appearance => design::POSITION_ROW,
+            Page::Special => design::DEMO_ROW,
+        };
+        for row in 1..=last_row {
+            fill(
                 dc,
-                design::SAMPLE_SECTION_RECT,
-                design::SAMPLE_HEADING_RECT,
-                design::SAMPLE_SECTION_LABEL,
-                palette.surface,
-            ),
+                self.row_area(row, [0, 0, design::ROW_RECT[2], 1]),
+                0,
+                palette.edge,
+            );
+        }
+        let font = self.fonts.get()[0];
+        for &(row, label) in labels {
+            text(
+                dc,
+                font,
+                self.label(label),
+                self.row_area(row, design::ROW_LABEL_RECT),
+                palette.text,
+                DT_LEFT,
+            );
+        }
+        if self.page.get() == Page::General {
+            let row = design::STATUS_ROW;
+            text(
+                dc,
+                font,
+                self.label(design::NOTIFICATION_SECTION_LABEL),
+                self.row_area(row, design::STATUS_TITLE_RECT),
+                palette.text,
+                DT_LEFT,
+            );
+            fill(
+                dc,
+                self.row_area(row, design::STATUS_DOT_RECT),
+                scale(7),
+                self.access
+                    .get()
+                    .indicator(self.status.get() == self.access.get().status(), palette),
+            );
         }
         let _ = RestoreDC(dc, saved);
-    }
-
-    unsafe fn section(
-        &self,
-        dc: HDC,
-        bounds: [i32; 4],
-        heading: [i32; 4],
-        label: Text,
-        background: u32,
-    ) {
-        self.surface(dc, bounds, background);
-        text(
-            dc,
-            self.fonts.get()[0],
-            self.label(label),
-            self.design_area(heading),
-            self.colors().text,
-            DT_LEFT,
-        );
-    }
-
-    unsafe fn surface(&self, dc: HDC, [x, y, width, height]: [i32; 4], background: u32) {
-        let palette = self.colors();
-        fill(
-            dc,
-            self.area(x, y, width, height),
-            px(25, self.dpi.get()),
-            palette.edge,
-        );
-        fill(
-            dc,
-            self.area(x + 1, y + 1, width - 2, height - 2),
-            px(23, self.dpi.get()),
-            background,
-        );
     }
 
     unsafe fn draw_startup(&self, drawing: &DRAWITEMSTRUCT, focused: bool) {
@@ -1434,27 +1454,40 @@ impl Panel {
         let middle = bounds.bottom / 2;
         let state = self.startup.get();
         let enabled = state == startup::State::On;
-        let edge = if focused { palette.blue } else { palette.edge };
-        fill(dc, bounds, 0, palette.surface);
-        outline(dc, bounds, dpi, edge, palette.field);
-        text(
+        let normal_toggle = matches!(state, startup::State::On | startup::State::Off);
+        let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
+        let edge = if focused {
+            palette.blue
+        } else {
+            palette.control_edge
+        };
+        fill(dc, bounds, 0, palette.background);
+        outline(
             dc,
-            self.fonts.get()[0],
-            self.label(design::STARTUP_LABEL),
-            rect(sx(12), 0, sx(77), bounds.bottom),
-            palette.text,
-            DT_LEFT,
+            bounds,
+            dpi,
+            edge,
+            if pressed {
+                palette.pressed
+            } else {
+                palette.field
+            },
         );
-        let (left, right) = (sx(79), sx(111));
-        let knob = sx(5);
-        let center = if enabled { right - sx(8) } else { left + sx(8) };
-        let managed = matches!(state, startup::State::Managed | startup::State::Checking);
-        if !managed && startup_available(state) {
+        let mut status_bounds = bounds;
+        if normal_toggle {
+            let left = bounds.right / 2 - sx(28);
+            let right = left + sx(32);
+            let knob = sx(6);
+            let center = if enabled { right - sx(8) } else { left + sx(8) };
             fill(
                 dc,
                 rect(left, middle - sx(8), right, middle + sx(8)),
                 sx(16),
-                if enabled { palette.blue } else { palette.edge },
+                if enabled {
+                    palette.blue
+                } else {
+                    palette.control_edge
+                },
             );
             fill(
                 dc,
@@ -1466,24 +1499,19 @@ impl Panel {
                     palette.surface
                 },
             );
+            status_bounds.left = right + sx(8);
         }
-        let status = self.label(state.label());
         text(
             dc,
             self.fonts.get()[0],
-            status,
-            rect(
-                sx(if startup_available(state) && !managed {
-                    116
-                } else {
-                    80
-                }),
-                0,
-                bounds.right - sx(9),
-                bounds.bottom,
-            ),
-            palette.muted,
-            DT_LEFT,
+            self.label(state.label()),
+            status_bounds,
+            if startup_available(state) {
+                palette.text
+            } else {
+                palette.muted
+            },
+            if normal_toggle { DT_LEFT } else { DT_CENTER },
         );
     }
 
@@ -1527,26 +1555,22 @@ impl Panel {
             }
             return;
         }
-        match drawing.CtlID as u16 {
-            DURATION_VALUE => {
-                fill(dc, bounds, 0, palette.surface);
-                tabular_text(
-                    dc,
-                    self.fonts.get()[1],
-                    &self.format_value(1, self.config.get().duration_tenths),
-                    bounds,
-                    palette.text,
-                );
-            }
+        let id = drawing.CtlID as u16;
+        if let Some(index) = VALUE.iter().position(|&value| value == id) {
+            fill(dc, bounds, 0, palette.background);
+            tabular_text(
+                dc,
+                self.fonts.get()[1],
+                &self.format_value(index, slider_values(self.config.get())[index]),
+                bounds,
+                palette.text,
+            );
+            return;
+        }
+        match id {
             STARTUP => self.draw_startup(drawing, focused),
             DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
-                let id = drawing.CtlID as u16;
-                let background = match id {
-                    ACCESS | SYSTEM_NOTIFICATIONS => palette.notice_surface,
-                    REPOSITION => palette.background,
-                    _ => palette.surface,
-                };
-                fill(dc, bounds, 0, background);
+                fill(dc, bounds, 0, palette.background);
                 let primary = id == ACCESS;
                 let (update_label, update_opacity) = if id == UPDATES {
                     self.update_feedback()
@@ -1556,7 +1580,7 @@ impl Panel {
                 let label = match id {
                     DEMO => Some(design::DEMO_LABEL),
                     REPOSITION => Some(design::REPOSITION_LABEL),
-                    SYSTEM_NOTIFICATIONS => Some(design::SYSTEM_NOTIFICATIONS_LABEL),
+                    SYSTEM_NOTIFICATIONS => Some(design::SYSTEM_NOTIFICATIONS_ACTION),
                     UPDATES => Some(update_label),
                     _ => self.access.get().button(),
                 }
@@ -1585,7 +1609,7 @@ impl Panel {
                     } else if primary {
                         fill_color
                     } else {
-                        palette.edge
+                        palette.control_edge
                     },
                     fill_color,
                 );
@@ -1604,7 +1628,7 @@ impl Panel {
                     if pressed {
                         palette.selection
                     } else {
-                        palette.surface
+                        palette.field
                     },
                 );
                 text(
@@ -1698,9 +1722,8 @@ impl Panel {
     }
 
     unsafe fn values(&self, hwnd: HWND, config: Config, previous: Option<Config>) {
-        let values = |config: Config| [config.width, config.duration_tenths, config.opacity];
-        let old = previous.map(values);
-        for (index, value) in values(config).into_iter().enumerate() {
+        let old = previous.map(slider_values);
+        for (index, value) in slider_values(config).into_iter().enumerate() {
             if old.is_some_and(|old| old[index] == value) {
                 continue;
             }
@@ -1724,12 +1747,8 @@ fn choice_page(id: u16) -> Page {
     }
 }
 
-fn button_page(id: u16) -> Page {
-    match id {
-        DEMO => Page::Special,
-        REPOSITION => Page::Appearance,
-        _ => Page::General,
-    }
+fn slider_values(config: Config) -> [i32; 3] {
+    [config.width, config.duration_tenths, config.opacity]
 }
 
 unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT) {
@@ -1771,7 +1790,7 @@ impl Drop for Panel {
             for font in self.fonts.get() {
                 let _ = DeleteObject(font);
             }
-            for brush in self.surface_brushes.get() {
+            for brush in self.control_brushes.get() {
                 let _ = DeleteObject(brush);
             }
         }
@@ -1816,8 +1835,8 @@ unsafe fn set_text(hwnd: HWND, text: &str) {
     let _ = SetWindowTextW(hwnd, PCWSTR(text.as_ptr()));
 }
 
-unsafe fn surface_brushes(palette: &Palette) -> [HBRUSH; 2] {
-    [palette.surface, palette.notice_surface].map(|color| CreateSolidBrush(rgb(color)))
+unsafe fn control_brushes(palette: &Palette) -> [HBRUSH; 2] {
+    [palette.background, palette.field].map(|color| CreateSolidBrush(rgb(color)))
 }
 
 unsafe fn control_colors(hwnd: HWND) -> &'static Palette {
@@ -1885,7 +1904,7 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
     let palette = control_colors(slider);
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, palette.surface);
+    fill(dc, bounds, 0, palette.background);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(
@@ -1971,7 +1990,7 @@ unsafe extern "system" fn combo_proc(
             let scale = |value| px(value, dpi);
             let font = HFONT(SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)).0 as *mut _);
             let is_focused = GetFocus() == hwnd;
-            fill(dc, bounds, 0, palette.surface);
+            fill(dc, bounds, 0, palette.background);
             outline(
                 dc,
                 bounds,
@@ -2022,17 +2041,6 @@ unsafe extern "system" fn combo_proc(
     }
 }
 
-fn tile_bounds(index: usize) -> [i32; 4] {
-    if SLIDER_PAGES[index] == Page::General {
-        return design::DURATION_TILE_RECT;
-    }
-    let mut bounds = design::TILE_RECT;
-    if index == 2 {
-        bounds[0] += design::TILE_STEP;
-    }
-    bounds
-}
-
 fn rgb(color: u32) -> COLORREF {
     COLORREF(((color & 0xff) << 16) | (color & 0xff00) | (color >> 16))
 }
@@ -2067,7 +2075,7 @@ unsafe fn tabular_text(dc: HDC, font: HFONT, value: &str, bounds: RECT, color: u
         let _ = SetTextColor(dc, rgb(color));
         let _ = ExtTextOutW(
             dc,
-            bounds.left,
+            (bounds.right - advances[..text.len()].iter().sum::<i32>()).max(bounds.left),
             top,
             ETO_CLIPPED,
             Some(&bounds),
@@ -2113,7 +2121,7 @@ unsafe fn fill(dc: HDC, bounds: RECT, diameter: i32, color: u32) {
 
 unsafe fn outline(dc: HDC, bounds: RECT, dpi: u32, edge: u32, interior: u32) {
     let inset = px(1, dpi);
-    fill(dc, bounds, px(16, dpi), edge);
+    fill(dc, bounds, px(12, dpi), edge);
     fill(
         dc,
         rect(
@@ -2122,7 +2130,7 @@ unsafe fn outline(dc: HDC, bounds: RECT, dpi: u32, edge: u32, interior: u32) {
             bounds.right - inset,
             bounds.bottom - inset,
         ),
-        px(14, dpi),
+        px(10, dpi),
         interior,
     );
 }

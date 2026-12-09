@@ -181,92 +181,56 @@ function renderSettings() {
 }
 
 function renderPageControls() {
-  sliders.forEach(([id, name, format], index) => {
-    const tile = byId(`${id}-tile`);
-    if (!tile) return;
-    const [x, y, w, h] = value(id === 'duration' ? 'DURATION_TILE_RECT' : 'TILE_RECT');
+  const rowBounds = value('ROW_RECT');
+  for (const row of activePage.querySelectorAll('[data-row]')) {
+    setBounds(row, offset(rowBounds, 0, value(row.dataset.row) * rowBounds[3]));
+  }
+  for (const control of activePage.querySelectorAll('[data-bounds]')) {
+    setBounds(control, value(control.dataset.bounds));
+  }
+  for (const label of activePage.querySelectorAll('[data-text]')) {
+    label.textContent = value(label.dataset.text);
+  }
+  for (const [id, name, format] of sliders) {
     const slider = byId(`${id}-slider`);
-    const label = byId(`${id}-label`);
-    const output = byId(`${id}-value`);
-    setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
-    setBounds(label, value('TILE_LABEL_RECT'));
-    setBounds(output, value('TILE_VALUE_RECT'));
-    setBounds(slider, value(id === 'duration' ? 'DURATION_TRACK_RECT' : 'TILE_TRACK_RECT'));
+    if (!slider) continue;
     slider.min = value(`MIN_${name}`);
     slider.max = value(`MAX_${name}`);
     slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
-    label.textContent = value(`${name}_LABEL`);
     renderSlider(id, format);
-  });
-  for (const [id, label] of [['app', 'APP'], ['notification', 'NOTIFICATION'], ['sample', 'SAMPLE']]) {
-    const background = byId(`${id}-surface`);
-    if (!background) continue;
-    setBounds(background, value(`${label}_SECTION_RECT`));
-    const heading = byId(`${id}-heading`);
-    setBounds(heading, value(`${label}_HEADING_RECT`));
-    heading.textContent = value(`${label}_SECTION_LABEL`);
   }
   if (activeTab === tabs[0]) renderGeneral();
   if (activeTab === tabs[1]) renderAppearance();
-  if (activeTab === tabs[2]) {
-    setBounds(byId('demo'), value('DEMO_RECT'));
-    byId('demo').textContent = value('DEMO_LABEL');
-  }
 }
 
 function renderAppearance() {
-  setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
   const choices = [
     ['theme', ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'], theme],
     ['density', ['DOUBLE_LABEL', 'SINGLE_LABEL'], density],
     ['position', ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'], selectedPosition],
   ];
-  choices.forEach(([id, labels, selected], index) => {
-    const left = index * value('CHOICE_STEP');
-    const selection = offset(value('SELECT_RECT'), left, 0);
-    selection[3] = value('SELECT_ROW_HEIGHT') + 5;
-    const select = byId(id);
-    setBounds(select, selection);
-    setBounds(byId(`${id}-label`), offset(value('CHOICE_LABEL_RECT'), left, 0));
-    byId(`${id}-label`).textContent = value(`${id.toUpperCase()}_LABEL`);
-    setOptions(select, labels.map(value), selected);
-  });
-  const reposition = byId('reposition');
-  setBounds(reposition, value('REPOSITION_RECT'));
-  reposition.hidden = selectedPosition !== customPosition;
-  reposition.textContent = value('REPOSITION_LABEL');
+  for (const [id, labels, selected] of choices) setOptions(byId(id), labels.map(value), selected);
+  byId('reposition-row').hidden = selectedPosition !== customPosition;
 }
 
 function renderGeneral() {
-  setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
-  const languageMenu = byId('language');
-  const languageSelection = value('LANGUAGE_SELECT_RECT').slice();
-  languageSelection[3] = value('SELECT_ROW_HEIGHT') + 5;
-  setBounds(languageMenu, languageSelection);
-  setBounds(byId('language-label'), value('LANGUAGE_LABEL_RECT'));
-  byId('language-label').textContent = value('LANGUAGE_LABEL');
-  setOptions(languageMenu, ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value), language === 'en' ? '1' : '0');
+  setOptions(byId('language'), ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value), language === 'en' ? '1' : '0');
 
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
   settings.dataset.status = scenario;
-  setBounds(byId('native-status'), value('STATUS_RECT'));
   byId('native-status').textContent = value(status);
-  setBounds(byId('access'), value('ACCESS_RECT'));
   byId('access').hidden = !access;
   byId('access').textContent = access ? value(access) : '';
-  setBounds(byId('system'), value('SYSTEM_NOTIFICATIONS_RECT'));
-  byId('system').textContent = value('SYSTEM_NOTIFICATIONS_LABEL');
   const updates = byId('updates');
-  setBounds(updates, value('UPDATES_RECT'));
   updates.firstElementChild.textContent = value(updateTimer ? 'UPDATES_OPENING' : 'UPDATES_LABEL');
   const startup = byId('startup');
-  setBounds(startup, value('STARTUP_RECT'));
-  const startupState = document.createElement('small');
-  const startupText = scenario === 'portable' ? 'STARTUP_UNAVAILABLE' : startupOn ? 'STARTUP_ON' : 'STARTUP_OFF';
-  startupState.textContent = value(startupText);
-  startup.classList.toggle('on', scenario !== 'portable' && startupOn);
-  startup.replaceChildren(value('STARTUP_LABEL'), startupState);
+  const portable = scenario === 'portable';
+  const startupText = value(portable ? 'STARTUP_UNAVAILABLE' : startupOn ? 'STARTUP_ON' : 'STARTUP_OFF');
+  byId('startup-state').textContent = startupText;
+  startup.setAttribute('aria-label', `${value('STARTUP_LABEL')} (${startupText})`);
+  startup.setAttribute('aria-disabled', portable);
+  startup.classList.toggle('on', !portable && startupOn);
 }
 
 function renderCard() {
@@ -293,7 +257,7 @@ function placeCard() {
   const point = previewPoint ?? saved;
   desktop.classList.toggle('custom-position', Boolean(point));
   desktop.classList.toggle('picking-position', Boolean(previewPoint));
-  const reposition = byId('reposition');
+  const reposition = byId('reposition-row');
   if (reposition) reposition.hidden = !saved;
   card.dataset.position = point ? customPosition : selectedPosition;
   if (point) {
