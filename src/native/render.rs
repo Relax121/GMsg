@@ -137,6 +137,23 @@ pub struct Canvas {
     write: IDWriteFactory,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CardStyle {
+    single: bool,
+    opacity: i32,
+    light: bool,
+}
+
+impl CardStyle {
+    pub fn new(config: Config, light: bool) -> Self {
+        Self {
+            single: config.single,
+            opacity: config.opacity,
+            light,
+        }
+    }
+}
+
 impl Canvas {
     pub fn new() -> Result<Self> {
         unsafe {
@@ -158,11 +175,11 @@ impl Canvas {
         &self,
         place: Placement,
         dpi: u32,
-        config: Config,
+        style: CardStyle,
         notice: &Notice,
     ) -> Result<Bitmap> {
         let bitmap = Bitmap::new(place.width, place.height)?;
-        self.paint_into(&bitmap, place, dpi, config, notice)?;
+        self.paint_into(&bitmap, place, dpi, style, notice)?;
         Ok(bitmap)
     }
 
@@ -171,7 +188,7 @@ impl Canvas {
         bitmap: &Bitmap,
         place: Placement,
         dpi: u32,
-        config: Config,
+        style: CardStyle,
         notice: &Notice,
     ) -> Result<()> {
         let bounds = RECT {
@@ -183,7 +200,9 @@ impl Canvas {
         let scale = dpi as f32 / 96.0;
         let width = place.width as f32 / scale;
         let height = place.height as f32 / scale;
-        let radius = if config.single {
+        let palette = design::palette(style.light);
+        let shadow = (style.opacity < 80).then_some(palette.card_shadow);
+        let radius = if style.single {
             height / 2.0
         } else {
             design::DOUBLE_RADIUS
@@ -197,7 +216,7 @@ impl Canvas {
             height - border,
             radius - border,
         );
-        let icon_y = if config.single {
+        let icon_y = if style.single {
             (height - 16.0) / 2.0
         } else {
             7.0
@@ -210,13 +229,13 @@ impl Canvas {
             self.target
                 .SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = self.target.CreateSolidColorBrush(
-                &color(design::CARD_FILL, config.opacity as f32 / 100.0),
+                &color(palette.card_fill, style.opacity as f32 / 100.0),
                 None,
             )?;
             self.target.BeginDraw();
             self.target.Clear(Some(&color(0, 0.0)));
             self.target.FillRoundedRectangle(&card, &brush);
-            brush.SetColor(&color(design::CARD_BORDER, 1.0));
+            brush.SetColor(&color(palette.card_border, 1.0));
             self.target
                 .DrawRoundedRectangle(&card, &brush, one_pixel, None);
 
@@ -271,8 +290,8 @@ impl Canvas {
                     );
                 }
 
-                if config.single {
-                    brush.SetColor(&color(design::CARD_TITLE, 1.0));
+                if style.single {
+                    brush.SetColor(&color(palette.card_title, 1.0));
                     let label =
                         if notice.title.is_empty() || (notice.id.is_some() && icon.is_none()) {
                             &notice.app
@@ -284,18 +303,18 @@ impl Canvas {
                         design::SINGLE_TITLE_FONT,
                         rect(34.0, 0.0, (width * 0.52).max(35.0), height),
                         &brush,
-                        config.opacity < 80,
+                        shadow,
                     )?;
-                    brush.SetColor(&color(design::CARD_BODY, 1.0));
+                    brush.SetColor(&color(palette.card_body, 1.0));
                     self.text(
                         &notice.body,
                         design::SINGLE_BODY_FONT,
                         rect(used + 43.0, 0.0, width - 11.0, height),
                         &brush,
-                        config.opacity < 80,
+                        shadow,
                     )?;
                 } else {
-                    brush.SetColor(&color(design::CARD_TITLE, 1.0));
+                    brush.SetColor(&color(palette.card_title, 1.0));
                     let header = if notice.title.is_empty() {
                         notice.app.clone()
                     } else {
@@ -306,15 +325,15 @@ impl Canvas {
                         design::DOUBLE_TITLE_FONT,
                         rect(33.0, 5.0, width - 11.0, 24.0),
                         &brush,
-                        config.opacity < 80,
+                        shadow,
                     )?;
-                    brush.SetColor(&color(design::CARD_BODY, 1.0));
+                    brush.SetColor(&color(palette.card_body, 1.0));
                     self.text(
                         &notice.body,
                         design::DOUBLE_BODY_FONT,
                         rect(10.0, 24.0, width - 10.0, height - 4.0),
                         &brush,
-                        config.opacity < 80,
+                        shadow,
                     )?;
                 }
                 Ok(())
@@ -333,7 +352,7 @@ impl Canvas {
         font_size: f32,
         area: D2D_RECT_F,
         brush: &ID2D1SolidColorBrush,
-        shadow: bool,
+        shadow: Option<u32>,
     ) -> Result<f32> {
         if area.right <= area.left || text.is_empty() {
             return Ok(0.0);
@@ -369,9 +388,9 @@ impl Canvas {
         let layout =
             self.write
                 .CreateTextLayout(&utf16[..length], &style, width, area.bottom - area.top)?;
-        if shadow {
+        if let Some(shadow) = shadow {
             let fill = brush.GetColor();
-            brush.SetColor(&color(0x0a101a, 0.95));
+            brush.SetColor(&color(shadow, 0.95));
             self.target.DrawTextLayout(
                 D2D_POINT_2F {
                     x: area.left + 0.7,
@@ -421,5 +440,36 @@ fn rounded(left: f32, top: f32, right: f32, bottom: f32, radius: f32) -> D2D1_RO
         rect: rect(left, top, right, bottom),
         radiusX: radius,
         radiusY: radius,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_card_bitmap_repaints_in_both_themes() -> Result<()> {
+        let config = Config {
+            opacity: 100,
+            ..Config::default()
+        };
+        let place = Placement {
+            x: 0,
+            y: 0,
+            width: config.width,
+            height: config.height(),
+        };
+        let sample = Notice::sample(0);
+        let canvas = Canvas::new()?;
+        let bitmap = Bitmap::new(place.width, place.height)?;
+        // Above the text and inside the card, the pixel is only background.
+        let offset = ((place.width * 3 + place.width / 2) * 4) as usize;
+        for light in [false, true, false] {
+            canvas.paint_into(&bitmap, place, 96, CardStyle::new(config, light), &sample)?;
+            let fill = design::palette(light).card_fill | 0xff00_0000;
+            let pixel = unsafe { bitmap.bits.add(offset).cast::<u32>().read_unaligned() };
+            assert_eq!(pixel, fill);
+        }
+        Ok(())
     }
 }

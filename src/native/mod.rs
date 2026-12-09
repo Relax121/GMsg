@@ -31,7 +31,7 @@ use windows::{
     UI::Shell::FocusSessionManager,
 };
 
-use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, LIMIT};
+use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, Theme, LIMIT};
 use icon::{AppIcon, Icon};
 use listener::{Listener, Notice};
 
@@ -317,7 +317,7 @@ struct Card {
     hwnd: HWND,
     notice: Notice,
     life: Lifetime,
-    surface: Option<(i32, i32, u32, Config, render::Bitmap)>,
+    surface: Option<(i32, i32, u32, render::CardStyle, render::Bitmap)>,
     presented: Option<(i32, i32, u8)>,
     left_down: bool,
     slot: usize,
@@ -364,22 +364,21 @@ impl Card {
         place: Placement,
         dpi: u32,
         config: Config,
-        alpha: u8,
-        slide: f32,
+        style: render::CardStyle,
+        (alpha, slide): (u8, f32),
     ) -> Result<()> {
-        let key = (place.width, place.height, dpi, config);
-        let repaint = self.surface.as_ref().is_none_or(|(w, h, d, old, _)| {
-            (*w, *h, *d) != (place.width, place.height, dpi)
-                || old.single != config.single
-                || old.opacity != config.opacity
-        });
+        let key = (place.width, place.height, dpi, style);
+        let repaint = self
+            .surface
+            .as_ref()
+            .is_none_or(|(w, h, d, old, _)| (*w, *h, *d, *old) != key);
         if repaint {
             match self.surface.as_mut() {
                 Some((w, h, old_dpi, old, bitmap))
                     if (*w, *h, *old_dpi) == (key.0, key.1, key.2) =>
                 {
-                    canvas.paint_into(bitmap, place, dpi, config, &self.notice)?;
-                    *old = config;
+                    canvas.paint_into(bitmap, place, dpi, style, &self.notice)?;
+                    *old = style;
                 }
                 _ => {
                     self.surface = Some((
@@ -387,7 +386,7 @@ impl Card {
                         key.1,
                         key.2,
                         key.3,
-                        canvas.paint(place, dpi, config, &self.notice)?,
+                        canvas.paint(place, dpi, style, &self.notice)?,
                     ));
                 }
             }
@@ -430,6 +429,7 @@ struct App {
     hwnd: HWND,
     panel: HWND,
     config: Config,
+    light: bool,
     persisted: Config,
     custom_position: Option<Point>,
     persisted_position: Option<Point>,
@@ -466,6 +466,7 @@ impl App {
             hwnd,
             panel: HWND::default(),
             config,
+            light: light_theme(config.theme),
             persisted: config,
             custom_position,
             persisted_position: custom_position,
@@ -504,7 +505,10 @@ impl App {
                 let _ = DestroyWindow(self.hwnd);
             },
             WM_TIMER if wparam.0 == TIMER => self.refresh(),
-            WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+                if msg != WM_DISPLAYCHANGE {
+                    self.update_appearance();
+                }
                 self.motion = animations_enabled();
                 self.area = None;
                 self.suppress_existing();
@@ -554,11 +558,15 @@ impl App {
             }
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
+                    let theme_changed = self.config.theme != config.theme;
                     if self.config.anchor != config.anchor {
                         self.monitor = active_monitor(self.panel);
                         self.area = None;
                     }
                     self.config = config;
+                    if theme_changed {
+                        self.update_appearance();
+                    }
                     if lparam.0 != 1 {
                         self.persist();
                     }
@@ -607,9 +615,11 @@ impl App {
             self.refresh_access();
         }
         if self.panel.is_invalid() {
+            self.update_appearance();
             self.panel = settings::show(
                 self.hwnd,
                 self.config,
+                self.light,
                 self.visible_status(),
                 self.access_state,
                 self.startup,
@@ -624,6 +634,14 @@ impl App {
             if Listener::packaged() {
                 self.request_startup(false);
             }
+        }
+    }
+
+    fn update_appearance(&mut self) {
+        let light = light_theme(self.config.theme);
+        if self.light != light {
+            self.light = light;
+            settings::set_appearance(self.panel, light);
         }
     }
 
@@ -1034,6 +1052,7 @@ impl App {
         });
         let slots = core::stack_slots(hovered.map(|(index, slot, _)| (index, slot)));
         let config = self.config;
+        let style = render::CardStyle::new(config, self.light);
         let placement = |slot| match custom {
             Some(point) => core::custom_placement(config, work, dpi, slot, point),
             None => core::placement(config, work, dpi, slot),
@@ -1051,7 +1070,7 @@ impl App {
                 hovered.map_or(frame.slide, |(_, _, slide)| slide)
             };
             if value
-                .present(canvas, place, dpi, self.config, frame.alpha, slide)
+                .present(canvas, place, dpi, config, style, (frame.alpha, slide))
                 .is_err()
             {
                 *card = None;
@@ -1067,7 +1086,7 @@ impl App {
             });
             let place = placement(0);
             if card
-                .present(canvas, place, dpi, self.config, life, 0.0)
+                .present(canvas, place, dpi, config, style, (life, 0.0))
                 .is_err()
             {
                 self.preview = None;
@@ -1329,24 +1348,41 @@ fn earlier(next: &mut Option<u64>, candidate: Option<u64>) {
 }
 
 fn read_config() -> Config {
+    read_dword(REGISTRY, PREFERENCES)
+        .and_then(Config::decode)
+        .unwrap_or_default()
+}
+
+fn light_theme(theme: Theme) -> bool {
+    match theme {
+        Theme::Light => true,
+        Theme::Dark => false,
+        Theme::System => {
+            read_dword(
+                w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                w!("AppsUseLightTheme"),
+            )
+            .unwrap_or(1)
+                != 0
+        }
+    }
+}
+
+fn read_dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let mut data = 0u32;
     let mut size = size_of::<u32>() as u32;
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            REGISTRY,
-            PREFERENCES,
+            key,
+            name,
             RRF_RT_REG_DWORD,
             None,
             Some(ptr::from_mut(&mut data).cast()),
             Some(&mut size),
         )
     };
-    if status == ERROR_SUCCESS && size == size_of::<u32>() as u32 {
-        Config::decode(data).unwrap_or_default()
-    } else {
-        Config::default()
-    }
+    (status == ERROR_SUCCESS && size == size_of::<u32>() as u32).then_some(data)
 }
 
 fn read_custom_position() -> Option<Point> {
@@ -1547,7 +1583,12 @@ fn export_media(directory: &Path) -> i32 {
                     height: config.height(),
                 };
                 canvas
-                    .paint(place, 96, config, &Notice::sample(sample))?
+                    .paint(
+                        place,
+                        96,
+                        render::CardStyle::new(config, false),
+                        &Notice::sample(sample),
+                    )?
                     .export(&directory.join(format!("card-{index}-{sample}.bgra")))?;
             }
         }
@@ -1556,7 +1597,7 @@ fn export_media(directory: &Path) -> i32 {
         sample.app = "Windows PowerShell".into();
         let place = core::placement(config, media_work_area(), 96, 0);
         canvas
-            .paint(place, 96, config, &sample)?
+            .paint(place, 96, render::CardStyle::new(config, false), &sample)?
             .export(&directory.join("card-system-demo.bgra"))?;
         unsafe {
             register_classes();

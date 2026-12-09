@@ -32,12 +32,24 @@ impl Anchor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub width: i32,
     pub duration_tenths: i32,
     pub opacity: i32,
     pub single: bool,
     pub anchor: Anchor,
+    pub theme: Theme,
 }
 
 impl Default for Config {
@@ -48,6 +60,7 @@ impl Default for Config {
             opacity: design::DEFAULT_OPACITY,
             single: true,
             anchor: Anchor::BottomRight,
+            theme: Theme::System,
         }
     }
 }
@@ -60,6 +73,7 @@ impl Config {
             | u32::from(self.single) << 21
             | (self.anchor as u32) << 22
             | (self.duration_tenths as u32 % 10) << 25
+            | (self.theme as u32) << 29
     }
 
     pub fn decode(bits: u32) -> Option<Self> {
@@ -70,7 +84,8 @@ impl Config {
         let duration_tenths = seconds * 10 + tenths;
         let opacity = ((bits >> 14) & 127) as i32;
         let anchor = *Anchor::ALL.get(((bits >> 22) & 7) as usize)?;
-        if bits >> 29 != 0
+        let theme = *Theme::ALL.get(((bits >> 29) & 3) as usize)?;
+        if bits >> 31 != 0
             || !(design::MIN_WIDTH..=design::MAX_WIDTH).contains(&width)
             || tenths > 9
             || !(design::MIN_DURATION..=design::MAX_DURATION).contains(&duration_tenths)
@@ -84,6 +99,7 @@ impl Config {
             opacity,
             single: bits & (1 << 21) != 0,
             anchor,
+            theme,
         })
     }
 
@@ -308,9 +324,16 @@ mod tests {
                 opacity: 40,
                 single: true,
                 anchor,
+                ..defaults
             };
             assert_eq!(Config::decode(config.encode()), Some(config));
         }
+        for theme in Theme::ALL {
+            let config = Config { theme, ..defaults };
+            assert_eq!(Config::decode(config.encode()), Some(config));
+        }
+        assert_eq!(Config::decode(defaults.encode() | (3 << 29)), None);
+        assert_eq!(Config::decode(defaults.encode() | (1 << 31)), None);
         assert_eq!(Config::decode(0), None);
         assert_eq!(
             Config::decode(Config::default().encode() | (15 << 25)),

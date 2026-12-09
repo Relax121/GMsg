@@ -3,13 +3,20 @@ macro_rules! design_values {
     (
         integers { $($int:ident = $int_value:literal;)* }
         decimals { $($decimal:ident = $decimal_value:literal;)* }
-        colors { $($color:ident = $color_value:literal;)* }
+        colors { $($color:ident = [$light:literal, $dark:literal];)* }
         bounds { $($rect:ident = $rect_value:expr;)* }
         labels { $($label:ident = $label_value:literal;)* }
     ) => {
         $(pub const $int: i32 = $int_value;)*
         $(pub const $decimal: f32 = $decimal_value;)*
-        $(pub const $color: u32 = $color_value;)*
+        pub struct Palette { $(pub $color: u32,)* }
+
+        pub const LIGHT: Palette = Palette { $($color: $light,)* };
+        pub const DARK: Palette = Palette { $($color: $dark,)* };
+
+        pub fn palette(light: bool) -> &'static Palette {
+            if light { &LIGHT } else { &DARK }
+        }
         $(pub const $rect: [i32; 4] = $rect_value;)*
         $(pub const $label: &str = $label_value;)*
 
@@ -21,9 +28,17 @@ macro_rules! design_values {
             write!(output, "{{\"version\":\"{}\"", env!("CARGO_PKG_VERSION"))?;
             $(write!(output, ",\"{}\":{}", stringify!($int), $int)?;)*
             $(write!(output, ",\"{}\":{}", stringify!($decimal), $decimal)?;)*
-            $(write!(output, ",\"{}\":\"#{:06x}\"", stringify!($color), $color)?;)*
             $(write!(output, ",\"{}\":{:?}", stringify!($rect), $rect)?;)*
             $(write!(output, ",\"{}\":{}", stringify!($label), json_string($label))?;)*
+            for (name, palette) in [("light", &LIGHT), ("dark", &DARK)] {
+                write!(output, ",\"{name}\":{{")?;
+                let entries = [$((stringify!($color), palette.$color),)*];
+                for (index, (key, color)) in entries.into_iter().enumerate() {
+                    let separator = if index == 0 { "" } else { "," };
+                    write!(output, "{separator}\"{key}\":\"#{color:06x}\"")?;
+                }
+                write!(output, "}}")?;
+            }
             writeln!(output, "}}")?;
             output.flush()
         }
@@ -52,7 +67,7 @@ design_values! {
         HEADING_FONT = 22;
         TILE_STEP = 264;
         TAB_STEP = 174;
-        CHOICE_STEP = 246;
+        CHOICE_STEP = 164;
         SELECT_ROW_HEIGHT = 29;
     }
     decimals {
@@ -63,22 +78,26 @@ design_values! {
         DOUBLE_BODY_FONT = 14.0;
     }
     colors {
-        CARD_FILL = 0x141c2a;
-        CARD_BORDER = 0xa1bbd0;
-        CARD_TITLE = 0xd7e5f5;
-        CARD_BODY = 0xffffff;
-        BACKGROUND = 0x151a28;
-        SURFACE = 0x202739;
-        EDGE = 0x343f56;
-        FIELD = 0x171e2e;
-        TEXT = 0xf1f5ff;
-        MUTED = 0xb8c4da;
-        WIDTH_ACCENT = 0x78acff;
-        DURATION_ACCENT = 0xbda8ff;
-        OPACITY_ACCENT = 0x6adecb;
-        DEMO_FILL = 0x78acff;
-        DEMO_PRESSED = 0x6497ec;
-        DEMO_TEXT = 0x0e203c;
+        background = [0xf4f4f7, 0x1b1b1f];
+        surface = [0xffffff, 0x29292f];
+        field = [0xf7f7fa, 0x222228];
+        edge = [0xc6c6cf, 0x494950];
+        control_edge = [0x81818d, 0x72727d];
+        text = [0x1c1c20, 0xf5f5f7];
+        muted = [0x505058, 0xc5c5cc];
+        blue = [0x005ab9, 0x81bfff];
+        purple = [0x6440a4, 0xc9b4ff];
+        teal = [0x086658, 0x77ddc7];
+        selection = [0xe4efff, 0x253d5c];
+        pressed = [0xe6e6ee, 0x383840];
+        demo_fill = [0x0056b1, 0x81bfff];
+        demo_pressed = [0x004f9f, 0x72b3f2];
+        demo_text = [0xffffff, 0x102137];
+        card_fill = [0xfdfdff, 0x242429];
+        card_border = [0x94949e, 0x888892];
+        card_title = [0x42424a, 0xd6d6de];
+        card_body = [0x1c1c20, 0xf5f5f7];
+        card_shadow = [0xffffff, 0x131316];
     }
     bounds {
         HEADING_RECT = [80, 23, 200, 42];
@@ -88,8 +107,8 @@ design_values! {
         TILE_VALUE_RECT = [15, 37, 134, 38];
         TILE_TRACK_RECT = [12, 72, 224, 25];
         CHOICE_GROUP_RECT = [24, 250, 512, 80];
-        CHOICE_LABEL_RECT = [40, 260, 233, 20];
-        SELECT_RECT = [40, 282, 234, 188];
+        CHOICE_LABEL_RECT = [40, 260, 152, 20];
+        SELECT_RECT = [40, 282, 152, 224];
         REPOSITION_RECT = [400, 332, 120, 29];
         APP_SECTION_RECT = [288, 132, 248, 106];
         APP_HEADING_RECT = [304, 139, 210, 21];
@@ -118,6 +137,10 @@ design_values! {
         WIDTH_LABEL = "卡片宽度";
         DURATION_LABEL = "停留时长";
         OPACITY_LABEL = "背景不透明度";
+        THEME_LABEL = "主题";
+        THEME_SYSTEM = "跟随系统";
+        THEME_LIGHT = "浅色";
+        THEME_DARK = "深色";
         DENSITY_LABEL = "排版";
         POSITION_LABEL = "位置";
         DOUBLE_LABEL = "紧凑双行";
@@ -143,6 +166,12 @@ design_values! {
         CONSENT_BUTTON = "通知访问";
         DENIED_BUTTON = "通知权限设置";
         RETRY_BUTTON = "重试连接";
+    }
+}
+
+impl Palette {
+    pub fn slider_colors(&self) -> [u32; 3] {
+        [self.blue, self.purple, self.teal]
     }
 }
 

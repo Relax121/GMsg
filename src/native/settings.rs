@@ -25,9 +25,9 @@ use super::{
     CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO,
     TOGGLE_STARTUP,
 };
-use crate::core::{px, Anchor, Config, Placement};
+use crate::core::{px, Anchor, Config, Placement, Theme};
 pub use crate::design::PREVIEW_STATUS;
-use crate::design::{self, BACKGROUND, EDGE, FIELD, MUTED, SURFACE, TEXT};
+use crate::design::{self, Palette};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 const TRACK: [u16; 3] = [100, 101, 102];
@@ -35,6 +35,7 @@ const VALUE: [u16; 3] = [103, 104, 105];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
 const REPOSITION: u16 = 112;
+const THEME: u16 = 113;
 const ACCESS: u16 = 120;
 const DEMO: u16 = 121;
 const STATUS: u16 = 122;
@@ -46,11 +47,12 @@ const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
-const ACCENTS: [u32; 3] = [
-    design::WIDTH_ACCENT,
-    design::DURATION_ACCENT,
-    design::OPACITY_ACCENT,
+const THEMES: &[&str] = &[
+    design::THEME_SYSTEM,
+    design::THEME_LIGHT,
+    design::THEME_DARK,
 ];
+const CHOICES: [u16; 3] = [THEME, DENSITY, POSITION];
 const DENSITIES: &[&str] = &[design::DOUBLE_LABEL, design::SINGLE_LABEL];
 const POSITIONS: &[&str] = &[
     design::BOTTOM_RIGHT,
@@ -115,11 +117,12 @@ struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
     fonts: Cell<[HFONT; 3]>,
-    surface_brush: HBRUSH,
+    surface_brush: Cell<HBRUSH>,
+    light: Cell<bool>,
     page: Cell<Page>,
     picker: Cell<HWND>,
     slider_labels: [HWND; 3],
-    choice_labels: [HWND; 2],
+    choice_labels: [HWND; 3],
     connected: Cell<bool>,
     access: Cell<Access>,
     startup: Cell<startup::State>,
@@ -132,6 +135,7 @@ struct Panel {
 struct Initial {
     controller: HWND,
     config: Config,
+    light: bool,
     status: &'static str,
     access: Access,
     startup: startup::State,
@@ -140,6 +144,7 @@ struct Initial {
 pub fn show(
     controller: HWND,
     config: Config,
+    light: bool,
     status: &'static str,
     access: Access,
     startup: startup::State,
@@ -153,6 +158,7 @@ pub fn show(
         let initial = Initial {
             controller,
             config,
+            light,
             status,
             access,
             startup,
@@ -182,6 +188,7 @@ pub(super) unsafe fn export_media(
     let panel = show(
         HWND::default(),
         defaults,
+        false,
         PREVIEW_STATUS,
         Access::Preview,
         startup::State::Unavailable,
@@ -237,7 +244,12 @@ pub(super) unsafe fn export_media(
                 height: config.height(),
             };
             canvas
-                .paint(placement, 96, config, &sample)?
+                .paint(
+                    placement,
+                    96,
+                    render::CardStyle::new(config, false),
+                    &sample,
+                )?
                 .export(&directory.join(format!("preview-{width}.bgra")))?;
         }
         SendMessageW(
@@ -364,6 +376,24 @@ pub fn set_status(window: HWND, text: &str, access: Access) {
     }
 }
 
+pub fn set_appearance(window: HWND, light: bool) {
+    if window.is_invalid() {
+        return;
+    }
+    unsafe {
+        let pointer = GetWindowLongPtrW(window, GWLP_USERDATA) as *const Panel;
+        if let Some(panel) = pointer.as_ref() {
+            if panel.light.replace(light) == light {
+                return;
+            }
+            let brush = CreateSolidBrush(rgb(panel.colors().surface));
+            let _ = DeleteObject(panel.surface_brush.replace(brush));
+            panel.set_title_bar(window);
+            let _ = RedrawWindow(window, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        }
+    }
+}
+
 pub unsafe extern "system" fn procedure(
     hwnd: HWND,
     msg: u32,
@@ -377,11 +407,14 @@ pub unsafe extern "system" fn procedure(
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
             fonts: Cell::new([HFONT::default(); 3]),
-            surface_brush: CreateSolidBrush(rgb(SURFACE)),
+            surface_brush: Cell::new(CreateSolidBrush(
+                rgb(design::palette(initial.light).surface),
+            )),
+            light: Cell::new(initial.light),
             page: Cell::new(Page::General),
             picker: Cell::new(HWND::default()),
             slider_labels: [HWND::default(); 3],
-            choice_labels: [HWND::default(); 2],
+            choice_labels: [HWND::default(); 3],
             connected: Cell::new(initial.status == Access::Connected.status()),
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
@@ -393,26 +426,7 @@ pub unsafe extern "system" fn procedure(
         if panel.populate(hwnd, initial).is_err() {
             return LRESULT(-1);
         }
-        let dark = 1_i32;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&dark as *const i32).cast(),
-            size_of::<i32>() as u32,
-        );
-        for (attribute, color) in [
-            (DWMWA_CAPTION_COLOR, BACKGROUND),
-            (DWMWA_TEXT_COLOR, TEXT),
-            (DWMWA_BORDER_COLOR, EDGE),
-        ] {
-            let value = rgb(color);
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                attribute,
-                (&value as *const COLORREF).cast(),
-                size_of::<COLORREF>() as u32,
-            );
-        }
+        panel.set_title_bar(hwnd);
         panel.layout(hwnd, None);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(panel) as isize);
         return LRESULT(0);
@@ -439,13 +453,14 @@ pub unsafe extern "system" fn procedure(
             let child = HWND(lparam.0 as *mut _);
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
+            let palette = panel.colors();
             let color = VALUE
                 .iter()
                 .position(|&value| value == id)
-                .map_or(MUTED, |index| ACCENTS[index]);
+                .map_or(palette.muted, |index| palette.slider_colors()[index]);
             let _ = SetTextColor(dc, rgb(color));
-            let _ = SetBkColor(dc, rgb(SURFACE));
-            return LRESULT(panel.surface_brush.0 as isize);
+            let _ = SetBkColor(dc, rgb(palette.surface));
+            return LRESULT(panel.surface_brush.get().0 as isize);
         }
         WM_TIMER if wparam.0 == PREVIEW_TIMER => {
             let _ = KillTimer(hwnd, PREVIEW_TIMER);
@@ -496,7 +511,7 @@ pub unsafe extern "system" fn procedure(
                 }
             }
             match id {
-                DENSITY | POSITION => {
+                THEME | DENSITY | POSITION => {
                     if let Ok(combo) = GetDlgItem(hwnd, id as i32) {
                         let _ = InvalidateRect(combo, None, false);
                         if id == POSITION
@@ -552,6 +567,34 @@ pub unsafe extern "system" fn procedure(
 }
 
 impl Panel {
+    fn colors(&self) -> &'static Palette {
+        design::palette(self.light.get())
+    }
+
+    unsafe fn set_title_bar(&self, hwnd: HWND) {
+        let palette = self.colors();
+        let dark = i32::from(!self.light.get());
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark as *const i32).cast(),
+            size_of::<i32>() as u32,
+        );
+        for (attribute, color) in [
+            (DWMWA_CAPTION_COLOR, palette.background),
+            (DWMWA_TEXT_COLOR, palette.text),
+            (DWMWA_BORDER_COLOR, palette.edge),
+        ] {
+            let value = rgb(color);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                (&value as *const COLORREF).cast(),
+                size_of::<COLORREF>() as u32,
+            );
+        }
+    }
+
     unsafe fn populate(&mut self, hwnd: HWND, initial: &Initial) -> windows::core::Result<()> {
         let config = initial.config;
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
@@ -601,6 +644,7 @@ impl Panel {
             | WS_VSCROLL
             | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS) as u32);
         for (index, (id, label, options, selected)) in [
+            (THEME, design::THEME_LABEL, THEMES, config.theme as usize),
             (
                 DENSITY,
                 design::DENSITY_LABEL,
@@ -673,7 +717,7 @@ impl Panel {
             show(label, page == Page::Appearance);
         }
         for (ids, owner) in [
-            (&[DENSITY, POSITION][..], Page::Appearance),
+            (&CHOICES[..], Page::Appearance),
             (
                 &[STATUS, STARTUP, SYSTEM_NOTIFICATIONS, UPDATES][..],
                 Page::General,
@@ -828,7 +872,7 @@ impl Panel {
                 fonts[0],
             );
         }
-        for (index, id) in [DENSITY, POSITION].into_iter().enumerate() {
+        for (index, id) in CHOICES.into_iter().enumerate() {
             let choice_area = |[x, y, width, height]: [i32; 4]| {
                 self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
             };
@@ -893,23 +937,24 @@ impl Panel {
     }
 
     unsafe fn paint(&self, dc: HDC) {
+        let palette = self.colors();
         let scale = |value| px(value, self.dpi.get());
         fill(
             dc,
             self.area(0, 0, design::WINDOW_WIDTH, design::WINDOW_HEIGHT),
             0,
-            BACKGROUND,
+            palette.background,
         );
-        fill(dc, self.area(24, 23, 42, 42), scale(13), 0x2a4165);
-        fill(dc, self.area(34, 35, 22, 17), scale(5), ACCENTS[0]);
-        fill(dc, self.area(39, 39, 12, 2), scale(2), 0x233655);
-        fill(dc, self.area(39, 45, 8, 2), scale(2), 0x233655);
+        fill(dc, self.area(24, 23, 42, 42), scale(13), palette.selection);
+        fill(dc, self.area(34, 35, 22, 17), scale(5), palette.blue);
+        fill(dc, self.area(39, 39, 12, 2), scale(2), palette.demo_text);
+        fill(dc, self.area(39, 45, 8, 2), scale(2), palette.demo_text);
         text(
             dc,
             self.fonts.get()[2],
             design::HEADING,
             self.design_area(design::HEADING_RECT),
-            TEXT,
+            palette.text,
             DT_LEFT,
         );
         let page = self.page.get();
@@ -938,9 +983,9 @@ impl Panel {
                     self.design_area(design::STATUS_DOT_RECT),
                     scale(10),
                     if self.connected.get() {
-                        ACCENTS[2]
+                        palette.teal
                     } else {
-                        ACCENTS[0]
+                        palette.blue
                     },
                 );
             }
@@ -955,13 +1000,13 @@ impl Panel {
                 design::SAMPLE_SECTION_LABEL,
             ),
         }
-        fill(dc, self.design_area(design::DIVIDER_RECT), 0, EDGE);
+        fill(dc, self.design_area(design::DIVIDER_RECT), 0, palette.edge);
         text(
             dc,
             self.fonts.get()[0],
             concat!("v", env!("CARGO_PKG_VERSION")),
             self.design_area(design::VERSION_RECT),
-            MUTED,
+            palette.muted,
             DT_RIGHT,
         );
     }
@@ -979,27 +1024,29 @@ impl Panel {
             self.fonts.get()[0],
             label,
             self.design_area(heading),
-            TEXT,
+            self.colors().text,
             DT_LEFT,
         );
     }
 
     unsafe fn surface(&self, dc: HDC, x: i32, y: i32, width: i32, height: i32) {
+        let palette = self.colors();
         fill(
             dc,
             self.area(x, y, width, height),
             px(25, self.dpi.get()),
-            EDGE,
+            palette.edge,
         );
         fill(
             dc,
             self.area(x + 1, y + 1, width - 2, height - 2),
             px(23, self.dpi.get()),
-            SURFACE,
+            palette.surface,
         );
     }
 
     unsafe fn draw_startup(&self, drawing: &DRAWITEMSTRUCT, focused: bool) {
+        let palette = self.colors();
         let dc = drawing.hDC;
         let bounds = drawing.rcItem;
         let dpi = self.dpi.get();
@@ -1007,15 +1054,15 @@ impl Panel {
         let middle = bounds.bottom / 2;
         let state = self.startup.get();
         let enabled = state == startup::State::On;
-        let edge = if focused { ACCENTS[0] } else { EDGE };
-        fill(dc, bounds, 0, BACKGROUND);
-        outline(dc, bounds, dpi, edge, SURFACE);
+        let edge = if focused { palette.blue } else { palette.edge };
+        fill(dc, bounds, 0, palette.background);
+        outline(dc, bounds, dpi, edge, palette.surface);
         text(
             dc,
             self.fonts.get()[0],
             design::STARTUP_LABEL,
             rect(sx(12), 0, sx(77), bounds.bottom),
-            TEXT,
+            palette.text,
             DT_LEFT,
         );
         let (left, right) = (sx(79), sx(111));
@@ -1027,13 +1074,17 @@ impl Panel {
                 dc,
                 rect(left, middle - sx(8), right, middle + sx(8)),
                 sx(16),
-                if enabled { ACCENTS[0] } else { EDGE },
+                if enabled { palette.blue } else { palette.edge },
             );
             fill(
                 dc,
                 rect(center - knob, middle - knob, center + knob, middle + knob),
                 knob * 2,
-                TEXT,
+                if enabled {
+                    palette.demo_text
+                } else {
+                    palette.surface
+                },
             );
         }
         let status = match state {
@@ -1057,12 +1108,13 @@ impl Panel {
                 bounds.right - sx(9),
                 bounds.bottom,
             ),
-            MUTED,
+            palette.muted,
             DT_LEFT,
         );
     }
 
     unsafe fn draw_item(&self, drawing: &DRAWITEMSTRUCT) {
+        let palette = self.colors();
         let dc = drawing.hDC;
         let bounds = drawing.rcItem;
         let focused = drawing.itemState.0 & ODS_FOCUS.0 != 0;
@@ -1070,27 +1122,33 @@ impl Panel {
         let dpi = self.dpi.get();
         if let Some(index) = TABS.iter().position(|&tab| tab == drawing.CtlID as u16) {
             let selected = self.page.get() == Page::ALL[index];
-            let edge = if focused {
-                0xd7e6ff
-            } else if selected {
-                ACCENTS[0]
+            let edge = if focused || selected {
+                palette.blue
             } else {
-                EDGE
+                palette.edge
             };
-            fill(dc, bounds, 0, BACKGROUND);
+            fill(dc, bounds, 0, palette.background);
             outline(
                 dc,
                 bounds,
                 dpi,
                 edge,
-                if selected || pressed { SURFACE } else { FIELD },
+                if selected || pressed {
+                    palette.surface
+                } else {
+                    palette.field
+                },
             );
             text(
                 dc,
                 self.fonts.get()[0],
                 Page::LABELS[index],
                 bounds,
-                if selected { TEXT } else { MUTED },
+                if selected {
+                    palette.text
+                } else {
+                    palette.muted
+                },
                 DT_CENTER,
             );
             return;
@@ -1098,7 +1156,7 @@ impl Panel {
         match drawing.CtlID as u16 {
             STARTUP => self.draw_startup(drawing, focused),
             DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
-                fill(dc, bounds, 0, BACKGROUND);
+                fill(dc, bounds, 0, palette.background);
                 let primary = drawing.CtlID == u32::from(DEMO);
                 let label = match drawing.CtlID as u16 {
                     DEMO => design::DEMO_LABEL,
@@ -1108,22 +1166,24 @@ impl Panel {
                     _ => self.access.get().button().unwrap_or_default(),
                 };
                 let (fill_color, label_color) = match (primary, pressed) {
-                    (true, true) => (design::DEMO_PRESSED, design::DEMO_TEXT),
-                    (true, false) => (design::DEMO_FILL, design::DEMO_TEXT),
-                    (false, true) => (0x303d57, TEXT),
-                    _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => (FIELD, MUTED),
-                    _ => (SURFACE, TEXT),
+                    (true, true) => (palette.demo_pressed, palette.demo_text),
+                    (true, false) => (palette.demo_fill, palette.demo_text),
+                    (false, true) => (palette.pressed, palette.text),
+                    _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => {
+                        (palette.field, palette.muted)
+                    }
+                    _ => (palette.surface, palette.text),
                 };
                 outline(
                     dc,
                     bounds,
                     dpi,
                     if focused {
-                        0xd7e6ff
+                        palette.blue
                     } else if primary {
                         fill_color
                     } else {
-                        EDGE
+                        palette.edge
                     },
                     fill_color,
                 );
@@ -1136,10 +1196,19 @@ impl Panel {
                     DT_CENTER,
                 );
             }
-            DENSITY | POSITION => {
+            THEME | DENSITY | POSITION => {
                 let options = options(drawing.CtlID as usize);
                 let label = options.get(drawing.itemID as usize).copied().unwrap_or("");
-                fill(dc, bounds, 0, if pressed { 0x344c75 } else { SURFACE });
+                fill(
+                    dc,
+                    bounds,
+                    0,
+                    if pressed {
+                        palette.selection
+                    } else {
+                        palette.surface
+                    },
+                );
                 text(
                     dc,
                     self.fonts.get()[0],
@@ -1150,7 +1219,7 @@ impl Panel {
                         bounds.right,
                         bounds.bottom,
                     ),
-                    TEXT,
+                    palette.text,
                     DT_LEFT,
                 );
             }
@@ -1172,6 +1241,10 @@ impl Panel {
                 .get(position(POSITION, CB_GETCURSEL) as usize)
                 .copied()
                 .unwrap_or(Anchor::BottomRight),
+            theme: Theme::ALL
+                .get(position(THEME, CB_GETCURSEL) as usize)
+                .copied()
+                .unwrap_or(Theme::System),
         };
         let previous = self.config.replace(config);
         if previous.anchor != config.anchor {
@@ -1236,7 +1309,7 @@ impl Drop for Panel {
             for font in self.fonts.get() {
                 let _ = DeleteObject(font);
             }
-            let _ = DeleteObject(self.surface_brush);
+            let _ = DeleteObject(self.surface_brush.get());
         }
     }
 }
@@ -1266,11 +1339,19 @@ unsafe fn child(
 }
 
 fn options(id: usize) -> &'static [&'static str] {
-    if id == DENSITY as usize {
-        DENSITIES
-    } else {
-        POSITIONS
+    match id as u16 {
+        THEME => THEMES,
+        DENSITY => DENSITIES,
+        _ => POSITIONS,
     }
+}
+
+unsafe fn control_colors(hwnd: HWND) -> &'static Palette {
+    let Ok(parent) = GetParent(hwnd) else {
+        return &design::DARK;
+    };
+    let pointer = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
+    pointer.as_ref().map_or(&design::DARK, Panel::colors)
 }
 
 unsafe extern "system" fn slider_proc(
@@ -1283,14 +1364,14 @@ unsafe extern "system" fn slider_proc(
 ) -> LRESULT {
     match msg {
         WM_PAINT | WM_PRINTCLIENT if wparam.0 != 0 => {
-            paint_slider(hwnd, HDC(wparam.0 as *mut _), ACCENTS[index]);
+            paint_slider(hwnd, HDC(wparam.0 as *mut _), index);
             LRESULT(0)
         }
         WM_PAINT => {
             // Windows invalidates only the native thumb. Our track and focus ring can extend past it.
             let _ = InvalidateRect(hwnd, None, false);
             let mut paint = PAINTSTRUCT::default();
-            paint_slider(hwnd, BeginPaint(hwnd, &mut paint), ACCENTS[index]);
+            paint_slider(hwnd, BeginPaint(hwnd, &mut paint), index);
             let _ = EndPaint(hwnd, &paint);
             LRESULT(0)
         }
@@ -1320,10 +1401,12 @@ unsafe extern "system" fn slider_proc(
     }
 }
 
-unsafe fn paint_slider(slider: HWND, dc: HDC, color: u32) {
+unsafe fn paint_slider(slider: HWND, dc: HDC, index: usize) {
+    let palette = control_colors(slider);
+    let color = palette.slider_colors()[index];
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, SURFACE);
+    fill(dc, bounds, 0, palette.surface);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(
@@ -1348,7 +1431,7 @@ unsafe fn paint_slider(slider: HWND, dc: HDC, color: u32) {
         dc,
         rect(channel.left, y - half_track, channel.right, y + half_track),
         scale(6),
-        EDGE,
+        palette.control_edge,
     );
     if x > channel.left {
         fill(
@@ -1364,7 +1447,7 @@ unsafe fn paint_slider(slider: HWND, dc: HDC, color: u32) {
             dc,
             rect(x - halo, y - halo, x + halo, y + halo),
             halo * 2,
-            0x435575,
+            palette.selection,
         );
     }
     fill(
@@ -1385,6 +1468,7 @@ unsafe extern "system" fn combo_proc(
 ) -> LRESULT {
     match msg {
         WM_PAINT | WM_PRINTCLIENT => {
+            let palette = control_colors(hwnd);
             let mut paint = PAINTSTRUCT::default();
             let dc = if msg == WM_PAINT {
                 BeginPaint(hwnd, &mut paint)
@@ -1398,13 +1482,17 @@ unsafe extern "system" fn combo_proc(
             let selected = SendMessageW(hwnd, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
             let font = HFONT(SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)).0 as *mut _);
             let is_focused = GetFocus() == hwnd;
-            fill(dc, bounds, 0, SURFACE);
+            fill(dc, bounds, 0, palette.surface);
             outline(
                 dc,
                 bounds,
                 dpi,
-                if is_focused { ACCENTS[0] } else { EDGE },
-                FIELD,
+                if is_focused {
+                    palette.blue
+                } else {
+                    palette.control_edge
+                },
+                palette.field,
             );
             if let Some(label) = options(id).get(selected) {
                 text(
@@ -1412,13 +1500,13 @@ unsafe extern "system" fn combo_proc(
                     font,
                     label,
                     rect(scale(11), 0, bounds.right - scale(26), bounds.bottom),
-                    TEXT,
+                    palette.text,
                     DT_LEFT,
                 );
             }
             let cx = bounds.right - scale(16);
             let cy = bounds.bottom / 2;
-            let _ = SetDCPenColor(dc, rgb(MUTED));
+            let _ = SetDCPenColor(dc, rgb(palette.muted));
             let previous = SelectObject(dc, GetStockObject(DC_PEN));
             let _ = MoveToEx(dc, cx - scale(4), cy - scale(2), None);
             let _ = LineTo(dc, cx, cy + scale(2));

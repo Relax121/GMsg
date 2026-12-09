@@ -6,6 +6,8 @@ const settings = byId('settings');
 const card = byId('card');
 const desktop = studio.querySelector('.desktop');
 const workspace = byId('card-workspace');
+const themeMenu = byId('theme');
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const positionMenu = byId('position');
 const positionPicker = byId('position-picker');
 const reposition = byId('reposition');
@@ -17,7 +19,7 @@ const tabs = ['general', 'appearance', 'special'].map(page => byId(`tab-${page}`
 
 const partNames = {
   settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', duration: '停留时长滑块',
-  opacity: '背景不透明度滑块', density: '排版下拉框', position: '位置下拉框', status: '通知状态提示',
+  opacity: '背景不透明度滑块', theme: '主题下拉框', density: '排版下拉框', position: '位置下拉框', status: '通知状态提示',
   demo: '发送样张按钮', access: '通知访问按钮', startup: '开机自启按钮', system: '系统通知设置按钮',
   updates: '检查更新按钮', card: '通知卡片', 'card-title': '通知卡片标题', 'card-body': '通知卡片正文',
 };
@@ -33,10 +35,7 @@ const scenarios = {
   denied: ['DENIED_STATUS', 'DENIED_BUTTON'], retry: ['RETRY_STATUS', 'RETRY_BUTTON'],
 };
 const runtimeValues = new Map();
-const colorKeys = [
-  'BACKGROUND', 'SURFACE', 'EDGE', 'FIELD', 'TEXT', 'MUTED', 'WIDTH_ACCENT', 'DURATION_ACCENT', 'OPACITY_ACCENT',
-  'DEMO_FILL', 'DEMO_PRESSED', 'DEMO_TEXT', 'CARD_FILL', 'CARD_BORDER', 'CARD_TITLE', 'CARD_BODY',
-];
+const sliderColors = ['blue', 'purple', 'teal'];
 let model;
 let revision;
 let startupOn = false;
@@ -64,10 +63,16 @@ function setOptions(select, labels) {
   select.selectedIndex = Math.min(current, labels.length - 1);
 }
 
-function renderSettings() {
-  for (const key of colorKeys) {
-    studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, value(key));
+function renderTheme() {
+  const scheme = themeMenu.value === '1' ? 'light' :
+    themeMenu.value === '2' || systemTheme.matches ? 'dark' : 'light';
+  studio.dataset.theme = scheme;
+  for (const [key, color] of Object.entries(value(scheme))) {
+    studio.style.setProperty(`--${key.replaceAll('_', '-')}`, color);
   }
+}
+
+function renderSettings() {
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
   for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT']) {
@@ -88,7 +93,7 @@ function renderSettings() {
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
-    tile.style.setProperty('--slider-color', value(`${name}_ACCENT`));
+    tile.style.setProperty('--slider-color', `var(--${sliderColors[index]})`);
     setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
     setBounds(label, value('TILE_LABEL_RECT'));
     setBounds(output, value('TILE_VALUE_RECT'));
@@ -109,7 +114,7 @@ function renderSettings() {
   }
   setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
   setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
-  for (const [index, id] of ['density', 'position'].entries()) {
+  for (const [index, id] of ['theme', 'density', 'position'].entries()) {
     const left = index * value('CHOICE_STEP');
     const selection = offset(value('SELECT_RECT'), left, 0);
     selection[3] = value('SELECT_ROW_HEIGHT') + 5;
@@ -117,6 +122,8 @@ function renderSettings() {
     setBounds(byId(`${id}-label`), offset(value('CHOICE_LABEL_RECT'), left, 0));
     byId(`${id}-label`).textContent = value(`${id.toUpperCase()}_LABEL`);
   }
+  setOptions(themeMenu, ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'].map(value));
+  renderTheme();
   setOptions(byId('density'), [value('DOUBLE_LABEL'), value('SINGLE_LABEL')]);
   setOptions(positionMenu, ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'].map(value));
   setBounds(reposition, value('REPOSITION_RECT'));
@@ -229,6 +236,10 @@ sliders.forEach(([id, , format]) => {
   });
 });
 byId('density').addEventListener('change', renderCard);
+themeMenu.addEventListener('change', renderTheme);
+systemTheme.addEventListener('change', () => {
+  if (model) renderTheme();
+});
 
 function startPositionSelection(trigger) {
   positionTrigger = trigger;
@@ -295,7 +306,7 @@ function previewValue(part) {
     const current = Number(byId(id + '-slider').value);
     return '当前预览 ' + format(current) + '，源码默认 ' + format(value('DEFAULT_' + name)) + '。';
   }
-  if (part === 'density' || part === 'position') {
+  if (['theme', 'density', 'position'].includes(part)) {
     return '当前选项为「' + byId(part).selectedOptions[0].textContent + '」。';
   }
   return '';

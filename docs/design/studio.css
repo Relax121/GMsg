@@ -44,15 +44,19 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 }
 
 .title-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font: 12px "Segoe UI", sans-serif; }
-.caption-buttons { margin-left: auto; color: #a8b2c4; }
+.title-bar { color: var(--text); }
+.caption-buttons { margin-left: auto; color: var(--muted); }
+.desktop :focus-visible { outline-color: var(--blue); }
+.desktop { color-scheme: light; }
+[data-theme="dark"] .desktop { color-scheme: dark; }
 .settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); }
 .settings button { color: inherit; }
 .settings :is(.heading-icon, .heading, .settings-tabs button, .tile, .page-heading, .page-surface, .choice-label, .choice, .divider, .status-dot, .native-status, .native-button, .version), .tile :is(label, output, input) { position: absolute; }
 .settings-tabs, .settings-page { display: contents; }
 .settings-tabs button { background: var(--field); color: var(--muted); border: 1px solid var(--edge); border-radius: 9px; }
-.settings-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); border-color: var(--width-accent); }
+.settings-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); border-color: var(--blue); }
 .page-heading { align-content: center; margin: 0; font-size: inherit; font-weight: 600; }
-.heading-icon { display: grid; place-items: center; border-radius: 30%; background: #2a4165; color: var(--width-accent); }
+.heading-icon { display: grid; place-items: center; border-radius: 30%; background: var(--selection); color: var(--blue); }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
 .heading { font-size: var(--heading-font); font-weight: 600; }
 .tile, .page-surface, .native-button { background: var(--surface); border: 1px solid var(--edge); border-radius: 9px; }
@@ -60,16 +64,16 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .tile label, .choice-label, .native-status, .version { color: var(--muted); }
 .tile output { color: var(--slider-color); font-size: var(--value-font); font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .tile input { margin: 0; padding: 0 4px; accent-color: var(--slider-color); }
-.choice { background: var(--field); color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding: 0 6px; }
+.choice { background: var(--field); color: var(--text); border: 1px solid var(--control-edge); border-radius: 6px; padding: 0 6px; }
 .divider { background: var(--edge); }
-.status-dot { background: var(--width-accent); border-radius: 50%; }
-.settings.connected .status-dot { background: var(--opacity-accent); }
+.status-dot { background: var(--blue); border-radius: 50%; }
+.settings.connected .status-dot { background: var(--teal); }
 .native-button { padding: 0 4px; }
 .native-button.primary { background: var(--demo-fill); border-color: var(--demo-fill); color: var(--demo-text); }
 .native-button.primary:active { background: var(--demo-pressed); }
 .native-button.startup { display: flex; align-items: center; justify-content: space-around; gap: 5px; }
 .startup small { color: var(--muted); font-size: inherit; }
-.startup.on small { color: var(--opacity-accent); }
+.startup.on small { color: var(--teal); }
 .version { text-align: right; }
 
 .card-workspace { position: relative; height: 116px; }
@@ -103,8 +107,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .card.double { display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: 44% 48%; column-gap: 7px; row-gap: 0; padding-top: 2px; }
 .card.double .card-title { max-width: none; }
 .card.double .card-body { grid-column: 1 / -1; }
-.card.low-opacity button { text-shadow: .7px 1px #0a101a; }
-.selected { outline: 2px solid var(--studio-blue); outline-offset: 2px; }
+.card.low-opacity button { text-shadow: .7px 1px var(--card-shadow); }
+.selected { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 14px; font-size: 13px; border-top: 1px solid var(--studio-line); }
 .scenario :is(select, button, input) { padding: 6px 8px; border: 1px solid var(--studio-line); border-radius: 7px; color: inherit; background: #121a2a; }
