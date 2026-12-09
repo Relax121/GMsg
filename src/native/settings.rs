@@ -30,10 +30,8 @@ pub use crate::design::PREVIEW_STATUS;
 use crate::design::{self, Palette};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
-const HEIGHT_TRACK: u16 = 106;
-const AUTO_HEIGHT: u16 = 108;
-const TRACK: [u16; 4] = [100, 101, HEIGHT_TRACK, 102];
-const VALUE: [u16; 4] = [103, 104, 107, 105];
+const TRACK: [u16; 3] = [100, 101, 102];
+const VALUE: [u16; 3] = [103, 104, 105];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
 const REPOSITION: u16 = 112;
@@ -81,12 +79,7 @@ impl Page {
     ];
 }
 
-const SLIDER_PAGES: [Page; 4] = [
-    Page::Appearance,
-    Page::General,
-    Page::Appearance,
-    Page::Appearance,
-];
+const SLIDER_PAGES: [Page; 3] = [Page::Appearance, Page::General, Page::Appearance];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Access {
@@ -141,7 +134,7 @@ struct Panel {
     page: Cell<Page>,
     picker: Cell<HWND>,
     custom_position: Cell<Option<Point>>,
-    slider_labels: [HWND; 4],
+    slider_labels: [HWND; 3],
     choice_labels: [HWND; 3],
     access_status_visible: Cell<bool>,
     access: Cell<Access>,
@@ -440,7 +433,7 @@ pub unsafe extern "system" fn procedure(
             page: Cell::new(Page::General),
             picker: Cell::new(HWND::default()),
             custom_position: Cell::new(initial.custom_position),
-            slider_labels: [HWND::default(); 4],
+            slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 3],
             access_status_visible: Cell::new(initial.status == initial.access.status()),
             access: Cell::new(initial.access),
@@ -509,14 +502,13 @@ pub unsafe extern "system" fn procedure(
         }
         WM_HSCROLL => {
             let source = HWND(lparam.0 as *mut _);
-            let id = GetDlgCtrlID(source) as u16;
-            if !source.is_invalid() && TRACK.contains(&id) {
+            if !source.is_invalid() && TRACK.contains(&(GetDlgCtrlID(source) as u16)) {
                 let event = (wparam.0 & 0xffff) as u32;
                 let dragging = event != TB_ENDTRACK
                     && (event == TB_THUMBTRACK
                         || event == TB_THUMBPOSITION
                         || GetCapture() == source);
-                panel.changed(hwnd, id, dragging);
+                panel.changed(hwnd, dragging);
             }
         }
         POSITION_PICKED => {
@@ -533,7 +525,7 @@ pub unsafe extern "system" fn procedure(
                 );
                 let _ = InvalidateRect(combo, None, false);
                 let _ = PostMessageW(panel.controller, POSITION_PICKED, wparam, lparam);
-                panel.changed(hwnd, POSITION, false);
+                panel.changed(hwnd, false);
             }
         }
         position_picker::CLOSED if panel.picker.get().0 as usize == wparam.0 => {
@@ -562,11 +554,10 @@ pub unsafe extern "system" fn procedure(
                         }
                     }
                     if event == CBN_SELCHANGE {
-                        panel.changed(hwnd, id, false);
+                        panel.changed(hwnd, false);
                     }
                 }
                 REPOSITION if event == BN_CLICKED => panel.pick_position(hwnd),
-                AUTO_HEIGHT if event == BN_CLICKED => panel.changed(hwnd, id, false),
                 ACCESS if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, REQUEST_ACCESS, WPARAM(0), LPARAM(0));
                 }
@@ -654,12 +645,6 @@ impl Panel {
                 config.duration_tenths,
             ),
             (
-                design::HEIGHT_LABEL,
-                config.min_height(),
-                design::MAX_HEIGHT,
-                config.height(),
-            ),
-            (
                 design::OPACITY_LABEL,
                 design::MIN_OPACITY,
                 design::MAX_OPACITY,
@@ -721,14 +706,6 @@ impl Panel {
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, id as usize);
         }
         child(hwnd, w!("BUTTON"), design::DEMO_LABEL, button, DEMO)?;
-        let auto_height = child(
-            hwnd,
-            w!("BUTTON"),
-            design::AUTO_HEIGHT_LABEL,
-            button,
-            AUTO_HEIGHT,
-        )?;
-        let _ = EnableWindow(auto_height, config.card_height.is_some());
         child(
             hwnd,
             w!("BUTTON"),
@@ -770,10 +747,7 @@ impl Panel {
             show(label, page == Page::Appearance);
         }
         for (ids, owner) in [
-            (
-                &[THEME, DENSITY, POSITION, AUTO_HEIGHT][..],
-                Page::Appearance,
-            ),
+            (&CHOICES[..], Page::Appearance),
             (
                 &[STATUS, STARTUP, SYSTEM_NOTIFICATIONS, UPDATES][..],
                 Page::General,
@@ -919,11 +893,7 @@ impl Panel {
                 |[x, y, width, height]: [i32; 4]| self.area(left + x, top + y, width, height);
             place(
                 self.slider_labels[index],
-                tile_area(if TRACK[index] == HEIGHT_TRACK {
-                    design::HEIGHT_TILE_LABEL_RECT
-                } else {
-                    design::TILE_LABEL_RECT
-                }),
+                tile_area(design::TILE_LABEL_RECT),
                 fonts[0],
             );
             place(
@@ -933,21 +903,10 @@ impl Panel {
             );
             place(
                 item(TRACK[index]),
-                tile_area(if SLIDER_PAGES[index] == Page::Appearance {
-                    design::APPEARANCE_TILE_TRACK_RECT
-                } else {
-                    design::TILE_TRACK_RECT
-                }),
+                tile_area(design::TILE_TRACK_RECT),
                 fonts[0],
             );
         }
-        let [left, top, _, _] = tile_bounds(2);
-        let [x, y, width, height] = design::AUTO_HEIGHT_RECT;
-        place(
-            item(AUTO_HEIGHT),
-            self.area(left + x, top + y, width, height),
-            fonts[0],
-        );
         for (index, id) in CHOICES.into_iter().enumerate() {
             let choice_area = |[x, y, width, height]: [i32; 4]| {
                 self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
@@ -1244,7 +1203,7 @@ impl Panel {
         }
         match drawing.CtlID as u16 {
             STARTUP => self.draw_startup(drawing, focused),
-            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION | AUTO_HEIGHT => {
+            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
                 let id = drawing.CtlID as u16;
                 let background = match id {
                     ACCESS | SYSTEM_NOTIFICATIONS => palette.notice_surface,
@@ -1255,7 +1214,6 @@ impl Panel {
                 let primary = id == ACCESS;
                 let label = match id {
                     DEMO => design::DEMO_LABEL,
-                    AUTO_HEIGHT => design::AUTO_HEIGHT_LABEL,
                     REPOSITION => design::REPOSITION_LABEL,
                     SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_LABEL,
                     UPDATES => design::UPDATES_LABEL,
@@ -1323,23 +1281,15 @@ impl Panel {
         }
     }
 
-    unsafe fn changed(&self, hwnd: HWND, source: u16, dragging: bool) {
+    unsafe fn changed(&self, hwnd: HWND, dragging: bool) {
         let position = |id, message| {
             let control = GetDlgItem(hwnd, id as i32).unwrap_or_default();
             SendMessageW(control, message, WPARAM(0), LPARAM(0)).0 as i32
         };
-        let previous = self.config.get();
-        let height = position(HEIGHT_TRACK, TBM_GETPOS);
-        let card_height = match source {
-            AUTO_HEIGHT => None,
-            HEIGHT_TRACK if height != previous.height() => Config::decode_height(height as u32),
-            _ => previous.card_height,
-        };
         let config = Config {
             width: position(TRACK[0], TBM_GETPOS),
-            card_height,
             duration_tenths: position(TRACK[1], TBM_GETPOS),
-            opacity: position(TRACK[3], TBM_GETPOS),
+            opacity: position(TRACK[2], TBM_GETPOS),
             single: position(DENSITY, CB_GETCURSEL) == 1,
             anchor: Anchor::ALL
                 .get(position(POSITION, CB_GETCURSEL) as usize)
@@ -1350,42 +1300,13 @@ impl Panel {
                 .copied()
                 .unwrap_or(Theme::System),
         };
-        self.config.set(config);
+        let previous = self.config.replace(config);
         if previous.anchor != config.anchor {
             self.update_reposition_button(hwnd);
         }
         let was_dragging = self.dragging.replace(dragging);
         if previous == config && was_dragging == dragging {
             return;
-        }
-        if let Ok(track) = GetDlgItem(hwnd, HEIGHT_TRACK as i32) {
-            if previous.single != config.single {
-                SendMessageW(
-                    track,
-                    TBM_SETRANGEMIN,
-                    WPARAM(0),
-                    LPARAM(config.min_height() as isize),
-                );
-            }
-            if source != HEIGHT_TRACK
-                && (previous.height() != config.height() || previous.single != config.single)
-            {
-                SendMessageW(
-                    track,
-                    TBM_SETPOS,
-                    WPARAM(1),
-                    LPARAM(config.height() as isize),
-                );
-            }
-            if previous.card_height.is_some() != config.card_height.is_some() {
-                if let Ok(button) = GetDlgItem(hwnd, AUTO_HEIGHT as i32) {
-                    if config.card_height.is_none() && GetFocus() == button {
-                        let _ = SetFocus(track);
-                    }
-                    let _ = EnableWindow(button, config.card_height.is_some());
-                    let _ = InvalidateRect(button, None, false);
-                }
-            }
         }
         self.values(hwnd, config, Some(previous));
         if dragging {
@@ -1409,24 +1330,16 @@ impl Panel {
     }
 
     unsafe fn send_change(&self, config: Config, action: isize) {
-        let height = config.card_height.unwrap_or_default() as isize;
         let _ = PostMessageW(
             self.controller,
             CHANGED,
             WPARAM(config.encode() as usize),
-            LPARAM(height << 2 | action),
+            LPARAM(action),
         );
     }
 
     unsafe fn values(&self, hwnd: HWND, config: Config, previous: Option<Config>) {
-        let values = |config: Config| {
-            [
-                config.width,
-                config.duration_tenths,
-                config.height(),
-                config.opacity,
-            ]
-        };
+        let values = |config: Config| [config.width, config.duration_tenths, config.opacity];
         let old = previous.map(values);
         for (index, value) in values(config).into_iter().enumerate() {
             if old.is_some_and(|old| old[index] == value) {
@@ -1434,7 +1347,7 @@ impl Panel {
             }
             if let Ok(control) = GetDlgItem(hwnd, VALUE[index] as i32) {
                 let label = wide(&match index {
-                    0 | 2 => format!("{value} DIP"),
+                    0 => format!("{value} DIP"),
                     1 => format!("{}.{} 秒", value / 10, value % 10),
                     _ => format!("{value}%"),
                 });
@@ -1678,11 +1591,10 @@ unsafe extern "system" fn combo_proc(
 }
 
 fn tile_bounds(index: usize) -> [i32; 4] {
-    if SLIDER_PAGES[index] == Page::General {
-        return design::TILE_RECT;
+    let mut bounds = design::TILE_RECT;
+    if index == 2 {
+        bounds[0] += design::TILE_STEP;
     }
-    let mut bounds = design::APPEARANCE_TILE_RECT;
-    bounds[0] += [0, 0, 1, 2][index] * design::APPEARANCE_TILE_STEP;
     bounds
 }
 

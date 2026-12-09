@@ -45,7 +45,6 @@ impl Theme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub width: i32,
-    pub card_height: Option<i32>,
     pub duration_tenths: i32,
     pub opacity: i32,
     pub single: bool,
@@ -57,7 +56,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             width: design::DEFAULT_WIDTH,
-            card_height: None,
             duration_tenths: design::DEFAULT_DURATION,
             opacity: design::DEFAULT_OPACITY,
             single: true,
@@ -97,7 +95,6 @@ impl Config {
         }
         Some(Self {
             width,
-            card_height: None,
             duration_tenths,
             opacity,
             single: bits & (1 << 21) != 0,
@@ -111,27 +108,11 @@ impl Config {
     }
 
     pub fn height(self) -> i32 {
-        self.card_height
-            .map(|height| height.max(self.min_height()))
-            .unwrap_or(if self.single {
-                design::SINGLE_HEIGHT
-            } else {
-                design::DOUBLE_HEIGHT
-            })
-    }
-
-    pub fn min_height(self) -> i32 {
         if self.single {
-            design::MIN_SINGLE_HEIGHT
+            design::SINGLE_HEIGHT
         } else {
-            design::MIN_DOUBLE_HEIGHT
+            design::DOUBLE_HEIGHT
         }
-    }
-
-    pub fn decode_height(value: u32) -> Option<i32> {
-        (design::MIN_SINGLE_HEIGHT as u32..=design::MAX_HEIGHT as u32)
-            .contains(&value)
-            .then_some(value as i32)
     }
 }
 
@@ -407,54 +388,6 @@ mod tests {
         };
         assert_eq!(placement(top, work, 96, 0).x, -1116);
         assert!(placement(top, work, 96, 1).y > placement(top, work, 96, 0).y);
-    }
-
-    #[test]
-    fn height_defaults_follow_layout_and_custom_height_preserves_width() {
-        let automatic = Config::default();
-        assert_eq!(automatic.height(), design::SINGLE_HEIGHT);
-        assert_eq!(
-            Config {
-                single: false,
-                ..automatic
-            }
-            .height(),
-            design::DOUBLE_HEIGHT
-        );
-        let custom = Config {
-            card_height: Config::decode_height(84),
-            ..automatic
-        };
-        for single in [true, false] {
-            let config = Config { single, ..custom };
-            let work = Rect {
-                left: 0,
-                top: 0,
-                right: 1000,
-                bottom: 600,
-            };
-            let card = placement(config, work, 144, 0);
-            let stacked = placement(config, work, 144, 1);
-            assert_eq!(card.width, px(automatic.width, 144));
-            assert_eq!(card.height, px(84, 144));
-            assert_eq!(card.y - stacked.y, card.height + px(design::CARD_GAP, 144));
-        }
-        let compact = Config {
-            card_height: Config::decode_height(30),
-            ..automatic
-        };
-        assert_eq!(compact.height(), 30);
-        assert_eq!(
-            Config {
-                single: false,
-                ..compact
-            }
-            .height(),
-            design::MIN_DOUBLE_HEIGHT
-        );
-        assert_eq!(compact.height(), 30);
-        assert_eq!(Config::decode_height(0), None);
-        assert_eq!(Config::decode_height(121), None);
     }
 
     #[test]

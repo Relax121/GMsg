@@ -6,8 +6,6 @@ const settings = byId('settings');
 const card = byId('card');
 const desktop = studio.querySelector('.desktop');
 const workspace = byId('card-workspace');
-const heightSlider = byId('height-slider');
-const autoHeight = byId('auto-height');
 const themeMenu = byId('theme');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const positionMenu = byId('position');
@@ -20,18 +18,16 @@ const nativeSource = 'src/design.rs';
 const tabs = ['general', 'appearance', 'special'].map(page => byId(`tab-${page}`));
 
 const partNames = {
-  settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', height: '卡片高度滑块', duration: '停留时长滑块',
+  settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', duration: '停留时长滑块',
   opacity: '背景不透明度滑块', theme: '主题下拉框', density: '排版下拉框', position: '位置下拉框', status: '通知状态提示',
   demo: '发送样张按钮', access: '通知访问按钮', startup: '开机自启按钮', system: '系统通知设置按钮',
   updates: '检查更新按钮', card: '通知卡片', 'card-title': '通知卡片标题', 'card-body': '通知卡片正文',
 };
 
-const formatDip = size => `${size} DIP`;
 const sliders = [
-  ['width', 'WIDTH', formatDip, 0],
+  ['width', 'WIDTH', value => `${value} DIP`],
   ['duration', 'DURATION', value => `${(value / 10).toFixed(1)} 秒`],
-  ['height', 'HEIGHT', formatDip, 1],
-  ['opacity', 'OPACITY', value => `${value}%`, 2],
+  ['opacity', 'OPACITY', value => `${value}%`],
 ];
 const scenarios = {
   portable: ['PREVIEW_STATUS'], connected: ['CONNECTED_STATUS'],
@@ -98,27 +94,22 @@ function renderSettings() {
     tab.textContent = value(tabLabels[index]);
   });
 
-  sliders.forEach(([id, name, format, column]) => {
-    const appearance = column !== undefined;
-    const bounds = value(appearance ? 'APPEARANCE_TILE_RECT' : 'TILE_RECT');
+  sliders.forEach(([id, name, format], index) => {
+    const [x, y, w, h] = value('TILE_RECT');
     const tile = byId(`${id}-tile`);
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
-    setBounds(tile, appearance ? offset(bounds, column * value('APPEARANCE_TILE_STEP'), 0) : bounds);
-    setBounds(label, value(id === 'height' ? 'HEIGHT_TILE_LABEL_RECT' : 'TILE_LABEL_RECT'));
+    setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
+    setBounds(label, value('TILE_LABEL_RECT'));
     setBounds(output, value('TILE_VALUE_RECT'));
-    setBounds(slider, value(appearance ? 'APPEARANCE_TILE_TRACK_RECT' : 'TILE_TRACK_RECT'));
+    setBounds(slider, value('TILE_TRACK_RECT'));
+    slider.min = value(`MIN_${name}`);
+    slider.max = value(`MAX_${name}`);
+    slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
     label.textContent = value(`${name}_LABEL`);
-    if (id !== 'height') {
-      slider.min = value(`MIN_${name}`);
-      slider.max = value(`MAX_${name}`);
-      slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
-      renderSlider(id, format);
-    }
+    renderSlider(id, format);
   });
-  setBounds(autoHeight, value('AUTO_HEIGHT_RECT'));
-  autoHeight.textContent = value('AUTO_HEIGHT_LABEL');
 
   setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
   for (const [id, label] of [['app', 'APP'], ['notification', 'NOTIFICATION'], ['sample', 'SAMPLE']]) {
@@ -172,19 +163,12 @@ function renderCard() {
   const single = byId('density').value === '1';
   const opacity = Number(byId('opacity-slider').value);
   const variant = single ? 'SINGLE' : 'DOUBLE';
-  const minHeight = value(`MIN_${variant}_HEIGHT`);
-  const height = Math.max(minHeight, runtimeValues.get('height') ?? value(`${variant}_HEIGHT`));
-  heightSlider.min = minHeight;
-  heightSlider.max = value('MAX_HEIGHT');
-  heightSlider.value = height;
-  renderSlider('height', formatDip);
-  autoHeight.disabled = !runtimeValues.has('height');
+  const height = value(`${variant}_HEIGHT`);
   card.style.width = `${byId('width-slider').value}px`;
   card.style.height = `${height}px`;
   card.style.borderRadius = `${single ? height / 2 : value('DOUBLE_RADIUS')}px`;
   card.style.setProperty('--card-opacity', `${opacity}%`);
   studio.style.setProperty('--card-margin', `${value('CARD_MARGIN')}px`);
-  desktop.style.setProperty('--workspace-height', `${Math.max(116, height + 2 * value('CARD_MARGIN'))}px`);
   card.classList.toggle('double', !single);
   card.classList.toggle('low-opacity', opacity < 80);
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
@@ -259,14 +243,9 @@ sliders.forEach(([id, , format]) => {
   const input = byId(`${id}-slider`);
   input.addEventListener('input', () => {
     runtimeValues.set(id, input.valueAsNumber);
-    if (id !== 'height') renderSlider(id, format);
+    renderSlider(id, format);
     renderCard();
   });
-});
-autoHeight.addEventListener('click', () => {
-  runtimeValues.delete('height');
-  heightSlider.focus({ preventScroll: true });
-  renderCard();
 });
 byId('density').addEventListener('change', renderCard);
 themeMenu.addEventListener('change', renderTheme);
@@ -346,10 +325,7 @@ function previewValue(part) {
   if (slider) {
     const [id, name, format] = slider;
     const current = Number(byId(id + '-slider').value);
-    const defaultKey = id === 'height'
-      ? (byId('density').value === '1' ? 'SINGLE_HEIGHT' : 'DOUBLE_HEIGHT')
-      : 'DEFAULT_' + name;
-    return '当前预览 ' + format(current) + '，源码默认 ' + format(value(defaultKey)) + '。';
+    return '当前预览 ' + format(current) + '，源码默认 ' + format(value('DEFAULT_' + name)) + '。';
   }
   if (['theme', 'density', 'position'].includes(part)) {
     return '当前选项为「' + byId(part).selectedOptions[0].textContent + '」。';

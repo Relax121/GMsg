@@ -42,7 +42,6 @@ const PACKAGED_CONTROLLER: PCWSTR = w!("GMsg.Packaged");
 // Preserve preferences written by previous releases.
 const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
-const CARD_HEIGHT: PCWSTR = w!("CardHeight");
 const CUSTOM_POSITION: PCWSTR = w!("CustomPosition");
 const TIMER: usize = 1;
 const TRAY: u32 = WM_APP + 1;
@@ -558,10 +557,7 @@ impl App {
                 }
             }
             CHANGED => {
-                if let Some(mut config) = Config::decode(wparam.0 as u32) {
-                    // The low two bits carry the preview action. The remaining bits carry height.
-                    let action = lparam.0 & 3;
-                    config.card_height = Config::decode_height((lparam.0 >> 2) as u32);
+                if let Some(config) = Config::decode(wparam.0 as u32) {
                     let theme_changed = self.config.theme != config.theme;
                     if self.config.anchor != config.anchor {
                         self.monitor = active_monitor(self.panel);
@@ -571,11 +567,11 @@ impl App {
                     if theme_changed {
                         self.update_appearance();
                     }
-                    if action != 1 {
+                    if lparam.0 != 1 {
                         self.persist();
                     }
-                    if action != 0 {
-                        self.live_preview(action == 1);
+                    if lparam.0 != 0 {
+                        self.live_preview(lparam.0 == 1);
                     }
                 }
             }
@@ -1194,20 +1190,22 @@ impl App {
             // Save the point before the mode so a first-time write never points to missing data.
             self.persisted_position = Some(point);
         }
-        if self.config.card_height != self.persisted.card_height
-            && write_preference(
-                CARD_HEIGHT,
-                self.config.card_height.unwrap_or_default() as u32,
-            )
-        {
-            self.persisted.card_height = self.config.card_height;
+        if self.config == self.persisted {
+            return;
         }
         let value = self.config.encode();
-        if value != self.persisted.encode() && write_preference(PREFERENCES, value) {
-            self.persisted = Config {
-                card_height: self.persisted.card_height,
-                ..self.config
-            };
+        let status = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                REGISTRY,
+                PREFERENCES,
+                REG_DWORD.0,
+                Some(ptr::from_ref(&value).cast()),
+                size_of::<u32>() as u32,
+            )
+        };
+        if status == ERROR_SUCCESS {
+            self.persisted = self.config;
         }
     }
 
@@ -1351,24 +1349,9 @@ fn earlier(next: &mut Option<u64>, candidate: Option<u64>) {
 }
 
 fn read_config() -> Config {
-    let mut config = read_dword(REGISTRY, PREFERENCES)
+    read_dword(REGISTRY, PREFERENCES)
         .and_then(Config::decode)
-        .unwrap_or_default();
-    config.card_height = read_dword(REGISTRY, CARD_HEIGHT).and_then(Config::decode_height);
-    config
-}
-
-fn write_preference(name: PCWSTR, value: u32) -> bool {
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            REGISTRY,
-            name,
-            REG_DWORD.0,
-            Some(ptr::from_ref(&value).cast()),
-            size_of::<u32>() as u32,
-        ) == ERROR_SUCCESS
-    }
+        .unwrap_or_default()
 }
 
 fn light_theme(theme: Theme) -> bool {
