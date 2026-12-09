@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GMsg 0.2.12 原生界面图册</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      color: #f1f5ff;
+      background: #111623;
+      font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+      --muted: #b8c4da;
+      --edge: #343f56;
+      --panel: #1b2233;
+      --accent: #9bc3ff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1180px, 100%); margin: 0 auto; padding: clamp(20px, 5vw, 52px); }
+    header { display: flex; align-items: center; gap: 16px; }
+    h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 36px); }
+    h2 { margin: 0; font-size: 23px; }
+    h3 { margin: 0 0 12px; font-size: 17px; }
+    p { margin: 0; }
+    a { color: var(--accent); text-underline-offset: 4px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .muted { color: var(--muted); line-height: 1.65; }
+    .jump { display: flex; flex-wrap: wrap; gap: 12px; margin: 23px 0 30px; }
+    .jump a { padding: 8px 13px; border: 1px solid var(--edge); border-radius: 8px; text-decoration: none; }
+    .jump a:hover { background: var(--panel); }
+    section { margin: 0 0 42px; scroll-margin-top: 16px; }
+    .section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
+    .original, .state-grid, .card-grid, .controls, .tray-grid { display: grid; gap: 14px; }
+    .original { grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); }
+    .state-grid, .controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tray-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .original figure, .state-grid figure, .tile {
+      min-width: 0;
+      margin: 0;
+      padding: 15px;
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      background: var(--panel);
+    }
+    .original img, .state-grid img { display: block; width: 100%; height: auto; border-radius: 7px; }
+    figcaption { margin-top: 9px; color: var(--muted); line-height: 1.5; font-size: 13px; }
+    .original aside { align-self: start; padding: 17px; border-left: 2px solid #78acff; }
+    .original aside p + p { margin-top: 14px; }
+    .state-grid, .controls { margin-top: 14px; }
+    .card-bed {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 84px;
+      padding: 10px;
+      border-radius: 8px;
+      background: linear-gradient(140deg, #24415f, #4b406e);
+    }
+    .card-bed img { display: block; width: auto; max-width: 100%; height: auto; }
+    .card-bed img.stack { max-height: 175px; }
+    .anchors { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; }
+    .anchor { margin: 0; text-align: center; }
+    .anchor-demo { display: block; position: relative; height: 48px; border-radius: 5px; background: #2a3a57; }
+    .anchor-demo::before { position: absolute; inset: var(--anchor); width: 25px; height: 8px; border-radius: 4px; background: var(--accent); content: ""; }
+    .anchor-demo.center::before { transform: translateX(-50%); }
+    .tile p { margin-top: 10px; font-size: 14px; }
+    .tile a { display: inline-block; margin-top: 9px; font-size: 14px; }
+    .sample-set { display: grid; gap: 7px; justify-items: center; }
+    .crop {
+      width: min(100%, var(--w));
+      height: var(--h);
+      background: var(--shot, url("native-assets/settings-portable.png")) calc(-1 * var(--x)) calc(-1 * var(--y)) / 560px 441px no-repeat;
+    }
+    .crop.connected { --shot: url("native-assets/settings-connected.png"); }
+    .crop.startup { --shot: url("native-assets/settings-startup.png"); }
+    .menu-image { display: block; width: 234px; max-width: 100%; height: auto; }
+    .popup { width: min(100%, 225px); margin: 0; padding: 6px 0; border-radius: 7px; background: #f2f2f2; color: #1e2228; list-style: none; }
+    .popup li { padding: 6px 13px; }
+    .popup li:last-child { margin-top: 3px; border-top: 1px solid #d2d4da; }
+    .tray-icon { display: grid; width: 108px; height: 52px; place-items: center; background: #101727; border: 1px solid #415170; border-radius: 7px; }
+    .status-list { margin: 0; padding: 0; list-style: none; }
+    .status-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 9px 0; font-size: 14px; }
+    .status-list li + li { border-top: 1px solid var(--edge); }
+    .status-button { border: 1px solid var(--edge); border-radius: 6px; padding: 5px 9px; color: #f1f5ff; }
+    @media (max-width: 840px) { .original { grid-template-columns: 1fr; } .state-grid, .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .state-grid, .card-grid, .controls, .tray-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../media/branding/tray.png" width="44" height="44" alt="">
+      <div>
+        <h1>GMsg 0.2.12 原生界面图册</h1>
+        <p class="muted">先看完整界面，再挑想改的部件。直接告诉 Codex 部件名和改法。</p>
+      </div>
+    </header>
+    <nav class="jump" aria-label="图册目录">
+      <a href="#original">原版全图</a><a href="#card">通知卡片</a><a href="#settings">设置部件</a><a href="#states">权限和自启</a><a href="#tray">托盘</a>
+    </nav>
+
+    <section id="original" aria-labelledby="original-title">
+      <div class="section-heading"><h2 id="original-title">原版全图</h2><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-33">在 Figma 看完整设置窗口</a></div>
+      <div class="original">
+        <figure>
+          <a href="../media/v0.2.12/settings-default.png"><img src="../media/v0.2.12/settings-default.png" width="960" height="540" alt="原版设置窗口和桌面右下角的单行通知卡片"></a>
+          <figcaption>默认桌面效果。左边是设置窗口，右下角是通知卡片。点击图片看大图。</figcaption>
+        </figure>
+        <aside class="muted">
+          <p><strong>改法可以很简单。</strong></p>
+          <p>例如「设置窗口里的三个数字有点大，缩小一点。」或「把通知卡片的边框变淡。」</p>
+          <p>窗口和卡片图来自 0.2.12，通知文字均为样张。</p>
+        </aside>
+      </div>
+      <div class="state-grid">
+        <figure><a href="native-assets/settings-portable.png"><img src="native-assets/settings-portable.png" width="560" height="441" alt="便携版设置窗口全图"></a><figcaption>便携版 · 默认设置</figcaption></figure>
+        <figure><a href="native-assets/settings-connected.png"><img src="native-assets/settings-connected.png" width="560" height="441" alt="已连接 Windows 通知且自启关闭的设置窗口全图"></a><figcaption>安装版样张 · 已连接、自启关闭</figcaption></figure>
+        <figure><a href="native-assets/settings-startup.png"><img src="native-assets/settings-startup.png" width="560" height="441" alt="开启自启后的完整设置窗口"></a><figcaption>安装版样张 · 已开启自启</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="card" aria-labelledby="card-title">
+      <div class="section-heading"><h2 id="card-title">通知卡片</h2><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=5-19">打开可编辑卡片</a></div>
+      <div class="card-grid">
+        <article class="tile"><h3>极简单行</h3><div class="card-bed"><img src="native-assets/card-single.png" width="276" height="34" alt="原版单行卡片"></div><p class="muted">默认样式。图标、标题和正文排在一行。</p></article>
+        <article class="tile"><h3>紧凑双行</h3><div class="card-bed"><img src="native-assets/card-double.png" width="276" height="50" alt="原版双行卡片"></div><p class="muted">应用名和标题在上，正文在下。</p></article>
+        <article class="tile"><h3>窄卡和宽卡</h3><div class="card-bed sample-set"><img src="native-assets/card-narrow.png" width="220" height="34" alt="220 DIP 窄卡"><img src="native-assets/card-wide.png" width="420" height="34" alt="420 DIP 宽卡"></div><p class="muted">宽度样例为 220 和 420。文字过长会出现省略号。</p></article>
+        <article class="tile"><h3>底色和边框</h3><div class="card-bed sample-set"><img src="native-assets/card-single.png" width="276" height="34" alt="底色不透明度 94%"><img src="native-assets/card-translucent.png" width="276" height="34" alt="底色不透明度 65%"></div><p class="muted">从上到下分别为 94% 和 65%。</p><a href="preview.html">拖滑块试宽度和底色</a></article>
+        <article class="tile"><h3>三张叠在一起</h3><div class="card-bed"><img class="stack" src="native-assets/card-stack.png" width="380" height="210" alt="三张原版通知卡片叠在任务栏上方"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=5-67">打开堆叠设计</a></article>
+        <article class="tile">
+          <h3>出现的位置</h3>
+          <div class="anchors">
+            <figure class="anchor"><span class="anchor-demo" style="--anchor:auto 5px 5px auto" aria-hidden="true"></span><figcaption>右下角</figcaption></figure>
+            <figure class="anchor"><span class="anchor-demo" style="--anchor:auto auto 5px 5px" aria-hidden="true"></span><figcaption>左下角</figcaption></figure>
+            <figure class="anchor"><span class="anchor-demo" style="--anchor:5px 5px auto auto" aria-hidden="true"></span><figcaption>右上角</figcaption></figure>
+            <figure class="anchor"><span class="anchor-demo" style="--anchor:5px auto auto 5px" aria-hidden="true"></span><figcaption>左上角</figcaption></figure>
+            <figure class="anchor"><span class="anchor-demo center" style="--anchor:5px auto auto 50%" aria-hidden="true"></span><figcaption>顶部居中</figcaption></figure>
+          </div>
+          <p class="muted">默认右下角。</p>
+          <a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=5-100">打开五种摆放图</a>
+        </article>
+      </div>
+    </section>
+
+    <section id="settings" aria-labelledby="settings-title">
+      <div class="section-heading"><h2 id="settings-title">设置部件</h2><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-30">打开可编辑设置图</a></div>
+      <div class="controls">
+        <article class="tile"><h3>窗口标题和图标</h3><div class="crop" style="--x:0px;--y:0px;--w:220px;--h:96px" role="img" aria-label="GMsg 窗口标题和通知设置图标"></div><div class="crop" style="--x:427px;--y:0px;--w:133px;--h:32px" role="img" aria-label="标题栏右侧的窗口按钮"></div></article>
+        <article class="tile"><h3>卡片宽度</h3><div class="crop" style="--x:24px;--y:112px;--w:162px;--h:113px" role="img" aria-label="卡片宽度滑块默认 276 DIP"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=2-27">打开部件</a></article>
+        <article class="tile"><h3>停留时长</h3><div class="crop" style="--x:199px;--y:112px;--w:162px;--h:113px" role="img" aria-label="停留时长滑块默认 4.0 秒"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-86">打开部件</a></article>
+        <article class="tile"><h3>背景不透明度</h3><div class="crop" style="--x:374px;--y:112px;--w:162px;--h:113px" role="img" aria-label="背景不透明度默认 94%"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-92">打开部件</a></article>
+        <article class="tile"><h3>排版</h3><div class="crop" style="--x:34px;--y:245px;--w:242px;--h:70px" role="img" aria-label="排版下拉框默认极简单行"></div><img class="menu-image" src="native-assets/density-menu.png" width="234" height="62" alt="展开后可选紧凑双行和极简单行"><a href="native-assets/settings-double.png">看双行设置全图</a></article>
+        <article class="tile"><h3>位置</h3><div class="crop" style="--x:281px;--y:245px;--w:241px;--h:70px" role="img" aria-label="位置下拉框默认右下角"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-74">看五个选项</a></article>
+        <article class="tile"><h3>发送样张</h3><div class="crop" style="--x:301px;--y:336px;--w:114px;--h:42px" role="img" aria-label="蓝色发送样张按钮"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-98">打开部件</a></article>
+        <article class="tile"><h3>系统通知设置</h3><div class="crop" style="--x:202px;--y:386px;--w:134px;--h:40px" role="img" aria-label="系统通知设置按钮"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-102">打开部件</a></article>
+        <article class="tile"><h3>检查更新和版本号</h3><div class="crop" style="--x:341px;--y:386px;--w:198px;--h:40px" role="img" aria-label="检查更新按钮和版本号 v0.2.12"></div><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-104">打开按钮</a></article>
+      </div>
+    </section>
+
+    <section id="states" aria-labelledby="states-title">
+      <div class="section-heading"><h2 id="states-title">权限和自启</h2><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-156">打开可编辑状态图</a></div>
+      <div class="card-grid">
+        <article class="tile">
+          <h3>通知权限提示和按钮</h3>
+          <ul class="status-list">
+            <li><span>便携预览 · 安装后可读取通知</span></li>
+            <li><span>已连接 Windows 系统通知</span></li>
+            <li><span>请允许 GMsg 读取 Windows 通知</span><span class="status-button">通知访问</span></li>
+            <li><span>正在等待 Windows 通知访问权限…</span></li>
+            <li><span>请在 Windows 设置中允许通知访问</span><span class="status-button">通知权限设置</span></li>
+            <li><span>暂时无法连接 Windows 通知服务</span><span class="status-button">重试连接</span></li>
+          </ul>
+        </article>
+        <article class="tile">
+          <h3>开机自启</h3>
+          <div class="crop" style="--x:21px;--y:385px;--w:176px;--h:42px" role="img" aria-label="开机自启 安装后可用"></div>
+          <div class="crop connected" style="--x:21px;--y:385px;--w:176px;--h:42px" role="img" aria-label="开机自启 关"></div>
+          <div class="crop startup" style="--x:21px;--y:385px;--w:176px;--h:42px" role="img" aria-label="开机自启 开"></div>
+          <a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=3-197">看五种按钮状态</a>
+          <p class="muted">还有「读取中」和「系统管理」。</p>
+          <p class="muted">暂停时会看到「Windows 勿扰已开启 · 暂停弹卡」或「GMsg 已暂停 · 从托盘恢复通知」。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="tray" aria-labelledby="tray-title">
+      <div class="section-heading"><h2 id="tray-title">托盘</h2><a href="https://www.figma.com/design/Dro3kiTDS4qXpA5BVRw5ML?node-id=5-129">打开托盘设计</a></div>
+      <div class="tray-grid">
+        <article class="tile"><h3>任务栏图标</h3><div class="tray-icon"><img src="../media/branding/tray.png" width="28" height="28" alt="GMsg 猫头鹰图标"></div><p class="muted">左键打开设置，右键打开菜单。</p></article>
+        <article class="tile"><h3>正常接收时</h3><ul class="popup"><li>通知设置</li><li>发送样张</li><li>暂停通知</li><li>退出</li></ul></article>
+        <article class="tile"><h3>已暂停时</h3><ul class="popup"><li>通知设置</li><li>发送样张</li><li>恢复通知</li><li>退出</li></ul><p class="muted">这里展示菜单文字和顺序。实际外观跟随 Windows 主题。</p></article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
