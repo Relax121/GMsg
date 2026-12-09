@@ -68,6 +68,7 @@
                 <select class="choice" id="density" data-part="density"></select>
                 <label class="choice-label" id="position-label" for="position"></label>
                 <select class="choice" id="position" data-part="position"></select>
+                <button id="reposition" class="native-button" type="button" data-part="position" hidden></button>
               </div>
               <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special" hidden>
                 <span class="page-surface" id="sample-surface" aria-hidden="true"></span>
@@ -86,6 +87,9 @@
               <button class="card-body" id="card-body" data-part="card-body" type="button">这是一条用来预览样式的通知。</button>
             </div>
           </div>
+          <button type="button" class="position-picker" id="position-picker" hidden>
+            <span></span>
+          </button>
         </div>
         <div class="scenario">
           <label for="scenario">设置状态</label>

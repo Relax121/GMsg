@@ -13,19 +13,21 @@ pub enum Anchor {
     TopRight,
     TopLeft,
     TopCenter,
+    Custom,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::BottomRight,
         Self::BottomLeft,
         Self::TopRight,
         Self::TopLeft,
         Self::TopCenter,
+        Self::Custom,
     ];
 
     pub fn bottom(self) -> bool {
-        matches!(self, Self::BottomRight | Self::BottomLeft)
+        matches!(self, Self::BottomRight | Self::BottomLeft | Self::Custom)
     }
 }
 
@@ -99,6 +101,12 @@ impl Config {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub left: i32,
     pub top: i32,
@@ -133,6 +141,45 @@ pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement
     } else {
         work.top + margin + offset
     };
+    Placement {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+pub fn custom_placement(
+    config: Config,
+    work: Rect,
+    dpi: u32,
+    slot: usize,
+    point: Point,
+) -> Placement {
+    let width = px(config.width, dpi).min((work.right - work.left).max(1));
+    let height = px(config.height(), dpi).min((work.bottom - work.top).max(1));
+    let x = point
+        .x
+        .saturating_sub(width / 2)
+        .clamp(work.left, (work.right - width).max(work.left));
+    let bottom = (work.bottom - height).max(work.top);
+    let base = point.y.saturating_sub(height / 2).clamp(work.top, bottom);
+    let stride = height + px(design::CARD_GAP, dpi);
+    let above = (base - work.top) / stride;
+    let below = (bottom - base) / stride;
+    let slot = slot as i32;
+    let offset = if below >= above {
+        if slot <= below {
+            slot
+        } else {
+            below - slot
+        }
+    } else if slot <= above {
+        -slot
+    } else {
+        slot - above
+    };
+    let y = (base + offset * stride).clamp(work.top, bottom);
     Placement {
         x,
         y,
@@ -318,6 +365,41 @@ mod tests {
         };
         assert_eq!(placement(top, work, 96, 0).x, -1116);
         assert!(placement(top, work, 96, 1).y > placement(top, work, 96, 0).y);
+    }
+
+    #[test]
+    fn custom_positions_fit_the_work_area_and_keep_the_selected_card_in_place() {
+        let config = Config {
+            anchor: Anchor::Custom,
+            ..Config::default()
+        };
+        let work = Rect {
+            left: -1920,
+            top: -120,
+            right: 0,
+            bottom: 1000,
+        };
+        let middle = custom_placement(config, work, 144, 0, Point { x: -700, y: 400 });
+        assert_eq!(
+            (middle.x + middle.width / 2, middle.y + middle.height / 2),
+            (-700, 400)
+        );
+
+        let bottom = Point { x: -1, y: 999 };
+        let first = custom_placement(config, work, 144, 0, bottom);
+        let next = custom_placement(config, work, 144, 1, bottom);
+        assert_eq!((first.x + first.width, first.y + first.height), (0, 1000));
+        assert!(next.y + next.height < first.y);
+
+        let short = Rect {
+            left: 0,
+            top: 0,
+            right: 300,
+            bottom: 132,
+        };
+        let positions = [0, 1, 2]
+            .map(|slot| custom_placement(config, short, 96, slot, Point { x: 150, y: 66 }).y);
+        assert_eq!(positions, [49, 90, 8]);
     }
 
     #[test]

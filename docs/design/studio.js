@@ -4,6 +4,11 @@ const byId = id => document.getElementById(id);
 const studio = byId('studio');
 const settings = byId('settings');
 const card = byId('card');
+const desktop = studio.querySelector('.desktop');
+const workspace = byId('card-workspace');
+const positionMenu = byId('position');
+const positionPicker = byId('position-picker');
+const reposition = byId('reposition');
 const send = byId('send');
 const feedback = byId('annotation-status');
 const fallback = byId('fallback');
@@ -37,6 +42,10 @@ let revision;
 let startupOn = false;
 
 let selectedPart;
+let selectedPosition = '0';
+let customPoint;
+let positionTrigger;
+const customPosition = '5';
 const value = key => model[key];
 
 function setBounds(element, bounds) {
@@ -109,7 +118,10 @@ function renderSettings() {
     byId(`${id}-label`).textContent = value(`${id.toUpperCase()}_LABEL`);
   }
   setOptions(byId('density'), [value('DOUBLE_LABEL'), value('SINGLE_LABEL')]);
-  setOptions(byId('position'), ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER'].map(value));
+  setOptions(positionMenu, ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'].map(value));
+  setBounds(reposition, value('REPOSITION_RECT'));
+  reposition.textContent = value('REPOSITION_LABEL');
+  positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
 
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
@@ -139,7 +151,10 @@ function renderCard() {
   const opacity = Number(byId('opacity-slider').value);
   const variant = single ? 'SINGLE' : 'DOUBLE';
   const height = value(`${variant}_HEIGHT`);
-  card.dataset.position = byId('position').value;
+  const useCustom = selectedPosition === customPosition && customPoint;
+  desktop.classList.toggle('custom-position', Boolean(useCustom));
+  reposition.hidden = !useCustom;
+  card.dataset.position = selectedPosition;
   card.style.width = `${byId('width-slider').value}px`;
   card.style.height = `${height}px`;
   card.style.borderRadius = `${single ? height / 2 : value('DOUBLE_RADIUS')}px`;
@@ -150,6 +165,15 @@ function renderCard() {
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
   byId('card-body').style.fontSize = `${value(`${variant}_BODY_FONT`)}px`;
   byId('card-title').textContent = single ? '示例消息' : '示例应用 · 示例消息';
+  if (useCustom) {
+    const x = customPoint.x * workspace.clientWidth - card.offsetWidth / 2;
+    const y = customPoint.y * workspace.clientHeight - card.offsetHeight / 2;
+    card.style.left = `${Math.max(0, Math.min(x, workspace.clientWidth - card.offsetWidth))}px`;
+    card.style.top = `${Math.max(0, Math.min(y, workspace.clientHeight - card.offsetHeight))}px`;
+  } else {
+    card.style.removeProperty('left');
+    card.style.removeProperty('top');
+  }
 }
 
 function selectPart(target) {
@@ -188,7 +212,6 @@ tabs.forEach((tab, index) => {
   });
 });
 
-const desktop = studio.querySelector('.desktop');
 for (const eventType of ['click', 'focusin']) {
   desktop.addEventListener(eventType, event => {
     if (event.target.closest('[role="tab"]')) return;
@@ -205,9 +228,55 @@ sliders.forEach(([id, , format]) => {
     renderCard();
   });
 });
-for (const id of ['density', 'position']) {
-  byId(id).addEventListener('change', renderCard);
+byId('density').addEventListener('change', renderCard);
+
+function startPositionSelection(trigger) {
+  positionTrigger = trigger;
+  positionPicker.hidden = false;
+  positionPicker.focus();
 }
+
+function endPositionSelection() {
+  positionPicker.hidden = true;
+  const target = positionTrigger && !positionTrigger.hidden ? positionTrigger : positionMenu;
+  target.focus();
+  positionTrigger = undefined;
+}
+
+positionMenu.addEventListener('change', () => {
+  if (positionMenu.value === customPosition) {
+    positionMenu.value = selectedPosition;
+    startPositionSelection(positionMenu);
+  } else {
+    selectedPosition = positionMenu.value;
+    renderCard();
+  }
+});
+reposition.addEventListener('click', () => startPositionSelection(reposition));
+positionPicker.addEventListener('click', event => {
+  const area = positionPicker.getBoundingClientRect();
+  customPoint = event.detail === 0 ? customPoint ?? { x: .5, y: .5 } : {
+    x: (event.clientX - area.left) / area.width,
+    y: (event.clientY - area.top) / area.height,
+  };
+  selectedPosition = customPosition;
+  positionMenu.value = customPosition;
+  renderCard();
+  endPositionSelection();
+});
+positionPicker.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    endPositionSelection();
+  }
+});
+positionPicker.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  endPositionSelection();
+});
+new ResizeObserver(() => {
+  if (model && selectedPosition === customPosition) renderCard();
+}).observe(desktop);
 byId('scenario').addEventListener('change', () => {
   renderSettings();
   selectPage(tabs[0]);

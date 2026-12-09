@@ -28,6 +28,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .preview { overflow: hidden; }
 
 .desktop {
+  position: relative;
   min-height: 300px;
   padding: 16px 16px 0;
   background: radial-gradient(ellipse at 12% 105%, #286482, transparent 66%), radial-gradient(ellipse at 112% -4%, #58477e, transparent 62%), #121a29;
@@ -72,6 +73,11 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .version { text-align: right; }
 
 .card-workspace { position: relative; height: 116px; }
+.desktop.custom-position { padding-bottom: 116px; }
+.custom-position .card-workspace { position: absolute; inset: 0; height: auto; pointer-events: none; }
+.custom-position .card { pointer-events: auto; }
+.position-picker { position: absolute; z-index: 1; inset: 0; display: grid; place-items: start center; padding: 22px 12px; border: 0; background: #0509148c; color: #fff; cursor: crosshair; }
+.position-picker span { padding: 8px 14px; border-radius: 7px; background: #101522; }
 .card {
   position: absolute;
   display: flex;

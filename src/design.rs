@@ -90,6 +90,7 @@ design_values! {
         CHOICE_GROUP_RECT = [24, 250, 512, 80];
         CHOICE_LABEL_RECT = [40, 260, 233, 20];
         SELECT_RECT = [40, 282, 234, 188];
+        REPOSITION_RECT = [400, 332, 120, 29];
         APP_SECTION_RECT = [288, 132, 248, 106];
         APP_HEADING_RECT = [304, 139, 210, 21];
         NOTIFICATION_SECTION_RECT = [24, 250, 512, 105];
@@ -126,6 +127,9 @@ design_values! {
         TOP_RIGHT = "右上角";
         TOP_LEFT = "左上角";
         TOP_CENTER = "顶部居中";
+        CUSTOM_LABEL = "自定义…";
+        REPOSITION_LABEL = "重新选择位置";
+        POSITION_PICK_HINT = "点击桌面选择卡片中心位置，按 Esc 取消";
         DEMO_LABEL = "发送样张";
         STARTUP_LABEL = "开机自启";
         SYSTEM_NOTIFICATIONS_LABEL = "系统通知设置";

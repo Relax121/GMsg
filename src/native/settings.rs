@@ -21,8 +21,9 @@ use windows::{
 };
 
 use super::{
-    instance, listener::Notice, render, startup, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS,
-    OPEN_SYSTEM_NOTIFICATIONS, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
+    instance, listener::Notice, position_picker, render, startup, wide, CHANGED, CHECK_UPDATES,
+    CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO,
+    TOGGLE_STARTUP,
 };
 use crate::core::{px, Anchor, Config, Placement};
 pub use crate::design::PREVIEW_STATUS;
@@ -33,6 +34,7 @@ const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
+const REPOSITION: u16 = 112;
 const ACCESS: u16 = 120;
 const DEMO: u16 = 121;
 const STATUS: u16 = 122;
@@ -56,6 +58,7 @@ const POSITIONS: &[&str] = &[
     design::TOP_RIGHT,
     design::TOP_LEFT,
     design::TOP_CENTER,
+    design::CUSTOM_LABEL,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,6 +117,7 @@ struct Panel {
     fonts: Cell<[HFONT; 3]>,
     surface_brush: HBRUSH,
     page: Cell<Page>,
+    picker: Cell<HWND>,
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 2],
     connected: Cell<bool>,
@@ -375,6 +379,7 @@ pub unsafe extern "system" fn procedure(
             fonts: Cell::new([HFONT::default(); 3]),
             surface_brush: CreateSolidBrush(rgb(SURFACE)),
             page: Cell::new(Page::General),
+            picker: Cell::new(HWND::default()),
             slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 2],
             connected: Cell::new(initial.status == Access::Connected.status()),
@@ -465,6 +470,22 @@ pub unsafe extern "system" fn procedure(
                 panel.changed(hwnd, dragging);
             }
         }
+        POSITION_PICKED => {
+            if let Ok(combo) = GetDlgItem(hwnd, POSITION as i32) {
+                SendMessageW(
+                    combo,
+                    CB_SETCURSEL,
+                    WPARAM(Anchor::Custom as usize),
+                    LPARAM(0),
+                );
+                let _ = InvalidateRect(combo, None, false);
+                let _ = PostMessageW(panel.controller, POSITION_PICKED, wparam, lparam);
+                panel.changed(hwnd, false);
+            }
+        }
+        position_picker::CLOSED if panel.picker.get().0 as usize == wparam.0 => {
+            panel.picker.set(HWND::default());
+        }
         WM_COMMAND => {
             let id = wparam.0 as u16;
             let event = (wparam.0 >> 16) as u32;
@@ -478,11 +499,20 @@ pub unsafe extern "system" fn procedure(
                 DENSITY | POSITION => {
                     if let Ok(combo) = GetDlgItem(hwnd, id as i32) {
                         let _ = InvalidateRect(combo, None, false);
+                        if id == POSITION
+                            && event == CBN_SELCHANGE
+                            && SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0
+                                == Anchor::Custom as isize
+                        {
+                            panel.pick_position(hwnd);
+                            return LRESULT(0);
+                        }
                     }
                     if event == CBN_SELCHANGE {
                         panel.changed(hwnd, false);
                     }
                 }
+                REPOSITION if event == BN_CLICKED => panel.pick_position(hwnd),
                 ACCESS if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, REQUEST_ACCESS, WPARAM(0), LPARAM(0));
                 }
@@ -602,6 +632,13 @@ impl Panel {
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, id as usize);
         }
         child(hwnd, w!("BUTTON"), design::DEMO_LABEL, button, DEMO)?;
+        child(
+            hwnd,
+            w!("BUTTON"),
+            design::REPOSITION_LABEL,
+            button,
+            REPOSITION,
+        )?;
         child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         child(hwnd, w!("STATIC"), initial.status, WINDOW_STYLE(0), STATUS)?;
         let startup = child(hwnd, w!("BUTTON"), initial.startup.label(), button, STARTUP)?;
@@ -650,6 +687,7 @@ impl Panel {
             }
         }
         self.update_access_button(hwnd);
+        self.update_reposition_button(hwnd);
         let focus = GetFocus();
         if IsChild(hwnd, focus).as_bool() && !IsWindowVisible(focus).as_bool() {
             if let Ok(tab) = GetDlgItem(hwnd, TABS[page as usize] as i32) {
@@ -683,6 +721,32 @@ impl Panel {
             }
         }
         let _ = ShowWindow(button, SW_HIDE);
+    }
+
+    unsafe fn update_reposition_button(&self, hwnd: HWND) {
+        if let Ok(button) = GetDlgItem(hwnd, REPOSITION as i32) {
+            let show =
+                self.page.get() == Page::Appearance && self.config.get().anchor == Anchor::Custom;
+            let _ = ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+
+    unsafe fn pick_position(&self, hwnd: HWND) {
+        // Commit the dropdown selection only after a desktop click, so Esc preserves it.
+        if let Ok(combo) = GetDlgItem(hwnd, POSITION as i32) {
+            SendMessageW(
+                combo,
+                CB_SETCURSEL,
+                WPARAM(self.config.get().anchor as usize),
+                LPARAM(0),
+            );
+            let _ = InvalidateRect(combo, None, false);
+        }
+        if IsWindow(self.picker.get()).as_bool() {
+            let _ = SetForegroundWindow(self.picker.get());
+        } else if let Ok(picker) = position_picker::show(hwnd) {
+            self.picker.set(picker);
+        }
     }
 
     fn area(&self, x: i32, y: i32, width: i32, height: i32) -> RECT {
@@ -791,6 +855,7 @@ impl Panel {
         for (id, bounds) in [
             (STATUS, design::STATUS_RECT),
             (DEMO, design::DEMO_RECT),
+            (REPOSITION, design::REPOSITION_RECT),
             (ACCESS, design::ACCESS_RECT),
             (STARTUP, design::STARTUP_RECT),
             (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_RECT),
@@ -1032,11 +1097,12 @@ impl Panel {
         }
         match drawing.CtlID as u16 {
             STARTUP => self.draw_startup(drawing, focused),
-            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS => {
+            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
                 fill(dc, bounds, 0, BACKGROUND);
                 let primary = drawing.CtlID == u32::from(DEMO);
                 let label = match drawing.CtlID as u16 {
                     DEMO => design::DEMO_LABEL,
+                    REPOSITION => design::REPOSITION_LABEL,
                     SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_LABEL,
                     UPDATES => design::UPDATES_LABEL,
                     _ => self.access.get().button().unwrap_or_default(),
@@ -1108,6 +1174,9 @@ impl Panel {
                 .unwrap_or(Anchor::BottomRight),
         };
         let previous = self.config.replace(config);
+        if previous.anchor != config.anchor {
+            self.update_reposition_button(hwnd);
+        }
         let was_dragging = self.dragging.replace(dragging);
         if previous == config && was_dragging == dragging {
             return;

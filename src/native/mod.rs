@@ -2,6 +2,7 @@ mod dnd;
 mod icon;
 mod listener;
 mod notification_center;
+mod position_picker;
 mod render;
 mod settings;
 mod startup;
@@ -30,7 +31,7 @@ use windows::{
     UI::Shell::FocusSessionManager,
 };
 
-use crate::core::{self, px, Config, Lifetime, Placement, Rect, LIMIT};
+use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, LIMIT};
 use icon::{AppIcon, Icon};
 use listener::{Listener, Notice};
 
@@ -41,6 +42,7 @@ const PACKAGED_CONTROLLER: PCWSTR = w!("GMsg.Packaged");
 // Preserve preferences written by previous releases.
 const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
+const CUSTOM_POSITION: PCWSTR = w!("CustomPosition");
 const TIMER: usize = 1;
 const TRAY: u32 = WM_APP + 1;
 const NEW_NOTICE: u32 = WM_APP + 2;
@@ -60,6 +62,7 @@ const STARTUP_READY: u32 = WM_APP + 15;
 const CHECK_UPDATES: u32 = WM_APP + 16;
 const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
 const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
+const POSITION_PICKED: u32 = WM_APP + 19;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -176,9 +179,14 @@ pub fn instance() -> HINSTANCE {
 
 unsafe fn register_classes() {
     let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-    let classes: [(PCWSTR, WNDPROC, HBRUSH); 3] = [
+    let classes: [(PCWSTR, WNDPROC, HBRUSH); 4] = [
         (CLASS, Some(controller), HBRUSH::default()),
         (render::CLASS, Some(card), HBRUSH::default()),
+        (
+            position_picker::CLASS,
+            Some(position_picker::procedure),
+            HBRUSH::default(),
+        ),
         (
             settings::CLASS,
             Some(settings::procedure),
@@ -423,6 +431,8 @@ struct App {
     panel: HWND,
     config: Config,
     persisted: Config,
+    custom_position: Option<Point>,
+    persisted_position: Option<Point>,
     listener: Option<Listener>,
     dnd_watch: Option<dnd::Watch>,
     startup: startup::State,
@@ -447,12 +457,18 @@ struct App {
 
 impl App {
     fn new(hwnd: HWND) -> Self {
-        let config = read_config();
+        let mut config = read_config();
+        let custom_position = read_custom_position();
+        if config.anchor == Anchor::Custom && custom_position.is_none() {
+            config.anchor = Anchor::BottomRight;
+        }
         let mut app = Self {
             hwnd,
             panel: HWND::default(),
             config,
             persisted: config,
+            custom_position,
+            persisted_position: custom_position,
             listener: None,
             dnd_watch: dnd::Watch::new(hwnd),
             startup: startup::State::Unavailable,
@@ -538,6 +554,10 @@ impl App {
             }
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
+                    if self.config.anchor != config.anchor {
+                        self.monitor = active_monitor(self.panel);
+                        self.area = None;
+                    }
                     self.config = config;
                     if lparam.0 != 1 {
                         self.persist();
@@ -546,6 +566,16 @@ impl App {
                         self.live_preview(lparam.0 == 1);
                     }
                 }
+            }
+            POSITION_PICKED => {
+                self.custom_position = Some(Point {
+                    x: wparam.0 as i32,
+                    y: lparam.0 as i32,
+                });
+                self.config.anchor = Anchor::Custom;
+                self.area = None;
+                self.persist();
+                self.live_preview(false);
             }
             CLOSED_SETTINGS if wparam.0 == self.panel.0 as usize => {
                 self.settings_closed();
@@ -973,8 +1003,20 @@ impl App {
             self.release();
             return;
         }
+        let custom = self
+            .custom_position
+            .filter(|_| self.config.anchor == Anchor::Custom);
         if self.area.is_none() {
-            let selected = monitor_area(self.monitor);
+            let monitor = custom.map_or(self.monitor, |point| unsafe {
+                MonitorFromPoint(
+                    POINT {
+                        x: point.x,
+                        y: point.y,
+                    },
+                    MONITOR_DEFAULTTONEAREST,
+                )
+            });
+            let selected = monitor_area(monitor);
             self.area = selected.or_else(|| monitor_area(active_monitor(HWND::default())));
         }
         if self.canvas.is_none() {
@@ -991,14 +1033,23 @@ impl App {
                 .then_some((index, card.slot, card.slide))
         });
         let slots = core::stack_slots(hovered.map(|(index, slot, _)| (index, slot)));
+        let config = self.config;
+        let placement = |slot| match custom {
+            Some(point) => core::custom_placement(config, work, dpi, slot, point),
+            None => core::placement(config, work, dpi, slot),
+        };
         let mut animating = false;
         for (card, slot) in self.cards.iter_mut().zip(slots) {
             let Some(value) = card.as_mut() else {
                 break;
             };
             let frame = value.life.frame(now, self.motion);
-            let place = core::placement(self.config, work, dpi, slot);
-            let slide = hovered.map_or(frame.slide, |(_, _, slide)| slide);
+            let place = placement(slot);
+            let slide = if custom.is_some() {
+                0.0
+            } else {
+                hovered.map_or(frame.slide, |(_, _, slide)| slide)
+            };
             if value
                 .present(canvas, place, dpi, self.config, frame.alpha, slide)
                 .is_err()
@@ -1014,7 +1065,7 @@ impl App {
             let life = self.preview_end.map_or(255, |end| {
                 (end.saturating_sub(now).min(core::FADE_MS) * 255 / core::FADE_MS) as u8
             });
-            let place = core::placement(self.config, work, dpi, 0);
+            let place = placement(0);
             if card
                 .present(canvas, place, dpi, self.config, life, 0.0)
                 .is_err()
@@ -1098,6 +1149,27 @@ impl App {
     }
 
     fn persist(&mut self) {
+        if let Some(point) = self
+            .custom_position
+            .filter(|_| self.custom_position != self.persisted_position)
+        {
+            let value = u64::from(point.x as u32) | (u64::from(point.y as u32) << 32);
+            let status = unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    REGISTRY,
+                    CUSTOM_POSITION,
+                    REG_QWORD.0,
+                    Some(ptr::from_ref(&value).cast()),
+                    size_of::<u64>() as u32,
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return;
+            }
+            // Save the point before the mode so a first-time write never points to missing data.
+            self.persisted_position = Some(point);
+        }
         if self.config == self.persisted {
             return;
         }
@@ -1275,6 +1347,26 @@ fn read_config() -> Config {
     } else {
         Config::default()
     }
+}
+
+fn read_custom_position() -> Option<Point> {
+    let mut value = 0u64;
+    let mut size = size_of::<u64>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            REGISTRY,
+            CUSTOM_POSITION,
+            RRF_RT_REG_QWORD,
+            None,
+            Some(ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    (status == ERROR_SUCCESS && size == size_of::<u64>() as u32).then_some(Point {
+        x: value as i32,
+        y: (value >> 32) as i32,
+    })
 }
 
 fn animations_enabled() -> bool {
