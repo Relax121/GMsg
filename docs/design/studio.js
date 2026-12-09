@@ -35,7 +35,6 @@ const scenarios = {
   denied: ['DENIED_STATUS', 'DENIED_BUTTON'], retry: ['RETRY_STATUS', 'RETRY_BUTTON'],
 };
 const runtimeValues = new Map();
-const sliderColors = ['blue', 'purple', 'teal'];
 let model;
 let revision;
 let startupOn = false;
@@ -72,13 +71,20 @@ function renderTheme() {
   }
 }
 
+function renderSlider(id, format) {
+  const input = byId(`${id}-slider`);
+  const progress = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+  input.style.setProperty('--slider-progress', `${progress * 100}%`);
+  byId(`${id}-value`).textContent = format(input.valueAsNumber);
+}
+
 function renderSettings() {
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
-  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT']) {
+  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'HEADING_BAND_HEIGHT']) {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
-  setBounds(settings.querySelector('.heading-icon'), [24, 23, 42, 42]);
+  setBounds(settings.querySelector('.heading-icon'), value('HEADING_ICON_RECT'));
   setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
   const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
@@ -93,7 +99,6 @@ function renderSettings() {
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
-    tile.style.setProperty('--slider-color', `var(--${sliderColors[index]})`);
     setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
     setBounds(label, value('TILE_LABEL_RECT'));
     setBounds(output, value('TILE_VALUE_RECT'));
@@ -102,7 +107,7 @@ function renderSettings() {
     slider.max = value(`MAX_${name}`);
     slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
     label.textContent = value(`${name}_LABEL`);
-    output.textContent = format(Number(slider.value));
+    renderSlider(id, format);
   });
 
   setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
@@ -132,7 +137,7 @@ function renderSettings() {
 
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
-  settings.classList.toggle('connected', scenario === 'connected');
+  settings.dataset.status = scenario;
   setBounds(byId('native-status'), value('STATUS_RECT'));
   byId('native-status').textContent = value(status);
   setBounds(byId('access'), value('ACCESS_RECT'));
@@ -231,7 +236,7 @@ sliders.forEach(([id, , format]) => {
   const input = byId(`${id}-slider`);
   input.addEventListener('input', () => {
     runtimeValues.set(id, input.valueAsNumber);
-    byId(`${id}-value`).textContent = format(input.valueAsNumber);
+    renderSlider(id, format);
     renderCard();
   });
 });

@@ -111,19 +111,31 @@ impl Access {
             _ => None,
         }
     }
+
+    fn indicator(self, current: bool, palette: &Palette) -> u32 {
+        if !current {
+            return palette.muted;
+        }
+        match self {
+            Self::Connected => palette.success,
+            Self::NeedsConsent | Self::Waiting => palette.warning,
+            Self::Denied | Self::Retry => palette.error,
+            Self::Preview => palette.muted,
+        }
+    }
 }
 
 struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
     fonts: Cell<[HFONT; 3]>,
-    surface_brush: Cell<HBRUSH>,
+    surface_brushes: Cell<[HBRUSH; 5]>,
     light: Cell<bool>,
     page: Cell<Page>,
     picker: Cell<HWND>,
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 3],
-    connected: Cell<bool>,
+    access_status_visible: Cell<bool>,
     access: Cell<Access>,
     startup: Cell<startup::State>,
     config: Cell<Config>,
@@ -363,7 +375,7 @@ pub fn set_status(window: HWND, text: &str, access: Access) {
         }
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
         if let Some(panel) = panel.as_ref() {
-            panel.connected.set(text == Access::Connected.status());
+            panel.access_status_visible.set(text == access.status());
             if panel.access.replace(access) != access {
                 panel.update_access_button(window);
             }
@@ -386,8 +398,12 @@ pub fn set_appearance(window: HWND, light: bool) {
             if panel.light.replace(light) == light {
                 return;
             }
-            let brush = CreateSolidBrush(rgb(panel.colors().surface));
-            let _ = DeleteObject(panel.surface_brush.replace(brush));
+            for brush in panel
+                .surface_brushes
+                .replace(surface_brushes(panel.colors()))
+            {
+                let _ = DeleteObject(brush);
+            }
             panel.set_title_bar(window);
             let _ = RedrawWindow(window, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
@@ -407,15 +423,13 @@ pub unsafe extern "system" fn procedure(
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
             fonts: Cell::new([HFONT::default(); 3]),
-            surface_brush: Cell::new(CreateSolidBrush(
-                rgb(design::palette(initial.light).surface),
-            )),
+            surface_brushes: Cell::new(surface_brushes(design::palette(initial.light))),
             light: Cell::new(initial.light),
             page: Cell::new(Page::General),
             picker: Cell::new(HWND::default()),
             slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 3],
-            connected: Cell::new(initial.status == Access::Connected.status()),
+            access_status_visible: Cell::new(initial.status == initial.access.status()),
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
             config: Cell::new(initial.config),
@@ -454,13 +468,18 @@ pub unsafe extern "system" fn procedure(
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
             let palette = panel.colors();
-            let color = VALUE
-                .iter()
-                .position(|&value| value == id)
-                .map_or(palette.muted, |index| palette.slider_colors()[index]);
+            let value = VALUE.iter().position(|&value| value == id);
+            let tile =
+                value.or_else(|| panel.slider_labels.iter().position(|&label| label == child));
+            let color = value.map_or(palette.muted, |index| palette.slider_colors()[index]);
+            let (background, brush_index) = match tile {
+                Some(index) => (palette.slider_surfaces()[index], index),
+                None if id == STATUS => (palette.notice_surface, 4),
+                None => (palette.surface, 3),
+            };
             let _ = SetTextColor(dc, rgb(color));
-            let _ = SetBkColor(dc, rgb(palette.surface));
-            return LRESULT(panel.surface_brush.get().0 as isize);
+            let _ = SetBkColor(dc, rgb(background));
+            return LRESULT(panel.surface_brushes.get()[brush_index].0 as isize);
         }
         WM_TIMER if wparam.0 == PREVIEW_TIMER => {
             let _ = KillTimer(hwnd, PREVIEW_TIMER);
@@ -581,7 +600,7 @@ impl Panel {
             size_of::<i32>() as u32,
         );
         for (attribute, color) in [
-            (DWMWA_CAPTION_COLOR, palette.background),
+            (DWMWA_CAPTION_COLOR, palette.banner),
             (DWMWA_TEXT_COLOR, palette.text),
             (DWMWA_BORDER_COLOR, palette.edge),
         ] {
@@ -945,7 +964,18 @@ impl Panel {
             0,
             palette.background,
         );
-        fill(dc, self.area(24, 23, 42, 42), scale(13), palette.selection);
+        fill(
+            dc,
+            self.area(0, 0, design::WINDOW_WIDTH, design::HEADING_BAND_HEIGHT),
+            0,
+            palette.banner,
+        );
+        fill(
+            dc,
+            self.design_area(design::HEADING_ICON_RECT),
+            scale(25),
+            palette.selection,
+        );
         fill(dc, self.area(34, 35, 22, 17), scale(5), palette.blue);
         fill(dc, self.area(39, 39, 12, 2), scale(2), palette.demo_text);
         fill(dc, self.area(39, 45, 8, 2), scale(2), palette.demo_text);
@@ -960,8 +990,7 @@ impl Panel {
         let page = self.page.get();
         for (index, slider_page) in SLIDER_PAGES.into_iter().enumerate() {
             if page == slider_page {
-                let [left, top, width, height] = tile_bounds(index);
-                self.surface(dc, left, top, width, height);
+                self.surface(dc, tile_bounds(index), palette.slider_surfaces()[index]);
             }
         }
         match page {
@@ -971,33 +1000,33 @@ impl Panel {
                     design::APP_SECTION_RECT,
                     design::APP_HEADING_RECT,
                     design::APP_SECTION_LABEL,
+                    palette.surface,
                 );
                 self.section(
                     dc,
                     design::NOTIFICATION_SECTION_RECT,
                     design::NOTIFICATION_HEADING_RECT,
                     design::NOTIFICATION_SECTION_LABEL,
+                    palette.notice_surface,
                 );
                 fill(
                     dc,
                     self.design_area(design::STATUS_DOT_RECT),
                     scale(10),
-                    if self.connected.get() {
-                        palette.teal
-                    } else {
-                        palette.blue
-                    },
+                    self.access
+                        .get()
+                        .indicator(self.access_status_visible.get(), palette),
                 );
             }
             Page::Appearance => {
-                let [left, top, width, height] = design::CHOICE_GROUP_RECT;
-                self.surface(dc, left, top, width, height);
+                self.surface(dc, design::CHOICE_GROUP_RECT, palette.surface);
             }
             Page::Special => self.section(
                 dc,
                 design::SAMPLE_SECTION_RECT,
                 design::SAMPLE_HEADING_RECT,
                 design::SAMPLE_SECTION_LABEL,
+                palette.width_surface,
             ),
         }
         fill(dc, self.design_area(design::DIVIDER_RECT), 0, palette.edge);
@@ -1014,11 +1043,12 @@ impl Panel {
     unsafe fn section(
         &self,
         dc: HDC,
-        [x, y, width, height]: [i32; 4],
+        bounds: [i32; 4],
         heading: [i32; 4],
         label: &str,
+        background: u32,
     ) {
-        self.surface(dc, x, y, width, height);
+        self.surface(dc, bounds, background);
         text(
             dc,
             self.fonts.get()[0],
@@ -1029,7 +1059,7 @@ impl Panel {
         );
     }
 
-    unsafe fn surface(&self, dc: HDC, x: i32, y: i32, width: i32, height: i32) {
+    unsafe fn surface(&self, dc: HDC, [x, y, width, height]: [i32; 4], background: u32) {
         let palette = self.colors();
         fill(
             dc,
@@ -1041,7 +1071,7 @@ impl Panel {
             dc,
             self.area(x + 1, y + 1, width - 2, height - 2),
             px(23, self.dpi.get()),
-            palette.surface,
+            background,
         );
     }
 
@@ -1055,8 +1085,8 @@ impl Panel {
         let state = self.startup.get();
         let enabled = state == startup::State::On;
         let edge = if focused { palette.blue } else { palette.edge };
-        fill(dc, bounds, 0, palette.background);
-        outline(dc, bounds, dpi, edge, palette.surface);
+        fill(dc, bounds, 0, palette.surface);
+        outline(dc, bounds, dpi, edge, palette.field);
         text(
             dc,
             self.fonts.get()[0],
@@ -1133,8 +1163,10 @@ impl Panel {
                 bounds,
                 dpi,
                 edge,
-                if selected || pressed {
-                    palette.surface
+                if selected {
+                    palette.selection
+                } else if pressed {
+                    palette.pressed
                 } else {
                     palette.field
                 },
@@ -1145,7 +1177,7 @@ impl Panel {
                 Page::LABELS[index],
                 bounds,
                 if selected {
-                    palette.text
+                    palette.blue
                 } else {
                     palette.muted
                 },
@@ -1156,9 +1188,16 @@ impl Panel {
         match drawing.CtlID as u16 {
             STARTUP => self.draw_startup(drawing, focused),
             DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
-                fill(dc, bounds, 0, palette.background);
-                let primary = drawing.CtlID == u32::from(DEMO);
-                let label = match drawing.CtlID as u16 {
+                let id = drawing.CtlID as u16;
+                let background = match id {
+                    DEMO => palette.width_surface,
+                    ACCESS | SYSTEM_NOTIFICATIONS => palette.notice_surface,
+                    REPOSITION => palette.background,
+                    _ => palette.surface,
+                };
+                fill(dc, bounds, 0, background);
+                let primary = matches!(id, DEMO | ACCESS);
+                let label = match id {
                     DEMO => design::DEMO_LABEL,
                     REPOSITION => design::REPOSITION_LABEL,
                     SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_LABEL,
@@ -1172,7 +1211,7 @@ impl Panel {
                     _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => {
                         (palette.field, palette.muted)
                     }
-                    _ => (palette.surface, palette.text),
+                    _ => (palette.field, palette.text),
                 };
                 outline(
                     dc,
@@ -1309,7 +1348,9 @@ impl Drop for Panel {
             for font in self.fonts.get() {
                 let _ = DeleteObject(font);
             }
-            let _ = DeleteObject(self.surface_brush.get());
+            for brush in self.surface_brushes.get() {
+                let _ = DeleteObject(brush);
+            }
         }
     }
 }
@@ -1344,6 +1385,18 @@ fn options(id: usize) -> &'static [&'static str] {
         DENSITY => DENSITIES,
         _ => POSITIONS,
     }
+}
+
+unsafe fn surface_brushes(palette: &Palette) -> [HBRUSH; 5] {
+    let [width, duration, opacity] = palette.slider_surfaces();
+    [
+        width,
+        duration,
+        opacity,
+        palette.surface,
+        palette.notice_surface,
+    ]
+    .map(|color| CreateSolidBrush(rgb(color)))
 }
 
 unsafe fn control_colors(hwnd: HWND) -> &'static Palette {
@@ -1406,7 +1459,7 @@ unsafe fn paint_slider(slider: HWND, dc: HDC, index: usize) {
     let color = palette.slider_colors()[index];
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, palette.surface);
+    fill(dc, bounds, 0, palette.slider_surfaces()[index]);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(

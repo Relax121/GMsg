@@ -69,6 +69,7 @@ design_values! {
         TAB_STEP = 174;
         CHOICE_STEP = 164;
         SELECT_ROW_HEIGHT = 29;
+        HEADING_BAND_HEIGHT = 72;
     }
     decimals {
         DOUBLE_RADIUS = 10.0;
@@ -78,29 +79,38 @@ design_values! {
         DOUBLE_BODY_FONT = 14.0;
     }
     colors {
-        background = [0xf4f4f7, 0x1b1b1f];
-        surface = [0xffffff, 0x29292f];
-        field = [0xf7f7fa, 0x222228];
-        edge = [0xc6c6cf, 0x494950];
-        control_edge = [0x81818d, 0x72727d];
-        text = [0x1c1c20, 0xf5f5f7];
-        muted = [0x505058, 0xc5c5cc];
-        blue = [0x005ab9, 0x81bfff];
-        purple = [0x6440a4, 0xc9b4ff];
-        teal = [0x086658, 0x77ddc7];
-        selection = [0xe4efff, 0x253d5c];
-        pressed = [0xe6e6ee, 0x383840];
-        demo_fill = [0x0056b1, 0x81bfff];
-        demo_pressed = [0x004f9f, 0x72b3f2];
-        demo_text = [0xffffff, 0x102137];
-        card_fill = [0xfdfdff, 0x242429];
-        card_border = [0x94949e, 0x888892];
-        card_title = [0x42424a, 0xd6d6de];
-        card_body = [0x1c1c20, 0xf5f5f7];
-        card_shadow = [0xffffff, 0x131316];
+        background = [0xf6f4f0, 0x1b1d22];
+        banner = [0xe8eef8, 0x252d3e];
+        surface = [0xfffdfa, 0x2a2d34];
+        notice_surface = [0xecf1f8, 0x2a3444];
+        field = [0xfdfbf8, 0x23262d];
+        edge = [0xd4d1cc, 0x484d58];
+        control_edge = [0x787882, 0x808492];
+        text = [0x202532, 0xf3f5f9];
+        muted = [0x484f5c, 0xc4c9d4];
+        blue = [0x104fa0, 0x9ac8ff];
+        purple = [0x623194, 0xd9baff];
+        teal = [0x075b54, 0x8fe2d1];
+        width_surface = [0xe5effd, 0x24354e];
+        duration_surface = [0xf1e7fa, 0x352a45];
+        opacity_surface = [0xe2f3ed, 0x203932];
+        selection = [0xd4e4fa, 0x30486a];
+        pressed = [0xe9e7e4, 0x383c46];
+        success = [0x1c6e38, 0x83db97];
+        warning = [0x954a09, 0xffbe73];
+        error = [0xa02b37, 0xffa1aa];
+        demo_fill = [0x154f9f, 0x9ac8ff];
+        demo_pressed = [0x11417f, 0x80b7f6];
+        demo_text = [0xffffff, 0x132744];
+        card_fill = [0xfdfbf7, 0x262b34];
+        card_border = [0x7e8189, 0x9aabbe];
+        card_title = [0x424a59, 0xd3ddee];
+        card_body = [0x202532, 0xf3f5f9];
+        card_shadow = [0xfffdfa, 0x161820];
     }
     bounds {
         HEADING_RECT = [80, 23, 200, 42];
+        HEADING_ICON_RECT = [24, 23, 42, 42];
         TAB_RECT = [24, 80, 164, 36];
         TILE_RECT = [24, 132, 248, 106];
         TILE_LABEL_RECT = [15, 14, 134, 21];
@@ -172,6 +182,14 @@ design_values! {
 impl Palette {
     pub fn slider_colors(&self) -> [u32; 3] {
         [self.blue, self.purple, self.teal]
+    }
+
+    pub fn slider_surfaces(&self) -> [u32; 3] {
+        [
+            self.width_surface,
+            self.duration_surface,
+            self.opacity_surface,
+        ]
     }
 }
 
