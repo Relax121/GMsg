@@ -89,19 +89,14 @@ design_values! {
         text = [0x202532, 0xf3f5f9];
         muted = [0x484f5c, 0xc4c9d4];
         blue = [0x104fa0, 0x9ac8ff];
-        purple = [0x623194, 0xd9baff];
-        teal = [0x075b54, 0x8fe2d1];
-        width_surface = [0xe5effd, 0x24354e];
-        duration_surface = [0xf1e7fa, 0x352a45];
-        opacity_surface = [0xe2f3ed, 0x203932];
         selection = [0xd4e4fa, 0x30486a];
         pressed = [0xe9e7e4, 0x383c46];
         success = [0x1c6e38, 0x83db97];
         warning = [0x954a09, 0xffbe73];
         error = [0xa02b37, 0xffa1aa];
-        demo_fill = [0x154f9f, 0x9ac8ff];
-        demo_pressed = [0x11417f, 0x80b7f6];
-        demo_text = [0xffffff, 0x132744];
+        primary_fill = [0x154f9f, 0x9ac8ff];
+        primary_pressed = [0x11417f, 0x80b7f6];
+        primary_text = [0xffffff, 0x132744];
         card_fill = [0xfdfbf7, 0x262b34];
         card_border = [0x7e8189, 0x9aabbe];
         card_title = [0x424a59, 0xd3ddee];
@@ -176,20 +171,6 @@ design_values! {
         CONSENT_BUTTON = "通知访问";
         DENIED_BUTTON = "通知权限设置";
         RETRY_BUTTON = "重试连接";
-    }
-}
-
-impl Palette {
-    pub fn slider_colors(&self) -> [u32; 3] {
-        [self.blue, self.purple, self.teal]
-    }
-
-    pub fn slider_surfaces(&self) -> [u32; 3] {
-        [
-            self.width_surface,
-            self.duration_surface,
-            self.opacity_surface,
-        ]
     }
 }
 

@@ -69,27 +69,22 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .page-heading { align-content: center; margin: 0; font-size: inherit; font-weight: 600; }
 .heading-icon { display: grid; place-items: center; border-radius: 30%; background: var(--selection); }
 .heading-icon span { position: relative; width: 52%; height: 40%; border-radius: 28%; background: var(--blue); }
-.heading-icon span::before, .heading-icon span::after { content: ""; position: absolute; left: 23%; height: 12%; border-radius: 10px; background: var(--demo-text); }
+.heading-icon span::before, .heading-icon span::after { content: ""; position: absolute; left: 23%; height: 12%; border-radius: 10px; background: var(--primary-text); }
 .heading-icon span::before { top: 24%; width: 55%; }
 .heading-icon span::after { top: 60%; width: 36%; }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
 .heading { font-size: var(--heading-font); font-weight: 600; }
 .tile, .page-surface, .native-button { border: 1px solid var(--edge); border-radius: 12px; }
-.page-surface { background: var(--surface); }
-.tile { background: var(--tile-surface); }
-#width-tile { --tile-surface: var(--width-surface); --slider-color: var(--blue); }
-#duration-tile { --tile-surface: var(--duration-surface); --slider-color: var(--purple); }
-#opacity-tile { --tile-surface: var(--opacity-surface); --slider-color: var(--teal); }
+.page-surface, .tile { background: var(--surface); }
 #notification-surface { background: var(--notice-surface); }
-#sample-surface { background: var(--width-surface); }
 .tile label, .tile output, .choice-label, .native-status, .version { align-content: center; }
 .tile label, .choice-label, .native-status, .version { color: var(--muted); }
-.tile output { color: var(--slider-color); font-size: var(--value-font); font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.tile output { color: var(--text); font-size: var(--value-font); font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .tile input { appearance: none; margin: 0; padding: 0 4px; background: transparent; }
 .tile input::-webkit-slider-runnable-track {
   height: 1.08cqw;
   border-radius: 20px;
-  background: linear-gradient(to right, var(--slider-color) var(--slider-progress), var(--control-edge) var(--slider-progress));
+  background: linear-gradient(to right, var(--text) var(--slider-progress), var(--control-edge) var(--slider-progress));
 }
 .tile input::-webkit-slider-thumb {
   appearance: none;
@@ -97,11 +92,11 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
   height: 2.16cqw;
   margin-top: -.54cqw;
   border-radius: 50%;
-  background: var(--slider-color);
+  background: var(--text);
 }
 .tile input::-moz-range-track { height: 1.08cqw; border-radius: 20px; background: var(--control-edge); }
-.tile input::-moz-range-progress { height: 1.08cqw; border-radius: 20px; background: var(--slider-color); }
-.tile input::-moz-range-thumb { width: 2.16cqw; height: 2.16cqw; border: 0; border-radius: 50%; background: var(--slider-color); }
+.tile input::-moz-range-progress { height: 1.08cqw; border-radius: 20px; background: var(--text); }
+.tile input::-moz-range-thumb { width: 2.16cqw; height: 2.16cqw; border: 0; border-radius: 50%; background: var(--text); }
 .choice { background: var(--field); color: var(--text); border: 1px solid var(--control-edge); border-radius: 6px; padding: 0 6px; }
 .divider { background: var(--edge); }
 .status-dot { background: var(--muted); border-radius: 50%; }
@@ -110,8 +105,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .settings:is([data-status="denied"], [data-status="retry"]) .status-dot { background: var(--error); }
 .native-button { padding: 0 4px; border-radius: 8px; background: var(--field); }
 .native-button:active { background: var(--pressed); }
-.native-button.primary { background: var(--demo-fill); border-color: var(--demo-fill); color: var(--demo-text); }
-.native-button.primary:active { background: var(--demo-pressed); }
+.native-button.primary { background: var(--primary-fill); border-color: var(--primary-fill); color: var(--primary-text); }
+.native-button.primary:active { background: var(--primary-pressed); }
 .native-button.startup { display: flex; align-items: center; justify-content: space-around; gap: 5px; }
 .startup small { color: var(--muted); font-size: inherit; }
 .startup.on small { color: var(--blue); }
