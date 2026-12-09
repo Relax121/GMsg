@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GMsg 界面设计预览</title>
+  <link rel="stylesheet" href="studio.css">
+  <script src="studio.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="studio-heading">
+      <img src="../media/branding/tray.png" alt="" width="40" height="40">
+      <div>
+        <h1>GMsg 界面设计预览</h1>
+        <p>点中要改的部件，试调整，再发纯文字批注。</p>
+      </div>
+      <a href="native.html">看原版截图</a>
+    </header>
+    <p id="build-status" class="build-status" role="status">正在读取 GMsg 源码编译结果…</p>
+
+    <div class="studio-layout" id="studio" hidden>
+      <section aria-label="界面预览" class="preview">
+        <div class="desktop">
+          <div class="window">
+            <div class="title-bar" aria-label="Windows 标题栏">
+              <img src="../media/branding/tray.png" alt="" width="16" height="16">
+              <span>GMsg</span><span class="caption-buttons" aria-hidden="true">−　□　×</span>
+            </div>
+            <div class="settings" id="settings" data-part="settings">
+              <span class="heading-icon" aria-hidden="true">▰</span>
+              <button class="heading" id="heading" type="button" data-part="heading"></button>
+              <div class="tile" id="width-tile" data-part="width">
+                <label for="width-slider" id="width-label"></label>
+                <output id="width-value" for="width-slider"></output>
+                <input type="range" id="width-slider" step="1">
+              </div>
+              <div class="tile" id="duration-tile" data-part="duration">
+                <label for="duration-slider" id="duration-label"></label>
+                <output id="duration-value" for="duration-slider"></output>
+                <input type="range" id="duration-slider" step="1">
+              </div>
+              <div class="tile" id="opacity-tile" data-part="opacity">
+                <label for="opacity-slider" id="opacity-label"></label>
+                <output id="opacity-value" for="opacity-slider"></output>
+                <input type="range" id="opacity-slider" step="1">
+              </div>
+              <span class="choice-surface" aria-hidden="true"></span>
+              <label class="choice-label" id="density-label" for="density"></label>
+              <select class="choice" id="density" data-part="density"></select>
+              <label class="choice-label" id="position-label" for="position"></label>
+              <select class="choice" id="position" data-part="position"></select>
+              <span class="divider" aria-hidden="true"></span>
+              <span class="status-dot" aria-hidden="true"></span>
+              <button id="native-status" class="native-status" type="button" data-part="status"></button>
+              <button id="demo" class="native-button primary" type="button" data-part="demo"></button>
+              <button id="access" class="native-button" type="button" data-part="access" hidden></button>
+              <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
+              <button id="system" class="native-button" type="button" data-part="system"></button>
+              <button id="updates" class="native-button" type="button" data-part="updates"></button>
+              <span class="version"></span>
+            </div>
+          </div>
+
+          <div class="card-workspace" id="card-workspace" aria-label="通知样张区域">
+            <div id="card" class="card" data-part="card" role="group" aria-label="通知卡片">
+              <span class="sample-icon" aria-hidden="true"></span>
+              <button class="card-title" id="card-title" data-part="card-title" type="button">示例消息</button>
+              <button class="card-body" id="card-body" data-part="card-body" type="button">这是一条用来预览样式的通知。</button>
+            </div>
+          </div>
+        </div>
+        <div class="scenario">
+          <label for="scenario">设置状态</label>
+          <select id="scenario">
+            <option value="portable">便携预览</option><option value="connected">已连接</option>
+            <option value="consent">等你授权</option><option value="waiting">等待 Windows</option>
+            <option value="denied">权限被拒</option><option value="retry">连接失败</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="editor" aria-labelledby="editor-title">
+        <h2 id="editor-title">调整和批注</h2>
+        <label class="field" for="part">要改的部件<select id="part"></select></label>
+        <div id="fields" class="fields"></div>
+        <button type="button" class="reset" id="reset" disabled>撤销本部件的试改</button>
+        <label class="field" for="comment">还想怎么改<textarea id="comment" rows="3" maxlength="180" placeholder="例如，把按钮往左移一点。"></textarea></label>
+        <button type="button" class="send" id="send">发纯文字批注</button>
+        <p id="annotation-status" role="status"></p>
+        <label class="field" for="fallback" id="fallback-label" hidden>可复制的纯文字批注
+          <textarea id="fallback" rows="5" readonly></textarea>
+        </label>
+      </section>
+    </div>
+    <noscript>此页面需要 JavaScript 来显示 GMsg 设计和生成纯文字批注。</noscript>
+  </main>
+</body>
+</html>

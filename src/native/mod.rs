@@ -71,6 +71,12 @@ pub fn run() -> i32 {
         .as_deref()
         .and_then(|arg| arg.to_str())
         .unwrap_or("");
+    if command == "--design-model" {
+        return match args.next() {
+            Some(path) => i32::from(crate::design::export(Path::new(&path)).is_err()),
+            None => 2,
+        };
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if RoInitialize(RO_INIT_SINGLETHREADED).is_err() {

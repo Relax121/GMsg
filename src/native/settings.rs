@@ -25,9 +25,10 @@ use super::{
     OPEN_SYSTEM_NOTIFICATIONS, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
 };
 use crate::core::{px, Anchor, Config, Placement};
+pub use crate::design::PREVIEW_STATUS;
+use crate::design::{self, BACKGROUND, EDGE, FIELD, MUTED, SURFACE, TEXT};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
-pub const PREVIEW_STATUS: &str = "便携预览 · 安装后可读取通知";
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const DENSITY: u16 = 110;
@@ -42,17 +43,19 @@ const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
-const WIDTH: i32 = 560;
-const HEIGHT: i32 = 411;
-const BACKGROUND: u32 = 0x151a28;
-const SURFACE: u32 = 0x202739;
-const EDGE: u32 = 0x343f56;
-const FIELD: u32 = 0x171e2e;
-const TEXT: u32 = 0xf1f5ff;
-const MUTED: u32 = 0xb8c4da;
-const ACCENTS: [u32; 3] = [0x78acff, 0xbda8ff, 0x6adecb];
-const DENSITIES: &[&str] = &["紧凑双行", "极简单行"];
-const POSITIONS: &[&str] = &["右下角", "左下角", "右上角", "左上角", "顶部居中"];
+const ACCENTS: [u32; 3] = [
+    design::WIDTH_ACCENT,
+    design::DURATION_ACCENT,
+    design::OPACITY_ACCENT,
+];
+const DENSITIES: &[&str] = &[design::DOUBLE_LABEL, design::SINGLE_LABEL];
+const POSITIONS: &[&str] = &[
+    design::BOTTOM_RIGHT,
+    design::BOTTOM_LEFT,
+    design::TOP_RIGHT,
+    design::TOP_LEFT,
+    design::TOP_CENTER,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Access {
@@ -68,19 +71,19 @@ impl Access {
     pub fn status(self) -> &'static str {
         match self {
             Self::Preview => PREVIEW_STATUS,
-            Self::Connected => "已连接 Windows 系统通知",
-            Self::NeedsConsent => "请允许 GMsg 读取 Windows 通知",
-            Self::Denied => "请在 Windows 设置中允许通知访问",
-            Self::Waiting => "正在等待 Windows 通知访问权限…",
-            Self::Retry => "暂时无法连接 Windows 通知服务",
+            Self::Connected => design::CONNECTED_STATUS,
+            Self::NeedsConsent => design::CONSENT_STATUS,
+            Self::Denied => design::DENIED_STATUS,
+            Self::Waiting => design::WAITING_STATUS,
+            Self::Retry => design::RETRY_STATUS,
         }
     }
 
     fn button(self) -> Option<&'static str> {
         match self {
-            Self::NeedsConsent => Some("通知访问"),
-            Self::Denied => Some("通知权限设置"),
-            Self::Retry => Some("重试连接"),
+            Self::NeedsConsent => Some(design::CONSENT_BUTTON),
+            Self::Denied => Some(design::DENIED_BUTTON),
+            Self::Retry => Some(design::RETRY_BUTTON),
             _ => None,
         }
     }
@@ -137,8 +140,8 @@ pub fn show(
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            WIDTH,
-            HEIGHT,
+            design::WINDOW_WIDTH,
+            design::WINDOW_HEIGHT,
             None,
             None,
             instance(),
@@ -481,9 +484,24 @@ impl Panel {
     unsafe fn populate(&mut self, hwnd: HWND, initial: &Initial) -> windows::core::Result<()> {
         let config = initial.config;
         for (index, (title, min, max, value)) in [
-            ("卡片宽度", 200, 480, config.width),
-            ("停留时长", 20, 80, config.duration_tenths),
-            ("背景不透明度", 40, 100, config.opacity),
+            (
+                design::WIDTH_LABEL,
+                design::MIN_WIDTH,
+                design::MAX_WIDTH,
+                config.width,
+            ),
+            (
+                design::DURATION_LABEL,
+                design::MIN_DURATION,
+                design::MAX_DURATION,
+                config.duration_tenths,
+            ),
+            (
+                design::OPACITY_LABEL,
+                design::MIN_OPACITY,
+                design::MAX_OPACITY,
+                config.opacity,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -496,8 +514,8 @@ impl Panel {
                 WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS),
                 TRACK[index],
             )?;
-            SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min));
-            SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max));
+            SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min as isize));
+            SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max as isize));
             SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(1));
             SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
             SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
@@ -508,8 +526,18 @@ impl Panel {
             | WS_VSCROLL
             | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS) as u32);
         for (index, (id, label, options, selected)) in [
-            (DENSITY, "排版", DENSITIES, usize::from(config.single)),
-            (POSITION, "位置", POSITIONS, config.anchor as usize),
+            (
+                DENSITY,
+                design::DENSITY_LABEL,
+                DENSITIES,
+                usize::from(config.single),
+            ),
+            (
+                POSITION,
+                design::POSITION_LABEL,
+                POSITIONS,
+                config.anchor as usize,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -529,7 +557,7 @@ impl Panel {
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, id as usize);
         }
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
-        child(hwnd, w!("BUTTON"), "发送样张", button, DEMO)?;
+        child(hwnd, w!("BUTTON"), design::DEMO_LABEL, button, DEMO)?;
         child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
         self.update_access_button(hwnd);
         child(hwnd, w!("STATIC"), initial.status, WINDOW_STYLE(0), STATUS)?;
@@ -538,11 +566,11 @@ impl Panel {
         child(
             hwnd,
             w!("BUTTON"),
-            "系统通知设置",
+            design::SYSTEM_NOTIFICATIONS_LABEL,
             button,
             SYSTEM_NOTIFICATIONS,
         )?;
-        child(hwnd, w!("BUTTON"), "检查更新", button, UPDATES)?;
+        child(hwnd, w!("BUTTON"), design::UPDATES_LABEL, button, UPDATES)?;
         self.values(hwnd, config, None);
         Ok(())
     }
@@ -575,6 +603,10 @@ impl Panel {
         )
     }
 
+    fn design_area(&self, [x, y, width, height]: [i32; 4]) -> RECT {
+        self.area(x, y, width, height)
+    }
+
     unsafe fn layout(&self, hwnd: HWND, suggested: Option<&RECT>) {
         let scale = |value| px(value, self.dpi.get());
         let font = |size, weight, face| {
@@ -596,9 +628,9 @@ impl Panel {
             )
         };
         let fonts = [
-            font(14, 400, w!("Microsoft YaHei UI")),
-            font(26, 600, w!("Segoe UI Variable Display")),
-            font(22, 600, w!("Microsoft YaHei UI")),
+            font(design::SETTINGS_FONT, 400, w!("Microsoft YaHei UI")),
+            font(design::VALUE_FONT, 600, w!("Segoe UI Variable Display")),
+            font(design::HEADING_FONT, 600, w!("Microsoft YaHei UI")),
         ];
         let old_fonts = self.fonts.replace(fonts);
         let place = |control: HWND, bounds: RECT, font: HFONT| {
@@ -614,28 +646,32 @@ impl Panel {
         };
         let item = |id| GetDlgItem(hwnd, id as i32).unwrap_or_default();
         for index in 0..TRACK.len() {
-            let x = tile_x(index);
+            let tile_area = |[x, y, width, height]: [i32; 4]| {
+                self.area(tile_x(index) + x, design::TILE_RECT[1] + y, width, height)
+            };
             place(
                 self.slider_labels[index],
-                self.area(x + 15, 96, 134, 21),
+                tile_area(design::TILE_LABEL_RECT),
                 fonts[0],
             );
             place(
                 item(VALUE[index]),
-                self.area(x + 15, 119, 134, 38),
+                tile_area(design::TILE_VALUE_RECT),
                 fonts[1],
             );
             place(
                 item(TRACK[index]),
-                self.area(x + 12, 157, 138, 25),
+                tile_area(design::TILE_TRACK_RECT),
                 fonts[0],
             );
         }
         for (index, id) in [DENSITY, POSITION].into_iter().enumerate() {
-            let x = 40 + index as i32 * 246;
+            let choice_area = |[x, y, width, height]: [i32; 4]| {
+                self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
+            };
             place(
                 self.choice_labels[index],
-                self.area(x, 222, 233, 20),
+                choice_area(design::CHOICE_LABEL_RECT),
                 fonts[0],
             );
             let combo = item(id);
@@ -643,31 +679,31 @@ impl Panel {
                 combo,
                 CB_SETITEMHEIGHT,
                 WPARAM(usize::MAX),
-                LPARAM(scale(29) as isize),
+                LPARAM(scale(design::SELECT_ROW_HEIGHT) as isize),
             );
             SendMessageW(
                 combo,
                 CB_SETITEMHEIGHT,
                 WPARAM(0),
-                LPARAM(scale(30) as isize),
+                LPARAM(scale(design::SELECT_ROW_HEIGHT + 1) as isize),
             );
-            place(combo, self.area(x, 245, 234, 188), fonts[0]);
+            place(combo, choice_area(design::SELECT_RECT), fonts[0]);
         }
-        place(item(STATUS), self.area(42, 318, 245, 38), fonts[0]);
-        place(item(DEMO), self.area(304, 309, 108, 36), fonts[0]);
-        place(item(ACCESS), self.area(424, 309, 112, 36), fonts[0]);
-        place(item(STARTUP), self.area(24, 359, 170, 34), fonts[0]);
-        place(
-            item(SYSTEM_NOTIFICATIONS),
-            self.area(206, 359, 126, 34),
-            fonts[0],
-        );
-        place(item(UPDATES), self.area(344, 359, 104, 34), fonts[0]);
+        for (id, bounds) in [
+            (STATUS, design::STATUS_RECT),
+            (DEMO, design::DEMO_RECT),
+            (ACCESS, design::ACCESS_RECT),
+            (STARTUP, design::STARTUP_RECT),
+            (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_RECT),
+            (UPDATES, design::UPDATES_RECT),
+        ] {
+            place(item(id), self.design_area(bounds), fonts[0]);
+        }
 
         for old in old_fonts {
             let _ = DeleteObject(old);
         }
-        let mut area = self.area(0, 0, WIDTH, HEIGHT);
+        let mut area = self.area(0, 0, design::WINDOW_WIDTH, design::WINDOW_HEIGHT);
         let style = WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32);
         let _ = AdjustWindowRectExForDpi(
             &mut area,
@@ -694,7 +730,12 @@ impl Panel {
 
     unsafe fn paint(&self, dc: HDC) {
         let scale = |value| px(value, self.dpi.get());
-        fill(dc, self.area(0, 0, WIDTH, HEIGHT), 0, BACKGROUND);
+        fill(
+            dc,
+            self.area(0, 0, design::WINDOW_WIDTH, design::WINDOW_HEIGHT),
+            0,
+            BACKGROUND,
+        );
         fill(dc, self.area(24, 23, 42, 42), scale(13), 0x2a4165);
         fill(dc, self.area(34, 35, 22, 17), scale(5), ACCENTS[0]);
         fill(dc, self.area(39, 39, 12, 2), scale(2), 0x233655);
@@ -702,27 +743,29 @@ impl Panel {
         text(
             dc,
             self.fonts.get()[2],
-            "通知设置",
-            self.area(80, 23, 200, 42),
+            design::HEADING,
+            self.design_area(design::HEADING_RECT),
             TEXT,
             DT_LEFT,
         );
         for index in 0..TRACK.len() {
-            self.surface(dc, tile_x(index), 82, 162, 113);
+            let [_, top, width, height] = design::TILE_RECT;
+            self.surface(dc, tile_x(index), top, width, height);
         }
-        self.surface(dc, 24, 207, 512, 80);
-        fill(dc, self.area(24, 298, 512, 1), 0, EDGE);
+        let [left, top, width, height] = design::CHOICE_GROUP_RECT;
+        self.surface(dc, left, top, width, height);
+        fill(dc, self.design_area(design::DIVIDER_RECT), 0, EDGE);
         text(
             dc,
             self.fonts.get()[0],
             concat!("v", env!("CARGO_PKG_VERSION")),
-            self.area(458, 359, 78, 34),
+            self.design_area(design::VERSION_RECT),
             MUTED,
             DT_RIGHT,
         );
         fill(
             dc,
-            self.area(24, 322, 10, 10),
+            self.design_area(design::STATUS_DOT_RECT),
             scale(10),
             if self.connected.get() {
                 ACCENTS[2]
@@ -761,7 +804,7 @@ impl Panel {
         text(
             dc,
             self.fonts.get()[0],
-            "开机自启",
+            design::STARTUP_LABEL,
             rect(sx(12), 0, sx(77), bounds.bottom),
             TEXT,
             DT_LEFT,
@@ -822,14 +865,14 @@ impl Panel {
                 fill(dc, bounds, 0, BACKGROUND);
                 let primary = drawing.CtlID == u32::from(DEMO);
                 let label = match drawing.CtlID as u16 {
-                    DEMO => "发送样张",
-                    SYSTEM_NOTIFICATIONS => "系统通知设置",
-                    UPDATES => "检查更新",
+                    DEMO => design::DEMO_LABEL,
+                    SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_LABEL,
+                    UPDATES => design::UPDATES_LABEL,
                     _ => self.access.get().button().unwrap_or_default(),
                 };
                 let (fill_color, label_color) = match (primary, pressed) {
-                    (true, true) => (0x6497ec, 0x0e203c),
-                    (true, false) => (ACCENTS[0], 0x0e203c),
+                    (true, true) => (design::DEMO_PRESSED, design::DEMO_TEXT),
+                    (true, false) => (design::DEMO_FILL, design::DEMO_TEXT),
                     (false, true) => (0x303d57, TEXT),
                     _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => (FIELD, MUTED),
                     _ => (SURFACE, TEXT),
@@ -1163,7 +1206,7 @@ unsafe extern "system" fn combo_proc(
 }
 
 fn tile_x(index: usize) -> i32 {
-    24 + index as i32 * 175
+    design::TILE_RECT[0] + index as i32 * design::TILE_STEP
 }
 
 fn rgb(color: u32) -> COLORREF {

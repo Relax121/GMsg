@@ -1,3 +1,5 @@
+use crate::design;
+
 pub const LIMIT: usize = 3;
 pub const ENTER_MS: u64 = 160;
 pub const FADE_MS: u64 = 180;
@@ -39,9 +41,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            width: 276,
-            duration_tenths: 40,
-            opacity: 94,
+            width: design::DEFAULT_WIDTH,
+            duration_tenths: design::DEFAULT_DURATION,
+            opacity: design::DEFAULT_OPACITY,
             single: true,
             anchor: Anchor::BottomRight,
         }
@@ -67,10 +69,10 @@ impl Config {
         let opacity = ((bits >> 14) & 127) as i32;
         let anchor = *Anchor::ALL.get(((bits >> 22) & 7) as usize)?;
         if bits >> 29 != 0
-            || !(200..=480).contains(&width)
+            || !(design::MIN_WIDTH..=design::MAX_WIDTH).contains(&width)
             || tenths > 9
-            || !(20..=80).contains(&duration_tenths)
-            || !(40..=100).contains(&opacity)
+            || !(design::MIN_DURATION..=design::MAX_DURATION).contains(&duration_tenths)
+            || !(design::MIN_OPACITY..=design::MAX_OPACITY).contains(&opacity)
         {
             return None;
         }
@@ -89,9 +91,9 @@ impl Config {
 
     pub fn height(self) -> i32 {
         if self.single {
-            34
+            design::SINGLE_HEIGHT
         } else {
-            50
+            design::DOUBLE_HEIGHT
         }
     }
 }
@@ -117,10 +119,10 @@ pub fn px(dip: i32, dpi: u32) -> i32 {
 }
 
 pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement {
-    let margin = px(14, dpi);
+    let margin = px(design::CARD_MARGIN, dpi);
     let width = px(config.width, dpi).min((work.right - work.left - 2 * margin).max(1));
     let height = px(config.height(), dpi);
-    let offset = (height + px(7, dpi)) * slot as i32;
+    let offset = (height + px(design::CARD_GAP, dpi)) * slot as i32;
     let x = match config.anchor {
         Anchor::BottomLeft | Anchor::TopLeft => work.left + margin,
         Anchor::TopCenter => work.left + (work.right - work.left - width) / 2,

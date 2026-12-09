@@ -16,6 +16,7 @@ use windows::{
 
 use super::listener::Notice;
 use crate::core::{Config, Placement};
+use crate::design;
 
 pub const CLASS: PCWSTR = w!("GMsg.Card");
 const PRINT_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
@@ -182,7 +183,11 @@ impl Canvas {
         let scale = dpi as f32 / 96.0;
         let width = place.width as f32 / scale;
         let height = place.height as f32 / scale;
-        let radius = if config.single { height / 2.0 } else { 10.0 };
+        let radius = if config.single {
+            height / 2.0
+        } else {
+            design::DOUBLE_RADIUS
+        };
         let one_pixel = 1.0 / scale;
         let border = one_pixel / 2.0;
         let card = rounded(
@@ -204,13 +209,14 @@ impl Canvas {
             self.target.SetDpi(dpi as f32, dpi as f32);
             self.target
                 .SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let brush = self
-                .target
-                .CreateSolidColorBrush(&color(0x141c2a, config.opacity as f32 / 100.0), None)?;
+            let brush = self.target.CreateSolidColorBrush(
+                &color(design::CARD_FILL, config.opacity as f32 / 100.0),
+                None,
+            )?;
             self.target.BeginDraw();
             self.target.Clear(Some(&color(0, 0.0)));
             self.target.FillRoundedRectangle(&card, &brush);
-            brush.SetColor(&color(0xa1bbd0, 1.0));
+            brush.SetColor(&color(design::CARD_BORDER, 1.0));
             self.target
                 .DrawRoundedRectangle(&card, &brush, one_pixel, None);
 
@@ -266,7 +272,7 @@ impl Canvas {
                 }
 
                 if config.single {
-                    brush.SetColor(&color(0xd7e5f5, 1.0));
+                    brush.SetColor(&color(design::CARD_TITLE, 1.0));
                     let label =
                         if notice.title.is_empty() || (notice.id.is_some() && icon.is_none()) {
                             &notice.app
@@ -275,21 +281,21 @@ impl Canvas {
                         };
                     let used = self.text(
                         label,
-                        12.0,
+                        design::SINGLE_TITLE_FONT,
                         rect(34.0, 0.0, (width * 0.52).max(35.0), height),
                         &brush,
                         config.opacity < 80,
                     )?;
-                    brush.SetColor(&color(0xffffff, 1.0));
+                    brush.SetColor(&color(design::CARD_BODY, 1.0));
                     self.text(
                         &notice.body,
-                        13.0,
+                        design::SINGLE_BODY_FONT,
                         rect(used + 43.0, 0.0, width - 11.0, height),
                         &brush,
                         config.opacity < 80,
                     )?;
                 } else {
-                    brush.SetColor(&color(0xd7e5f5, 1.0));
+                    brush.SetColor(&color(design::CARD_TITLE, 1.0));
                     let header = if notice.title.is_empty() {
                         notice.app.clone()
                     } else {
@@ -297,15 +303,15 @@ impl Canvas {
                     };
                     self.text(
                         &header,
-                        11.5,
+                        design::DOUBLE_TITLE_FONT,
                         rect(33.0, 5.0, width - 11.0, 24.0),
                         &brush,
                         config.opacity < 80,
                     )?;
-                    brush.SetColor(&color(0xffffff, 1.0));
+                    brush.SetColor(&color(design::CARD_BODY, 1.0));
                     self.text(
                         &notice.body,
-                        14.0,
+                        design::DOUBLE_BODY_FONT,
                         rect(10.0, 24.0, width - 10.0, height - 4.0),
                         &brush,
                         config.opacity < 80,
