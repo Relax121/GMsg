@@ -25,11 +25,13 @@ use windows::{
 
 use super::{icon::Icon, ACCESS_CHANGED, NEW_NOTICE};
 use crate::core::LIMIT;
+use crate::design::{Language, Text};
 
 pub(super) const TEXT_LIMIT: usize = 180;
 
 pub struct Notice {
     pub id: Option<u32>,
+    sample_index: Option<usize>,
     created: Option<i64>,
     pub app_id: String,
     pub app: String,
@@ -91,37 +93,64 @@ impl OpenTarget {
 }
 
 impl Notice {
-    pub fn sample(index: usize) -> Self {
+    pub fn sample(index: usize, language: Language) -> Self {
         let (app, title, body, accent) = [
             (
-                "团队协作",
-                "林澈 · 产品组",
-                "评审稿已更新，下午三点确认交互细节。",
+                Text("团队协作", "Team chat"),
+                Text("林澈 · 产品组", "Alex · Product"),
+                Text(
+                    "评审稿已更新，下午三点确认交互细节。",
+                    "The review draft is ready. Let's go over it at 3 p.m.",
+                ),
                 0x2874b8,
             ),
-            ("日历", "日程提醒", "专注时段将在十分钟后开始。", 0x9b4d54),
             (
-                "项目消息",
-                "周宁 · 设计组",
-                "高分屏的样张已经准备好，请查看。",
+                Text("日历", "Calendar"),
+                Text("日程提醒", "Calendar reminder"),
+                Text(
+                    "专注时段将在十分钟后开始。",
+                    "Your focus session starts in 10 minutes.",
+                ),
+                0x9b4d54,
+            ),
+            (
+                Text("项目消息", "Project messages"),
+                Text("周宁 · 设计组", "Jamie · Design"),
+                Text(
+                    "高分屏的样张已经准备好，请查看。",
+                    "The high-resolution previews are ready to review.",
+                ),
                 0x337c69,
             ),
             (
-                "浏览器",
-                "构建通知",
-                "预览环境已部署，可以开始验收。",
+                Text("浏览器", "Browser"),
+                Text("构建通知", "Build complete"),
+                Text(
+                    "预览环境已部署，可以开始验收。",
+                    "The preview is ready for testing.",
+                ),
                 0x694aa8,
             ),
         ][index % 4];
         Self {
             id: None,
+            sample_index: Some(index),
             created: None,
             app_id: String::new(),
-            app: app.into(),
-            title: title.into(),
-            body: body.into(),
+            app: app.get(language).into(),
+            title: title.get(language).into(),
+            body: body.get(language).into(),
             accent,
             icon: Icon::Ready(None),
+        }
+    }
+
+    pub fn localize_sample(&mut self, language: Language) -> bool {
+        if let Some(index) = self.sample_index.filter(|_| self.id.is_none()) {
+            *self = Self::sample(index, language);
+            true
+        } else {
+            false
         }
     }
 
@@ -287,7 +316,7 @@ impl Listener {
             .and_then(|info| info.DisplayName().ok())
             .map(|name| compact(name.as_wide(), 48))
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "Windows 通知".into());
+            .unwrap_or_else(|| "Windows".into());
         let app_id = info
             .as_ref()
             .and_then(|info| info.AppUserModelId().ok())
@@ -305,6 +334,7 @@ impl Listener {
         };
         Ok(Some(Notice {
             id: Some(id),
+            sample_index: None,
             created,
             app_id,
             app,
@@ -401,8 +431,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn changing_language_updates_samples_and_preserves_original_notification_text() {
+        let mut sample = Notice::sample(1, Language::Chinese);
+        assert!(sample.localize_sample(Language::English));
+        assert_eq!(sample.title, "Calendar reminder");
+        assert!(sample.localize_sample(Language::Chinese));
+        assert_eq!(sample.title, "日程提醒");
+
+        let mut original = Notice::sample(0, Language::Chinese);
+        original.id = Some(1);
+        original.title = "原始标题".into();
+        original.body = "原始正文".into();
+        assert!(!original.localize_sample(Language::English));
+        assert_eq!(original.title, "原始标题");
+        assert_eq!(original.body, "原始正文");
+    }
+
+    #[test]
     fn removing_the_system_toast_does_not_remove_its_pending_card() {
-        let mut first = Notice::sample(0);
+        let mut first = Notice::sample(0, Language::Chinese);
         first.id = Some(1);
         let inbox = Mutex::new(Inbox {
             notices: VecDeque::from([first]),
@@ -418,7 +465,7 @@ mod tests {
     fn captures_distinct_messages_on_the_same_id_and_bounds_a_burst() {
         let mut inbox = Inbox::default();
         for index in [0, 0, 1, 2, 3] {
-            let mut notice = Notice::sample(index);
+            let mut notice = Notice::sample(index, Language::Chinese);
             notice.id = Some(1);
             inbox.push(notice);
         }

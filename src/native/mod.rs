@@ -32,6 +32,7 @@ use windows::{
 };
 
 use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, Theme, LIMIT};
+use crate::design::{self, Language, Text};
 use icon::{AppIcon, Icon};
 use listener::{Listener, Notice};
 
@@ -42,6 +43,7 @@ const PACKAGED_CONTROLLER: PCWSTR = w!("GMsg.Packaged");
 // Preserve preferences written by previous releases.
 const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
+const LANGUAGE: PCWSTR = w!("Language");
 const CUSTOM_POSITION: PCWSTR = w!("CustomPosition");
 const TIMER: usize = 1;
 const TRAY: u32 = WM_APP + 1;
@@ -63,6 +65,7 @@ const CHECK_UPDATES: u32 = WM_APP + 16;
 const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
 const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
 const POSITION_PICKED: u32 = WM_APP + 19;
+const LANGUAGE_CHANGED: u32 = WM_APP + 21;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -250,8 +253,12 @@ unsafe extern "system" fn controller(
         return LRESULT(0);
     }
     if msg == TRAY && matches!(lparam.0 as u16 as u32, WM_CONTEXTMENU | WM_RBUTTONUP) {
-        let paused = APP.with_borrow(|state| state.as_ref().is_some_and(|app| app.paused));
-        tray_menu(hwnd, paused);
+        let (paused, language) = APP.with_borrow(|state| {
+            state.as_ref().map_or((false, Language::default()), |app| {
+                (app.paused, app.language)
+            })
+        });
+        tray_menu(hwnd, paused, language);
         return LRESULT(0);
     }
     let handled = APP.with(|state| {
@@ -449,6 +456,8 @@ struct App {
     panel: HWND,
     config: Config,
     light: bool,
+    language: Language,
+    persisted_language: Language,
     persisted: Config,
     custom_position: Option<Point>,
     persisted_position: Option<Point>,
@@ -478,6 +487,8 @@ impl App {
     fn new(hwnd: HWND) -> Self {
         let mut config = read_config();
         let custom_position = read_custom_position();
+        let language =
+            Language::from_setting(read_dword(REGISTRY, LANGUAGE).unwrap_or_default() as usize);
         if config.anchor == Anchor::Custom && custom_position.is_none() {
             config.anchor = Anchor::BottomRight;
         }
@@ -486,6 +497,8 @@ impl App {
             panel: HWND::default(),
             config,
             light: light_theme(config.theme),
+            language,
+            persisted_language: language,
             persisted: config,
             custom_position,
             persisted_position: custom_position,
@@ -539,7 +552,7 @@ impl App {
             OPEN_SETTINGS => self.show_settings(),
             SEND_DEMO => {
                 if !dnd::active() {
-                    let notice = Notice::sample(self.sample);
+                    let notice = Notice::sample(self.sample, self.language);
                     self.sample = self.sample.wrapping_add(1);
                     self.push(notice);
                 }
@@ -575,6 +588,7 @@ impl App {
                     self.refresh();
                 }
             }
+            LANGUAGE_CHANGED => self.change_language(Language::from_setting(wparam.0)),
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
                     let theme_changed = self.config.theme != config.theme;
@@ -635,15 +649,16 @@ impl App {
         }
         if self.panel.is_invalid() {
             self.update_appearance();
-            self.panel = settings::show(
-                self.hwnd,
-                self.config,
-                self.custom_position,
-                self.light,
-                self.visible_status(),
-                self.access_state,
-                self.startup,
-            )
+            self.panel = settings::show(settings::Initial {
+                controller: self.hwnd,
+                config: self.config,
+                custom_position: self.custom_position,
+                light: self.light,
+                language: self.language,
+                status: self.visible_status(),
+                access: self.access_state,
+                startup: self.startup,
+            })
             .unwrap_or_default();
         }
         if !self.panel.is_invalid() {
@@ -663,6 +678,23 @@ impl App {
             self.light = light;
             settings::set_appearance(self.panel, light);
         }
+    }
+
+    fn change_language(&mut self, language: Language) {
+        if self.language == language {
+            return;
+        }
+        self.language = language;
+        for card in self.cards.iter_mut().flatten().chain(self.preview.as_mut()) {
+            if card.notice.localize_sample(language) {
+                card.surface = None;
+            }
+        }
+        if let Some(notice) = self.pending.as_mut() {
+            notice.localize_sample(language);
+        }
+        self.persist();
+        self.refresh();
     }
 
     fn settings_closed(&mut self) {
@@ -693,10 +725,11 @@ impl App {
         let result =
             unsafe { ShellExecuteW(self.panel, w!("open"), target, None, None, SW_SHOWNORMAL) };
         if result.0 as isize <= 32 {
+            let message = wide(design::LINK_ERROR.get(self.language));
             unsafe {
                 MessageBoxW(
                     self.panel,
-                    w!("Windows 无法打开此页面。"),
+                    PCWSTR(message.as_ptr()),
                     NAME,
                     MB_OK | MB_ICONWARNING,
                 )
@@ -724,11 +757,11 @@ impl App {
         self.sync_status();
     }
 
-    fn visible_status(&self) -> &'static str {
+    fn visible_status(&self) -> Text {
         if dnd::active() {
-            "Windows 勿扰已开启 · 暂停弹卡"
+            design::DND_STATUS
         } else if self.paused {
-            "GMsg 已暂停 · 从托盘恢复通知"
+            design::PAUSED_STATUS
         } else {
             self.access_state.status()
         }
@@ -903,7 +936,14 @@ impl App {
             self.area = None;
         }
         if self.preview.is_none() {
-            self.preview = Card::new(self.hwnd, self.config, Notice::sample(0), now, true).ok();
+            self.preview = Card::new(
+                self.hwnd,
+                self.config,
+                Notice::sample(0, self.language),
+                now,
+                true,
+            )
+            .ok();
         }
         self.preview_end = if dragging {
             None
@@ -1188,6 +1228,11 @@ impl App {
     }
 
     fn persist(&mut self) {
+        if self.language != self.persisted_language
+            && write_preference(LANGUAGE, self.language as u32)
+        {
+            self.persisted_language = self.language;
+        }
         if let Some(point) = self
             .custom_position
             .filter(|_| self.custom_position != self.persisted_position)
@@ -1209,21 +1254,7 @@ impl App {
             // Save the point before the mode so a first-time write never points to missing data.
             self.persisted_position = Some(point);
         }
-        if self.config == self.persisted {
-            return;
-        }
-        let value = self.config.encode();
-        let status = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                REGISTRY,
-                PREFERENCES,
-                REG_DWORD.0,
-                Some(ptr::from_ref(&value).cast()),
-                size_of::<u32>() as u32,
-            )
-        };
-        if status == ERROR_SUCCESS {
+        if self.config != self.persisted && write_preference(PREFERENCES, self.config.encode()) {
             self.persisted = self.config;
         }
     }
@@ -1275,24 +1306,26 @@ fn load_app_icon(width: i32, height: i32) -> HICON {
     }
 }
 
-unsafe fn tray_menu(hwnd: HWND, paused: bool) {
+unsafe fn tray_menu(hwnd: HWND, paused: bool, language: Language) {
     let Ok(menu) = CreatePopupMenu() else {
         return;
     };
-    let _ = AppendMenuW(menu, MF_STRING, 1, w!("通知设置"));
-    let _ = AppendMenuW(menu, MF_STRING, 2, w!("发送样张"));
-    let _ = AppendMenuW(
-        menu,
-        MF_STRING,
+    let add = |id, label: Text| {
+        let label = wide(label.get(language));
+        let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(label.as_ptr()));
+    };
+    add(1, design::HEADING);
+    add(2, design::DEMO_LABEL);
+    add(
         3,
         if paused {
-            w!("恢复通知")
+            design::RESUME_LABEL
         } else {
-            w!("暂停通知")
+            design::PAUSE_LABEL
         },
     );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-    let _ = AppendMenuW(menu, MF_STRING, 4, w!("退出"));
+    add(4, design::QUIT_LABEL);
     let mut cursor = POINT::default();
     let _ = GetCursorPos(&mut cursor);
     let _ = SetForegroundWindow(hwnd);
@@ -1371,6 +1404,19 @@ fn read_config() -> Config {
     read_dword(REGISTRY, PREFERENCES)
         .and_then(Config::decode)
         .unwrap_or_default()
+}
+
+fn write_preference(name: PCWSTR, value: u32) -> bool {
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            REGISTRY,
+            name,
+            REG_DWORD.0,
+            Some(ptr::from_ref(&value).cast()),
+            size_of::<u32>() as u32,
+        ) == ERROR_SUCCESS
+    }
 }
 
 fn light_theme(theme: Theme) -> bool {
@@ -1607,13 +1653,13 @@ fn export_media(directory: &Path) -> i32 {
                         place,
                         96,
                         render::CardStyle::new(config, false),
-                        &Notice::sample(sample),
+                        &Notice::sample(sample, Language::Chinese),
                     )?
                     .export(&directory.join(format!("card-{index}-{sample}.bgra")))?;
             }
         }
         let config = Config::default();
-        let mut sample = Notice::sample(0);
+        let mut sample = Notice::sample(0, Language::Chinese);
         sample.app = "Windows PowerShell".into();
         let place = core::placement(config, media_work_area(), 96, 0);
         canvas

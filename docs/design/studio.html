@@ -13,24 +13,24 @@
     <header class="studio-heading">
       <img src="../media/branding/tray.png" alt="" width="40" height="40">
       <div>
-        <h1>GMsg 界面设计预览</h1>
+        <h1 data-copy="title">GMsg 界面设计预览</h1>
       </div>
-      <a href="native.html">看原版截图</a>
+      <a href="native.html" data-copy="original">看原版截图</a>
     </header>
     <p id="build-status" class="build-status" role="status">正在读取 GMsg 源码编译结果…</p>
 
     <div id="studio" hidden>
-      <section aria-label="界面预览" class="preview">
+      <section aria-label="界面预览" data-copy-label="preview" class="preview">
         <div class="desktop">
           <div class="window">
-            <div class="title-bar" aria-label="Windows 标题栏">
+            <div class="title-bar" aria-label="Windows 标题栏" data-copy-label="titleBar">
               <img src="../media/branding/tray.png" alt="" width="16" height="16">
               <span>GMsg</span><span class="caption-buttons" aria-hidden="true">−　□　×</span>
             </div>
             <div class="settings" id="settings" data-part="settings">
               <span class="heading-icon" aria-hidden="true"><span></span></span>
               <button class="heading" id="heading" type="button" data-part="heading"></button>
-              <div class="settings-tabs" role="tablist" aria-label="设置分类">
+              <div class="settings-tabs" role="tablist" aria-label="设置分类" data-copy-label="tabs">
                 <button type="button" id="tab-general" role="tab" aria-controls="page-general" aria-selected="true"></button>
                 <button type="button" id="tab-appearance" role="tab" aria-controls="page-appearance" aria-selected="false" tabindex="-1"></button>
                 <button type="button" id="tab-special" role="tab" aria-controls="page-special" aria-selected="false" tabindex="-1"></button>
@@ -45,6 +45,8 @@
                 <h2 class="page-heading" id="app-heading"></h2>
                 <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
                 <button id="updates" class="native-button" type="button" data-part="updates"></button>
+                <label class="choice-label" id="language-label" for="language"></label>
+                <select class="choice" id="language" data-part="language"></select>
                 <span class="page-surface" id="notification-surface" aria-hidden="true"></span>
                 <h2 class="page-heading" id="notification-heading"></h2>
                 <span class="status-dot" aria-hidden="true"></span>
@@ -82,8 +84,8 @@
             </div>
           </div>
 
-          <div class="card-workspace" id="card-workspace" aria-label="通知样张区域">
-            <div id="card" class="card" data-part="card" role="group" aria-label="通知卡片">
+          <div class="card-workspace" id="card-workspace" aria-label="通知样张区域" data-copy-label="sampleArea">
+            <div id="card" class="card" data-part="card" role="group" aria-label="通知卡片" data-copy-label="card">
               <span class="sample-icon" aria-hidden="true"></span>
               <button class="card-title" id="card-title" data-part="card-title" type="button">示例消息</button>
               <button class="card-body" id="card-body" data-part="card-body" type="button">这是一条用来预览样式的通知。</button>
@@ -94,15 +96,15 @@
           </button>
         </div>
         <div class="scenario">
-          <label for="scenario">设置状态</label>
+          <label for="scenario" data-copy="scenario">设置状态</label>
           <select id="scenario">
-            <option value="portable">便携预览</option><option value="connected">已连接</option>
-            <option value="consent">等你授权</option><option value="waiting">等待 Windows</option>
-            <option value="denied">权限被拒</option><option value="retry">连接失败</option>
+            <option value="portable" data-copy="portable">便携预览</option><option value="connected" data-copy="connected">已连接</option>
+            <option value="consent" data-copy="consent">等你授权</option><option value="waiting" data-copy="waiting">等待 Windows</option>
+            <option value="denied" data-copy="denied">权限被拒</option><option value="retry" data-copy="retry">连接失败</option>
           </select>
-          <button type="button" id="send" disabled>纯文字批注</button>
+          <button type="button" id="send" data-copy="annotation" disabled>纯文字批注</button>
           <span id="annotation-status" role="status"></span>
-          <input id="fallback" aria-label="可复制的纯文字批注" readonly hidden>
+          <input id="fallback" aria-label="可复制的纯文字批注" data-copy-label="copyable" readonly hidden>
         </div>
       </section>
     </div>

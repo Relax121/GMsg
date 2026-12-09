@@ -6,6 +6,7 @@ const settings = byId('settings');
 const card = byId('card');
 const desktop = studio.querySelector('.desktop');
 const workspace = byId('card-workspace');
+const languageMenu = byId('language');
 const themeMenu = byId('theme');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const positionMenu = byId('position');
@@ -18,15 +19,54 @@ const nativeSource = 'src/design.rs';
 const tabs = ['general', 'appearance', 'special'].map(page => byId(`tab-${page}`));
 
 const partNames = {
-  settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', duration: '停留时长滑块',
-  opacity: '背景不透明度滑块', theme: '主题下拉框', density: '排版下拉框', position: '位置下拉框', status: '通知状态提示',
-  demo: '发送样张按钮', access: '通知访问按钮', startup: '开机自启按钮', system: '系统通知设置按钮',
-  updates: '检查更新按钮', card: '通知卡片', 'card-title': '通知卡片标题', 'card-body': '通知卡片正文',
+  settings: ['设置窗口', 'Settings window'],
+  heading: ['通知设置标题', 'Notification settings title'],
+  width: ['卡片宽度滑块', 'Card width slider'],
+  duration: ['停留时长滑块', 'Display time slider'],
+  opacity: ['背景不透明度滑块', 'Background opacity slider'],
+  language: ['语言下拉框', 'Language menu'],
+  theme: ['主题下拉框', 'Theme menu'],
+  density: ['排版下拉框', 'Layout menu'],
+  position: ['位置下拉框', 'Position menu'],
+  status: ['通知状态提示', 'Notification status'],
+  demo: ['发送样张按钮', 'Send sample button'],
+  access: ['通知访问按钮', 'Notification access button'],
+  startup: ['开机自启按钮', 'Auto-start button'],
+  system: ['系统通知设置按钮', 'Windows settings button'],
+  updates: ['检查更新按钮', 'Check for updates button'],
+  card: ['通知卡片', 'Notification card'],
+  'card-title': ['通知卡片标题', 'Card title'],
+  'card-body': ['通知卡片正文', 'Card text'],
+};
+
+const previewCopy = {
+  title: ['GMsg 界面设计预览', 'GMsg design preview'],
+  original: ['看原版截图', 'View original screenshots'],
+  preview: ['界面预览', 'Interface preview'],
+  titleBar: ['Windows 标题栏', 'Windows title bar'],
+  tabs: ['设置分类', 'Settings tabs'],
+  sampleArea: ['通知样张区域', 'Sample notification area'],
+  card: partNames.card,
+  scenario: ['设置状态', 'Preview state'],
+  portable: ['便携预览', 'Portable preview'],
+  connected: ['已连接', 'Connected'],
+  consent: ['等你授权', 'Access needed'],
+  waiting: ['等待 Windows', 'Waiting for Windows'],
+  denied: ['权限被拒', 'Access denied'],
+  retry: ['连接失败', 'Connection failed'],
+  annotation: ['纯文字批注', 'Text-only comment'],
+  copyable: ['可复制的纯文字批注', 'Copyable text-only comment'],
+  loading: ['正在读取 GMsg 源码编译结果…', 'Loading the GMsg build…'],
+  ready: ['已同步到最新编译的 GMsg', 'Synced with the latest GMsg build'],
+  building: ['正在编译 GMsg…', 'Building GMsg…'],
+  oldBuild: ['编译失败。这里仍显示上一次编译成功的版本。', 'Build failed. Showing the last successful build.'],
+  error: ['GMsg 编译失败，请查看预览服务的输出。', 'GMsg failed to build. Check the preview server output.'],
+  offline: ['连接不到 GMsg 设计预览服务。', 'Could not connect to the GMsg preview server.'],
 };
 
 const sliders = [
   ['width', 'WIDTH', value => `${value} DIP`],
-  ['duration', 'DURATION', value => `${(value / 10).toFixed(1)} 秒`],
+  ['duration', 'DURATION', amount => `${(amount / 10).toFixed(1)} ${value('SECONDS_UNIT')}`],
   ['opacity', 'OPACITY', value => `${value}%`],
 ];
 const scenarios = {
@@ -38,6 +78,14 @@ const runtimeValues = new Map();
 let model;
 let revision;
 let startupOn = false;
+let language = 'zh';
+try {
+  if (localStorage.getItem('gmsg-preview-language') === 'en') language = 'en';
+} catch {
+  // The preview can still switch languages when browser storage is unavailable.
+}
+let buildStatus = 'loading';
+let buildVersion = '';
 
 let selectedPart;
 let selectedPosition = '0';
@@ -45,7 +93,27 @@ let customPoint;
 let previewPoint;
 let positionTrigger;
 const customPosition = '5';
-const value = key => model[key];
+const value = key => model[key] ?? model[language][key];
+const translate = pair => pair[language === 'en' ? 1 : 0];
+const copy = key => translate(previewCopy[key]);
+
+function renderBuildStatus() {
+  byId('build-status').textContent = buildStatus === 'ready'
+    ? `${copy('ready')} ${buildVersion}`
+    : copy(buildStatus);
+}
+
+function renderPreviewText() {
+  document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
+  document.title = copy('title');
+  document.querySelectorAll('[data-copy]').forEach(element => {
+    element.textContent = copy(element.dataset.copy);
+  });
+  document.querySelectorAll('[data-copy-label]').forEach(element => {
+    element.setAttribute('aria-label', copy(element.dataset.copyLabel));
+  });
+  renderBuildStatus();
+}
 
 function setBounds(element, bounds) {
   for (const [index, property] of ['left', 'top', 'width', 'height'].entries()) {
@@ -97,7 +165,7 @@ function renderSettings() {
   });
 
   sliders.forEach(([id, name, format], index) => {
-    const [x, y, w, h] = value('TILE_RECT');
+    const [x, y, w, h] = value(id === 'duration' ? 'DURATION_TILE_RECT' : 'TILE_RECT');
     const tile = byId(`${id}-tile`);
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
@@ -105,7 +173,7 @@ function renderSettings() {
     setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
     setBounds(label, value('TILE_LABEL_RECT'));
     setBounds(output, value('TILE_VALUE_RECT'));
-    setBounds(slider, value('TILE_TRACK_RECT'));
+    setBounds(slider, value(id === 'duration' ? 'DURATION_TRACK_RECT' : 'TILE_TRACK_RECT'));
     slider.min = value(`MIN_${name}`);
     slider.max = value(`MAX_${name}`);
     slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
@@ -134,6 +202,13 @@ function renderSettings() {
   renderTheme();
   setOptions(byId('density'), [value('DOUBLE_LABEL'), value('SINGLE_LABEL')]);
   setOptions(positionMenu, ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'].map(value));
+  const languageSelection = value('LANGUAGE_SELECT_RECT').slice();
+  languageSelection[3] = value('SELECT_ROW_HEIGHT') + 5;
+  setBounds(languageMenu, languageSelection);
+  setBounds(byId('language-label'), value('LANGUAGE_LABEL_RECT'));
+  byId('language-label').textContent = value('LANGUAGE_LABEL');
+  setOptions(languageMenu, ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value));
+  languageMenu.value = language === 'en' ? '1' : '0';
   setBounds(reposition, value('REPOSITION_RECT'));
   reposition.textContent = value('REPOSITION_LABEL');
   positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
@@ -153,7 +228,8 @@ function renderSettings() {
   const startup = byId('startup');
   setBounds(startup, value('STARTUP_RECT'));
   const startupState = document.createElement('small');
-  startupState.textContent = scenario === 'portable' ? '安装后可用' : startupOn ? '开' : '关';
+  const startupText = scenario === 'portable' ? 'STARTUP_UNAVAILABLE' : startupOn ? 'STARTUP_ON' : 'STARTUP_OFF';
+  startupState.textContent = value(startupText);
   startup.classList.toggle('on', scenario !== 'portable' && startupOn);
   startup.replaceChildren(value('STARTUP_LABEL'), startupState);
   const version = settings.querySelector('.version');
@@ -175,7 +251,8 @@ function renderCard() {
   card.classList.toggle('low-opacity', opacity < 80);
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
   byId('card-body').style.fontSize = `${value(`${variant}_BODY_FONT`)}px`;
-  byId('card-title').textContent = single ? '示例消息' : '示例应用 · 示例消息';
+  byId('card-title').textContent = single ? value('SAMPLE_TITLE') : `${value('SAMPLE_APP')} · ${value('SAMPLE_TITLE')}`;
+  byId('card-body').textContent = value('SAMPLE_BODY');
   placeCard();
 }
 
@@ -250,6 +327,19 @@ sliders.forEach(([id, , format]) => {
   });
 });
 byId('density').addEventListener('change', renderCard);
+languageMenu.addEventListener('change', () => {
+  language = languageMenu.value === '1' ? 'en' : 'zh';
+  try {
+    localStorage.setItem('gmsg-preview-language', language);
+  } catch {
+    // The selection still applies to the open preview.
+  }
+  renderPreviewText();
+  renderSettings();
+  renderCard();
+  feedback.textContent = '';
+  fallback.hidden = true;
+});
 themeMenu.addEventListener('change', renderTheme);
 systemTheme.addEventListener('change', () => {
   if (model) renderTheme();
@@ -327,10 +417,14 @@ function previewValue(part) {
   if (slider) {
     const [id, name, format] = slider;
     const current = Number(byId(id + '-slider').value);
-    return '当前预览 ' + format(current) + '，源码默认 ' + format(value('DEFAULT_' + name)) + '。';
+    const defaultValue = format(value('DEFAULT_' + name));
+    return language === 'en'
+      ? ` Preview: ${format(current)}. Default: ${defaultValue}.`
+      : `当前预览 ${format(current)}，源码默认 ${defaultValue}。`;
   }
-  if (['theme', 'density', 'position'].includes(part)) {
-    return '当前选项为「' + byId(part).selectedOptions[0].textContent + '」。';
+  if (['language', 'theme', 'density', 'position'].includes(part)) {
+    const selected = byId(part).selectedOptions[0].textContent;
+    return language === 'en' ? ` Selected: ${selected}.` : `当前选项为「${selected}」。`;
   }
   return '';
 }
@@ -338,33 +432,34 @@ function previewValue(part) {
 send.addEventListener('click', async () => {
   if (!selectedPart) return;
   const part = selectedPart.dataset.part;
-  const name = partNames[part];
+  const name = translate(partNames[part]);
+  const initialComment = language === 'en' ? `I'd like to change the GMsg ${name}.` : `我想修改 GMsg 的「${name}」。`;
   const preview = previewValue(part);
   const annotation = document.oai?.annotation;
   if (typeof annotation?.request === 'function') {
     try {
       const result = annotation.request(selectedPart, {
         omitScreenshot: true,
-        initialComment: '我想修改 GMsg 的「' + name + '」。',
+        initialComment,
         metadata: { component: name, source: nativeSource, preview },
       });
       if (result?.accepted) {
-        feedback.textContent = '请写下改法，再随聊天发出。';
+        feedback.textContent = translate(['请写下改法，再随聊天发出。', 'Describe the change, then send it in the chat.']);
         return;
       }
     } catch {
       // Browser permissions can prevent an annotation request.
     }
   }
-  fallback.value = '我想修改 GMsg 的「' + name + '」。' + preview;
+  fallback.value = initialComment + preview;
   try {
     await navigator.clipboard.writeText(fallback.value);
-    feedback.textContent = '已复制。粘贴到聊天后写下改法。';
+    feedback.textContent = translate(['已复制。粘贴到聊天后写下改法。', 'Copied. Paste it into the chat and describe your change.']);
   } catch {
     fallback.hidden = false;
     fallback.focus();
     fallback.select();
-    feedback.textContent = '按 Ctrl+C 复制部件名。';
+    feedback.textContent = translate(['按 Ctrl+C 复制部件名。', 'Press Ctrl+C to copy the component name.']);
   }
 });
 
@@ -382,16 +477,19 @@ async function refreshSource() {
       byId('density').value = '1';
       renderCard();
     }
-    byId('build-status').textContent = {
-      ready: `已同步到最新编译的 GMsg ${snapshot.values?.version ?? ''}`,
-      building: '正在编译 GMsg…',
-      error: model ? '编译失败。这里仍显示上一次编译成功的版本。' : 'GMsg 编译失败，请查看预览服务的输出。',
-    }[snapshot.status] ?? '正在等候 GMsg 编译结果…';
+    buildStatus = {
+      ready: 'ready',
+      building: 'building',
+      error: model ? 'oldBuild' : 'error',
+    }[snapshot.status] ?? 'loading';
+    buildVersion = snapshot.values?.version ?? '';
   } catch {
-    byId('build-status').textContent = '连接不到 GMsg 设计预览服务。';
+    buildStatus = 'offline';
   } finally {
+    renderBuildStatus();
     setTimeout(refreshSource, 1500);
   }
 }
 
+renderPreviewText();
 refreshSource();

@@ -459,7 +459,7 @@ mod tests {
             width: config.width,
             height: config.height(),
         };
-        let sample = Notice::sample(0);
+        let sample = Notice::sample(0, design::Language::Chinese);
         let canvas = Canvas::new()?;
         let bitmap = Bitmap::new(place.width, place.height)?;
         // Above the text and inside the card, the pixel is only background.

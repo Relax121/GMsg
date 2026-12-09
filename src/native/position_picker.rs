@@ -13,6 +13,7 @@ use super::{
 };
 use crate::core::{self, Anchor, Config, Point, Rect};
 use crate::design;
+use crate::design::Language;
 
 pub(super) const CLASS: PCWSTR = w!("GMsg.PositionPicker");
 pub(super) const CLOSED: u32 = WM_APP + 20;
@@ -22,16 +23,18 @@ pub(super) unsafe fn show(
     config: Config,
     saved_position: Option<Point>,
     light: bool,
+    language: Language,
 ) -> Result<HWND> {
     let mut cursor = POINT::default();
     let opening_pointer = GetCursorPos(&mut cursor).ok().map(|()| Point {
         x: cursor.x,
         y: cursor.y,
     });
+    let title = wide(design::POSITION_PICK_TITLE.get(language));
     let window = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         CLASS,
-        w!("GMsg · 选择位置"),
+        PCWSTR(title.as_ptr()),
         WS_POPUP,
         GetSystemMetrics(SM_XVIRTUALSCREEN),
         GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -44,7 +47,7 @@ pub(super) unsafe fn show(
     )?;
     let create_preview = || -> Result<Preview> {
         SetLayeredWindowAttributes(window, COLORREF(0), 155, LWA_ALPHA)?;
-        let mut preview = Preview::new(window, config, light, opening_pointer)?;
+        let mut preview = Preview::new(window, config, light, opening_pointer, language)?;
         let position = saved_position.filter(|_| config.anchor == Anchor::Custom);
         let monitor = position.map_or_else(|| active_monitor(owner), monitor_at);
         preview.display(monitor, position)?;
@@ -74,6 +77,7 @@ struct Preview {
     canvas: render::Canvas,
     config: Config,
     style: render::CardStyle,
+    language: Language,
     area: Option<(HMONITOR, Rect, u32)>,
     rendered: Option<(i32, i32, u32)>,
     last_pointer: Option<Point>,
@@ -85,12 +89,14 @@ impl Preview {
         config: Config,
         light: bool,
         last_pointer: Option<Point>,
+        language: Language,
     ) -> Result<Self> {
         let canvas = render::Canvas::new()?;
+        let title = wide(design::POSITION_PREVIEW_TITLE.get(language));
         let window = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
             render::CLASS,
-            w!("GMsg · 位置预览"),
+            PCWSTR(title.as_ptr()),
             WS_POPUP,
             0,
             0,
@@ -106,6 +112,7 @@ impl Preview {
             canvas,
             config,
             style: render::CardStyle::new(config, light),
+            language,
             area: None,
             rendered: None,
             last_pointer,
@@ -142,7 +149,7 @@ impl Preview {
             }
         } else {
             self.canvas
-                .paint(place, dpi, self.style, &Notice::sample(0))?
+                .paint(place, dpi, self.style, &Notice::sample(0, self.language))?
                 .present(self.window, place.x, place.y, 255)?;
             self.rendered = Some(key);
         }
@@ -204,6 +211,10 @@ pub(super) unsafe extern "system" fn procedure(
             }
         }
         WM_PAINT => {
+            let preview = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Preview;
+            let language = preview
+                .as_ref()
+                .map_or(Language::default(), |preview| preview.language);
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
             let brush = HBRUSH(GetStockObject(BLACK_BRUSH).0);
@@ -239,7 +250,7 @@ pub(super) unsafe extern "system" fn procedure(
                 let previous = SelectObject(dc, font);
                 DrawTextW(
                     dc,
-                    &mut wide(design::POSITION_PICK_HINT),
+                    &mut wide(design::POSITION_PICK_HINT.get(language)),
                     &mut hint,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
                 );

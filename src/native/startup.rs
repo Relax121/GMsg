@@ -9,6 +9,7 @@ use windows::{
 };
 
 use super::STARTUP_READY;
+use crate::design::{self, Text};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
@@ -30,13 +31,13 @@ impl State {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Text {
         match self {
-            Self::Unavailable => "开机自启（安装版可用）",
-            Self::Off => "开机自启（关）",
-            Self::On => "开机自启（开）",
-            Self::Managed => "开机自启（由 Windows 管理）",
-            Self::Checking => "开机自启（读取中）",
+            Self::Unavailable => design::STARTUP_UNAVAILABLE,
+            Self::Off => design::STARTUP_OFF,
+            Self::On => design::STARTUP_ON,
+            Self::Managed => design::STARTUP_MANAGED,
+            Self::Checking => design::STARTUP_CHECKING,
         }
     }
 }

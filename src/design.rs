@@ -1,4 +1,34 @@
 // Values shared by the native interface and the browser's design preview.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Language {
+    #[default]
+    Chinese = 0,
+    English = 1,
+}
+
+impl Language {
+    pub fn from_setting(setting: usize) -> Self {
+        if setting == Self::English as usize {
+            Self::English
+        } else {
+            Self::Chinese
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Text(pub &'static str, pub &'static str);
+
+impl Text {
+    pub fn get(self, language: Language) -> &'static str {
+        match language {
+            Language::Chinese => self.0,
+            Language::English => self.1,
+        }
+    }
+}
+
 macro_rules! design_values {
     (
         integers { $($int:ident = $int_value:literal;)* }
@@ -6,7 +36,7 @@ macro_rules! design_values {
         fonts { $($font:ident = $font_value:literal;)* }
         colors { $($color:ident = [$light:literal, $dark:literal];)* }
         bounds { $($rect:ident = $rect_value:expr;)* }
-        labels { $($label:ident = $label_value:literal;)* }
+        labels { $($label:ident = [$zh:literal, $en:literal];)* }
     ) => {
         $(pub const $int: i32 = $int_value;)*
         $(pub const $decimal: f32 = $decimal_value;)*
@@ -21,7 +51,7 @@ macro_rules! design_values {
             if light { &LIGHT } else { &DARK }
         }
         $(pub const $rect: [i32; 4] = $rect_value;)*
-        $(pub const $label: &str = $label_value;)*
+        $(pub const $label: Text = Text($zh, $en);)*
 
         #[cfg(windows)]
         pub fn export(path: &std::path::Path) -> std::io::Result<()> {
@@ -33,7 +63,15 @@ macro_rules! design_values {
             $(write!(output, ",\"{}\":{}", stringify!($decimal), $decimal)?;)*
             $(write!(output, ",\"{}\":{}", stringify!($font), json_string($font_value))?;)*
             $(write!(output, ",\"{}\":{:?}", stringify!($rect), $rect)?;)*
-            $(write!(output, ",\"{}\":{}", stringify!($label), json_string($label))?;)*
+            for (name, language) in [("zh", Language::Chinese), ("en", Language::English)] {
+                write!(output, ",\"{name}\":{{")?;
+                let entries = [$((stringify!($label), $label.get(language)),)*];
+                for (index, (key, text)) in entries.into_iter().enumerate() {
+                    let separator = if index == 0 { "" } else { "," };
+                    write!(output, "{separator}\"{key}\":{}", json_string(text))?;
+                }
+                write!(output, "}}")?;
+            }
             for (name, palette) in [("light", &LIGHT), ("dark", &DARK)] {
                 write!(output, ",\"{name}\":{{")?;
                 let entries = [$((stringify!($color), palette.$color),)*];
@@ -112,19 +150,23 @@ design_values! {
         card_shadow = [0xfffdfa, 0x161820];
     }
     bounds {
-        HEADING_RECT = [80, 23, 200, 42];
+        HEADING_RECT = [80, 23, 350, 42];
         HEADING_ICON_RECT = [24, 23, 42, 42];
         TAB_RECT = [24, 80, 164, 36];
         TILE_RECT = [24, 132, 248, 106];
+        DURATION_TILE_RECT = [24, 132, 160, 106];
         TILE_LABEL_RECT = [15, 14, 134, 21];
         TILE_VALUE_RECT = [15, 37, 134, 38];
         TILE_TRACK_RECT = [12, 72, 224, 25];
+        DURATION_TRACK_RECT = [12, 72, 136, 25];
         CHOICE_GROUP_RECT = [24, 250, 512, 80];
         CHOICE_LABEL_RECT = [40, 260, 152, 20];
         SELECT_RECT = [40, 282, 152, 224];
         REPOSITION_RECT = [400, 332, 120, 29];
-        APP_SECTION_RECT = [288, 132, 248, 106];
-        APP_HEADING_RECT = [304, 139, 210, 21];
+        APP_SECTION_RECT = [200, 132, 336, 106];
+        APP_HEADING_RECT = [216, 139, 208, 21];
+        LANGUAGE_LABEL_RECT = [216, 200, 74, 26];
+        LANGUAGE_SELECT_RECT = [298, 198, 222, 125];
         NOTIFICATION_SECTION_RECT = [24, 250, 512, 105];
         NOTIFICATION_HEADING_RECT = [40, 258, 327, 21];
         SAMPLE_SECTION_RECT = [24, 132, 512, 92];
@@ -134,51 +176,71 @@ design_values! {
         STATUS_RECT = [56, 281, 328, 24];
         DEMO_RECT = [40, 170, 108, 36];
         ACCESS_RECT = [400, 281, 120, 34];
-        STARTUP_RECT = [304, 163, 170, 31];
-        SYSTEM_NOTIFICATIONS_RECT = [40, 312, 132, 33];
-        UPDATES_RECT = [304, 200, 104, 30];
+        STARTUP_RECT = [216, 163, 170, 31];
+        SYSTEM_NOTIFICATIONS_RECT = [40, 312, 176, 33];
+        UPDATES_RECT = [397, 163, 123, 31];
         VERSION_RECT = [458, 374, 78, 26];
     }
     labels {
-        HEADING = "通知设置";
-        GENERAL_LABEL = "通用";
-        APPEARANCE_LABEL = "外观";
-        GMSG_LABEL = "GMsg 专属";
-        APP_SECTION_LABEL = "应用";
-        NOTIFICATION_SECTION_LABEL = "Windows 通知";
-        SAMPLE_SECTION_LABEL = "样张";
-        WIDTH_LABEL = "卡片宽度";
-        DURATION_LABEL = "停留时长";
-        OPACITY_LABEL = "背景不透明度";
-        THEME_LABEL = "主题";
-        THEME_SYSTEM = "跟随系统";
-        THEME_LIGHT = "浅色";
-        THEME_DARK = "深色";
-        DENSITY_LABEL = "排版";
-        POSITION_LABEL = "位置";
-        DOUBLE_LABEL = "紧凑双行";
-        SINGLE_LABEL = "极简单行";
-        BOTTOM_RIGHT = "右下角";
-        BOTTOM_LEFT = "左下角";
-        TOP_RIGHT = "右上角";
-        TOP_LEFT = "左上角";
-        TOP_CENTER = "顶部居中";
-        CUSTOM_LABEL = "自定义…";
-        REPOSITION_LABEL = "重新选择位置";
-        POSITION_PICK_HINT = "移动鼠标预览，点击确认，按 Esc 取消";
-        DEMO_LABEL = "发送样张";
-        STARTUP_LABEL = "开机自启";
-        SYSTEM_NOTIFICATIONS_LABEL = "系统通知设置";
-        UPDATES_LABEL = "检查更新";
-        PREVIEW_STATUS = "便携预览 · 安装后可读取通知";
-        CONNECTED_STATUS = "已连接 Windows 系统通知";
-        CONSENT_STATUS = "请允许 GMsg 读取 Windows 通知";
-        DENIED_STATUS = "请在 Windows 设置中允许通知访问";
-        WAITING_STATUS = "正在等待 Windows 通知访问权限…";
-        RETRY_STATUS = "暂时无法连接 Windows 通知服务";
-        CONSENT_BUTTON = "通知访问";
-        DENIED_BUTTON = "通知权限设置";
-        RETRY_BUTTON = "重试连接";
+        HEADING = ["通知设置", "Notification settings"];
+        GENERAL_LABEL = ["通用", "General"];
+        APPEARANCE_LABEL = ["外观", "Appearance"];
+        GMSG_LABEL = ["GMsg 专属", "GMsg"];
+        APP_SECTION_LABEL = ["应用", "App"];
+        NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
+        SAMPLE_SECTION_LABEL = ["样张", "Sample"];
+        WIDTH_LABEL = ["卡片宽度", "Card width"];
+        DURATION_LABEL = ["停留时长", "Display time"];
+        OPACITY_LABEL = ["背景不透明度", "Background opacity"];
+        THEME_LABEL = ["主题", "Theme"];
+        THEME_SYSTEM = ["跟随系统", "Follow system"];
+        THEME_LIGHT = ["浅色", "Light"];
+        THEME_DARK = ["深色", "Dark"];
+        DENSITY_LABEL = ["排版", "Layout"];
+        POSITION_LABEL = ["位置", "Position"];
+        DOUBLE_LABEL = ["紧凑双行", "Two lines"];
+        SINGLE_LABEL = ["极简单行", "Single line"];
+        BOTTOM_RIGHT = ["右下角", "Bottom right"];
+        BOTTOM_LEFT = ["左下角", "Bottom left"];
+        TOP_RIGHT = ["右上角", "Top right"];
+        TOP_LEFT = ["左上角", "Top left"];
+        TOP_CENTER = ["顶部居中", "Top center"];
+        CUSTOM_LABEL = ["自定义…", "Custom…"];
+        REPOSITION_LABEL = ["重新选择位置", "Set position"];
+        POSITION_PICK_HINT = ["移动鼠标预览，点击确认，按 Esc 取消", "Move to preview. Click to confirm or press Esc to cancel."];
+        DEMO_LABEL = ["发送样张", "Send sample"];
+        STARTUP_LABEL = ["开机自启", "Auto-start"];
+        SYSTEM_NOTIFICATIONS_LABEL = ["系统通知设置", "Windows settings"];
+        UPDATES_LABEL = ["检查更新", "Check for updates"];
+        PREVIEW_STATUS = ["便携预览 · 安装后可读取通知", "Portable preview · Install to read notifications"];
+        CONNECTED_STATUS = ["已连接 Windows 系统通知", "Connected to Windows notifications"];
+        CONSENT_STATUS = ["请允许 GMsg 读取 Windows 通知", "Allow GMsg to read Windows notifications"];
+        DENIED_STATUS = ["请在 Windows 设置中允许通知访问", "Allow notification access in Windows Settings"];
+        WAITING_STATUS = ["正在等待 Windows 通知访问权限…", "Waiting for notification access…"];
+        RETRY_STATUS = ["暂时无法连接 Windows 通知服务", "Couldn't connect to Windows notifications"];
+        CONSENT_BUTTON = ["通知访问", "Allow access"];
+        DENIED_BUTTON = ["通知权限设置", "Open permissions"];
+        RETRY_BUTTON = ["重试连接", "Try again"];
+        LANGUAGE_LABEL = ["语言", "Language"];
+        CHINESE_LABEL = ["简体中文", "Simplified Chinese"];
+        ENGLISH_LABEL = ["English", "English"];
+        STARTUP_ON = ["开", "On"];
+        STARTUP_OFF = ["关", "Off"];
+        STARTUP_UNAVAILABLE = ["安装后可用", "Install first"];
+        STARTUP_MANAGED = ["系统管理", "Managed"];
+        STARTUP_CHECKING = ["读取中", "Checking"];
+        SECONDS_UNIT = ["秒", "s"];
+        DND_STATUS = ["Windows 勿扰已开启 · 暂停弹卡", "Windows Do Not Disturb is on · Cards paused"];
+        PAUSED_STATUS = ["GMsg 已暂停 · 从托盘恢复通知", "GMsg is paused · Resume from the system tray"];
+        RESUME_LABEL = ["恢复通知", "Resume notifications"];
+        PAUSE_LABEL = ["暂停通知", "Pause notifications"];
+        QUIT_LABEL = ["退出", "Quit"];
+        LINK_ERROR = ["Windows 无法打开此页面。", "Windows couldn't open this page."];
+        POSITION_PICK_TITLE = ["选择位置", "Choose a position"];
+        POSITION_PREVIEW_TITLE = ["位置预览", "Position preview"];
+        SAMPLE_APP = ["示例应用", "Example app"];
+        SAMPLE_TITLE = ["示例消息", "Sample message"];
+        SAMPLE_BODY = ["这是一条用来预览样式的通知。", "This notification previews your card settings."];
     }
 }
 
