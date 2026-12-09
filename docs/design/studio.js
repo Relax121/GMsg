@@ -8,6 +8,7 @@ const send = byId('send');
 const feedback = byId('annotation-status');
 const fallback = byId('fallback');
 const nativeSource = 'src/design.rs';
+const tabs = ['general', 'appearance', 'special'].map(page => byId(`tab-${page}`));
 
 const partNames = {
   settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', duration: '停留时长滑块',
@@ -66,6 +67,11 @@ function renderSettings() {
   setBounds(settings.querySelector('.heading-icon'), [24, 23, 42, 42]);
   setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
+  const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
+  tabs.forEach((tab, index) => {
+    setBounds(tab, offset(value('TAB_RECT'), index * value('TAB_STEP'), 0));
+    tab.textContent = value(tabLabels[index]);
+  });
 
   sliders.forEach(([id, name, format], index) => {
     const [x, y, w, h] = value('TILE_RECT');
@@ -74,7 +80,7 @@ function renderSettings() {
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
     tile.style.setProperty('--slider-color', value(`${name}_ACCENT`));
-    setBounds(tile, [x + index * value('TILE_STEP'), y, w, h]);
+    setBounds(tile, [x + (index === 2 ? value('TILE_STEP') : 0), y, w, h]);
     setBounds(label, value('TILE_LABEL_RECT'));
     setBounds(output, value('TILE_VALUE_RECT'));
     setBounds(slider, value('TILE_TRACK_RECT'));
@@ -85,7 +91,13 @@ function renderSettings() {
     output.textContent = format(Number(slider.value));
   });
 
-  setBounds(settings.querySelector('.choice-surface'), value('CHOICE_GROUP_RECT'));
+  setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
+  for (const [id, label] of [['app', 'APP'], ['notification', 'NOTIFICATION'], ['sample', 'SAMPLE']]) {
+    setBounds(byId(`${id}-surface`), value(`${label}_SECTION_RECT`));
+    const heading = byId(`${id}-heading`);
+    setBounds(heading, value(`${label}_HEADING_RECT`));
+    heading.textContent = value(`${label}_SECTION_LABEL`);
+  }
   setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
   setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
   for (const [index, id] of ['density', 'position'].entries()) {
@@ -150,9 +162,36 @@ function selectPart(target) {
   fallback.hidden = true;
 }
 
+function selectPage(tab) {
+  for (const item of tabs) {
+    const selected = item === tab;
+    item.setAttribute('aria-selected', selected);
+    item.tabIndex = selected ? 0 : -1;
+    byId(item.getAttribute('aria-controls')).hidden = !selected;
+  }
+  if (selectedPart?.closest('.settings-page')?.hidden) selectPart(null);
+}
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectPage(tab));
+  tab.addEventListener('keydown', event => {
+    const destination = {
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (destination === undefined) return;
+    event.preventDefault();
+    selectPage(tabs[destination]);
+    tabs[destination].focus();
+  });
+});
+
 const desktop = studio.querySelector('.desktop');
 for (const eventType of ['click', 'focusin']) {
   desktop.addEventListener(eventType, event => {
+    if (event.target.closest('[role="tab"]')) return;
     const part = event.target.closest('[data-part]');
     if (part) selectPart(part);
   });
@@ -171,6 +210,7 @@ for (const id of ['density', 'position']) {
 }
 byId('scenario').addEventListener('change', () => {
   renderSettings();
+  selectPage(tabs[0]);
   if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
 byId('startup').addEventListener('click', () => {

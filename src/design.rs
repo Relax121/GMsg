@@ -50,7 +50,8 @@ design_values! {
         SETTINGS_FONT = 14;
         VALUE_FONT = 26;
         HEADING_FONT = 22;
-        TILE_STEP = 175;
+        TILE_STEP = 264;
+        TAB_STEP = 174;
         CHOICE_STEP = 246;
         SELECT_ROW_HEIGHT = 29;
     }
@@ -81,25 +82,38 @@ design_values! {
     }
     bounds {
         HEADING_RECT = [80, 23, 200, 42];
-        TILE_RECT = [24, 82, 162, 113];
+        TAB_RECT = [24, 80, 164, 36];
+        TILE_RECT = [24, 132, 248, 106];
         TILE_LABEL_RECT = [15, 14, 134, 21];
         TILE_VALUE_RECT = [15, 37, 134, 38];
-        TILE_TRACK_RECT = [12, 75, 138, 25];
-        CHOICE_GROUP_RECT = [24, 207, 512, 80];
-        CHOICE_LABEL_RECT = [40, 222, 233, 20];
-        SELECT_RECT = [40, 245, 234, 188];
-        DIVIDER_RECT = [24, 298, 512, 1];
-        STATUS_DOT_RECT = [24, 322, 10, 10];
-        STATUS_RECT = [42, 318, 245, 38];
-        DEMO_RECT = [304, 309, 108, 36];
-        ACCESS_RECT = [424, 309, 112, 36];
-        STARTUP_RECT = [24, 359, 170, 34];
-        SYSTEM_NOTIFICATIONS_RECT = [206, 359, 126, 34];
-        UPDATES_RECT = [344, 359, 104, 34];
-        VERSION_RECT = [458, 359, 78, 34];
+        TILE_TRACK_RECT = [12, 72, 224, 25];
+        CHOICE_GROUP_RECT = [24, 250, 512, 80];
+        CHOICE_LABEL_RECT = [40, 260, 233, 20];
+        SELECT_RECT = [40, 282, 234, 188];
+        APP_SECTION_RECT = [288, 132, 248, 106];
+        APP_HEADING_RECT = [304, 139, 210, 21];
+        NOTIFICATION_SECTION_RECT = [24, 250, 512, 105];
+        NOTIFICATION_HEADING_RECT = [40, 258, 327, 21];
+        SAMPLE_SECTION_RECT = [24, 132, 512, 92];
+        SAMPLE_HEADING_RECT = [40, 141, 328, 21];
+        DIVIDER_RECT = [24, 367, 512, 1];
+        STATUS_DOT_RECT = [40, 288, 10, 10];
+        STATUS_RECT = [56, 281, 328, 24];
+        DEMO_RECT = [40, 170, 108, 36];
+        ACCESS_RECT = [400, 281, 120, 34];
+        STARTUP_RECT = [304, 163, 170, 31];
+        SYSTEM_NOTIFICATIONS_RECT = [40, 312, 132, 33];
+        UPDATES_RECT = [304, 200, 104, 30];
+        VERSION_RECT = [458, 374, 78, 26];
     }
     labels {
         HEADING = "通知设置";
+        GENERAL_LABEL = "通用";
+        APPEARANCE_LABEL = "外观";
+        GMSG_LABEL = "GMsg 专属";
+        APP_SECTION_LABEL = "应用";
+        NOTIFICATION_SECTION_LABEL = "Windows 通知";
+        SAMPLE_SECTION_LABEL = "样张";
         WIDTH_LABEL = "卡片宽度";
         DURATION_LABEL = "停留时长";
         OPACITY_LABEL = "背景不透明度";

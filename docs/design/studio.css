@@ -46,11 +46,15 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .caption-buttons { margin-left: auto; color: #a8b2c4; }
 .settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); }
 .settings button { color: inherit; }
-.settings :is(.heading-icon, .heading, .tile, .choice-surface, .choice-label, .choice, .divider, .status-dot, .native-status, .native-button, .version), .tile :is(label, output, input) { position: absolute; }
+.settings :is(.heading-icon, .heading, .settings-tabs button, .tile, .page-heading, .page-surface, .choice-label, .choice, .divider, .status-dot, .native-status, .native-button, .version), .tile :is(label, output, input) { position: absolute; }
+.settings-tabs, .settings-page { display: contents; }
+.settings-tabs button { background: var(--field); color: var(--muted); border: 1px solid var(--edge); border-radius: 9px; }
+.settings-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); border-color: var(--width-accent); }
+.page-heading { align-content: center; margin: 0; font-size: inherit; font-weight: 600; }
 .heading-icon { display: grid; place-items: center; border-radius: 30%; background: #2a4165; color: var(--width-accent); }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
 .heading { font-size: var(--heading-font); font-weight: 600; }
-.tile, .choice-surface, .native-button { background: var(--surface); border: 1px solid var(--edge); border-radius: 9px; }
+.tile, .page-surface, .native-button { background: var(--surface); border: 1px solid var(--edge); border-radius: 9px; }
 .tile label, .tile output, .choice-label, .native-status, .version { align-content: center; }
 .tile label, .choice-label, .native-status, .version { color: var(--muted); }
 .tile output { color: var(--slider-color); font-size: var(--value-font); font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; }

@@ -158,11 +158,18 @@ def exercise(binary):
         access = get_control(panel, 120)
         assert access and not is_visible(access), "Portable preview should hide notification access"
         demo = get_control(panel, 121)
-        assert demo and is_visible(demo), "Missing sample button"
-        assert window_rect(demo).right < window_rect(access).left, "Sample button must be left of access"
+        width = get_control(panel, 100)
+        duration = get_control(panel, 101)
+        assert duration and is_visible(duration), "General should show the duration slider"
+        assert demo and not is_visible(demo), "General should hide the sample button"
+        assert width and not is_visible(width), "General should hide appearance controls"
+        assert post(panel, 0x0111, 132, 0), "Could not open the GMsg page"
+        wait_for(lambda: is_visible(demo) and not is_visible(duration) and not is_visible(width), "GMsg page")
+        assert post(panel, 0x0111, 131, 0), "Could not open Appearance"
+        wait_for(lambda: is_visible(width) and not is_visible(duration) and not is_visible(demo), "Appearance page")
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
-        slider = get_control(panel, 100)
+        slider = width
         assert slider and post(panel, 0x0114, 5, slider), "Could not start a width slider preview"
         preview = wait_for(visible_cards, "slider preview")[0]
         assert get_style(preview, -20) & 0x20, "The settings preview is not click-through"
@@ -192,7 +199,8 @@ def exercise(binary):
             "cold_idle": cold_memory, "three_sample_cards": active_memory, "warm_idle": warm_memory,
             "settings_visible": panel_memory, "cpu_ms_during_three_seconds_idle": idle_cpu_ms,
             "no_focus_steal": True, "required_styles": True, "stack_push": True, "stack_limit": 3,
-            "right_click": True, "slider_preview": True, "settings_destroyed": True, "clean_exit": True,
+            "right_click": True, "settings_pages": True, "slider_preview": True,
+            "settings_destroyed": True, "clean_exit": True,
         }
     finally:
         if process.poll() is None:

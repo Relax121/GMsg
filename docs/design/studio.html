@@ -30,34 +30,51 @@
             <div class="settings" id="settings" data-part="settings">
               <span class="heading-icon" aria-hidden="true">▰</span>
               <button class="heading" id="heading" type="button" data-part="heading"></button>
-              <div class="tile" id="width-tile" data-part="width">
-                <label for="width-slider" id="width-label"></label>
-                <output id="width-value" for="width-slider"></output>
-                <input type="range" id="width-slider" step="1">
+              <div class="settings-tabs" role="tablist" aria-label="设置分类">
+                <button type="button" id="tab-general" role="tab" aria-controls="page-general" aria-selected="true"></button>
+                <button type="button" id="tab-appearance" role="tab" aria-controls="page-appearance" aria-selected="false" tabindex="-1"></button>
+                <button type="button" id="tab-special" role="tab" aria-controls="page-special" aria-selected="false" tabindex="-1"></button>
               </div>
-              <div class="tile" id="duration-tile" data-part="duration">
-                <label for="duration-slider" id="duration-label"></label>
-                <output id="duration-value" for="duration-slider"></output>
-                <input type="range" id="duration-slider" step="1">
+              <div id="page-general" class="settings-page" role="tabpanel" aria-labelledby="tab-general">
+                <div class="tile" id="duration-tile" data-part="duration">
+                  <label for="duration-slider" id="duration-label"></label>
+                  <output id="duration-value" for="duration-slider"></output>
+                  <input type="range" id="duration-slider" step="1">
+                </div>
+                <span class="page-surface" id="app-surface" aria-hidden="true"></span>
+                <h2 class="page-heading" id="app-heading"></h2>
+                <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
+                <button id="updates" class="native-button" type="button" data-part="updates"></button>
+                <span class="page-surface" id="notification-surface" aria-hidden="true"></span>
+                <h2 class="page-heading" id="notification-heading"></h2>
+                <span class="status-dot" aria-hidden="true"></span>
+                <button id="native-status" class="native-status" type="button" data-part="status"></button>
+                <button id="access" class="native-button" type="button" data-part="access" hidden></button>
+                <button id="system" class="native-button" type="button" data-part="system"></button>
               </div>
-              <div class="tile" id="opacity-tile" data-part="opacity">
-                <label for="opacity-slider" id="opacity-label"></label>
-                <output id="opacity-value" for="opacity-slider"></output>
-                <input type="range" id="opacity-slider" step="1">
+              <div id="page-appearance" class="settings-page" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+                <div class="tile" id="width-tile" data-part="width">
+                  <label for="width-slider" id="width-label"></label>
+                  <output id="width-value" for="width-slider"></output>
+                  <input type="range" id="width-slider" step="1">
+                </div>
+                <div class="tile" id="opacity-tile" data-part="opacity">
+                  <label for="opacity-slider" id="opacity-label"></label>
+                  <output id="opacity-value" for="opacity-slider"></output>
+                  <input type="range" id="opacity-slider" step="1">
+                </div>
+                <span class="page-surface" id="choice-surface" aria-hidden="true"></span>
+                <label class="choice-label" id="density-label" for="density"></label>
+                <select class="choice" id="density" data-part="density"></select>
+                <label class="choice-label" id="position-label" for="position"></label>
+                <select class="choice" id="position" data-part="position"></select>
               </div>
-              <span class="choice-surface" aria-hidden="true"></span>
-              <label class="choice-label" id="density-label" for="density"></label>
-              <select class="choice" id="density" data-part="density"></select>
-              <label class="choice-label" id="position-label" for="position"></label>
-              <select class="choice" id="position" data-part="position"></select>
+              <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special" hidden>
+                <span class="page-surface" id="sample-surface" aria-hidden="true"></span>
+                <h2 class="page-heading" id="sample-heading"></h2>
+                <button id="demo" class="native-button primary" type="button" data-part="demo"></button>
+              </div>
               <span class="divider" aria-hidden="true"></span>
-              <span class="status-dot" aria-hidden="true"></span>
-              <button id="native-status" class="native-status" type="button" data-part="status"></button>
-              <button id="demo" class="native-button primary" type="button" data-part="demo"></button>
-              <button id="access" class="native-button" type="button" data-part="access" hidden></button>
-              <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
-              <button id="system" class="native-button" type="button" data-part="system"></button>
-              <button id="updates" class="native-button" type="button" data-part="updates"></button>
               <span class="version"></span>
             </div>
           </div>
