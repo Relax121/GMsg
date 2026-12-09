@@ -3,12 +3,13 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, E_FAIL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::*,
-        UI::{Input::KeyboardAndMouse::VK_ESCAPE, WindowsAndMessaging::*},
+        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::VK_ESCAPE, WindowsAndMessaging::*},
     },
 };
 
 use super::{
-    active_monitor, instance, listener::Notice, monitor_area, render, wide, POSITION_PICKED,
+    active_monitor, instance, listener::Notice, monitor_area, render, ui_font, wide,
+    POSITION_PICKED,
 };
 use crate::core::{self, Anchor, Config, Point, Rect};
 use crate::design;
@@ -229,14 +230,21 @@ pub(super) unsafe extern "system" fn procedure(
                 };
                 let _ = SetBkMode(dc, TRANSPARENT);
                 let _ = SetTextColor(dc, COLORREF(0x00ffffff));
-                let font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+                let font = ui_font(
+                    design::SETTINGS_FONT,
+                    GetDpiForWindow(hwnd).max(96),
+                    400,
+                    design::UI_TEXT_FACE,
+                );
+                let previous = SelectObject(dc, font);
                 DrawTextW(
                     dc,
                     &mut wide(design::POSITION_PICK_HINT),
                     &mut hint,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
                 );
-                SelectObject(dc, font);
+                SelectObject(dc, previous);
+                let _ = DeleteObject(font);
             }
             let _ = EndPaint(hwnd, &paint);
             return LRESULT(0);

@@ -2,7 +2,7 @@
   color-scheme: dark;
   color: #f3f5f9;
   background: #181b23;
-  font: 15px "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font: 15px system-ui, sans-serif;
   --studio-muted: #c1c8d8;
   --studio-line: #41495a;
   --studio-panel: #222735;
@@ -27,6 +27,13 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .build-status { margin: 16px 0 14px; font-size: 13px; }
 .preview { min-width: 0; border: 1px solid var(--studio-line); border-radius: 12px; background: var(--studio-panel); }
 .preview { overflow: hidden; }
+
+#studio {
+  --font-fallback: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --text-font: -apple-system, BlinkMacSystemFont, var(--windows-text-face, "Segoe UI Variable Text"), var(--font-fallback);
+  --display-font: -apple-system, BlinkMacSystemFont, var(--windows-display-face, "Segoe UI Variable Display"), var(--font-fallback);
+  font-family: var(--text-font);
+}
 
 .desktop {
   position: relative;
@@ -56,7 +63,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
   border-radius: 7px 7px 0 0;
 }
 
-.title-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font: 12px "Segoe UI", sans-serif; color: var(--text); background: var(--banner); }
+.title-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font-size: 12px; color: var(--text); background: var(--banner); }
 .caption-buttons { margin-left: auto; color: var(--muted); }
 .desktop :focus-visible { outline-color: var(--blue); }
 .settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); }
@@ -73,13 +80,13 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .heading-icon span::before { top: 24%; width: 55%; }
 .heading-icon span::after { top: 60%; width: 36%; }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
-.heading { font-size: var(--heading-font); font-weight: 600; }
+.heading { font-family: var(--display-font); font-size: var(--heading-font); font-weight: 600; }
 .tile, .page-surface, .native-button { border: 1px solid var(--edge); border-radius: 12px; }
 .page-surface, .tile { background: var(--surface); }
 #notification-surface { background: var(--notice-surface); }
 .tile label, .tile output, .choice-label, .native-status, .version { align-content: center; }
 .tile label, .choice-label, .native-status, .version { color: var(--muted); }
-.tile output { color: var(--text); font-size: var(--value-font); font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.tile output { color: var(--text); font-size: var(--value-font); font-weight: 600; font-family: var(--display-font); }
 .tile input { appearance: none; margin: 0; padding: 0 4px; background: transparent; }
 .tile input::-webkit-slider-runnable-track {
   height: 1.08cqw;

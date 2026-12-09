@@ -173,6 +173,25 @@ pub fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain([0]).collect()
 }
 
+unsafe fn ui_font(size: i32, dpi: u32, weight: i32, face: PCWSTR) -> HFONT {
+    CreateFontW(
+        -px(size, dpi),
+        0,
+        0,
+        0,
+        weight,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET.0 as u32,
+        0,
+        0,
+        CLEARTYPE_QUALITY.0 as u32,
+        0,
+        face,
+    )
+}
+
 pub fn instance() -> HINSTANCE {
     HINSTANCE(unsafe { GetModuleHandleW(None) }.unwrap_or_default().0)
 }

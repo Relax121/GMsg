@@ -21,9 +21,9 @@ use windows::{
 };
 
 use super::{
-    instance, listener::Notice, position_picker, render, startup, wide, CHANGED, CHECK_UPDATES,
-    CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO,
-    TOGGLE_STARTUP,
+    instance, listener::Notice, position_picker, render, startup, ui_font, wide, CHANGED,
+    CHECK_UPDATES, CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS,
+    SEND_DEMO, TOGGLE_STARTUP,
 };
 use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 pub use crate::design::PREVIEW_STATUS;
@@ -842,29 +842,12 @@ impl Panel {
     }
 
     unsafe fn layout(&self, hwnd: HWND, suggested: Option<&RECT>) {
-        let scale = |value| px(value, self.dpi.get());
-        let font = |size, weight, face| {
-            CreateFontW(
-                -scale(size),
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET.0 as u32,
-                0,
-                0,
-                5,
-                0,
-                face,
-            )
-        };
+        let dpi = self.dpi.get();
+        let scale = |value| px(value, dpi);
         let fonts = [
-            font(design::SETTINGS_FONT, 400, w!("Microsoft YaHei UI")),
-            font(design::VALUE_FONT, 600, w!("Segoe UI Variable Display")),
-            font(design::HEADING_FONT, 600, w!("Microsoft YaHei UI")),
+            ui_font(design::SETTINGS_FONT, dpi, 400, design::UI_TEXT_FACE),
+            ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
+            ui_font(design::HEADING_FONT, dpi, 600, design::UI_DISPLAY_FACE),
         ];
         let old_fonts = self.fonts.replace(fonts);
         let place = |control: HWND, bounds: RECT, font: HFONT| {

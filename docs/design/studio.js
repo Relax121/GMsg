@@ -80,6 +80,8 @@ function renderSlider(id, format) {
 }
 
 function renderSettings() {
+  studio.style.setProperty('--windows-text-face', JSON.stringify(value('UI_TEXT_FACE')));
+  studio.style.setProperty('--windows-display-face', JSON.stringify(value('UI_DISPLAY_FACE')));
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
   for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'HEADING_BAND_HEIGHT']) {

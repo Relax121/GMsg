@@ -358,7 +358,7 @@ impl Canvas {
             return Ok(0.0);
         }
         let style = self.write.CreateTextFormat(
-            w!("Microsoft YaHei UI"),
+            design::UI_TEXT_FACE,
             None,
             DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_FONT_STYLE_NORMAL,

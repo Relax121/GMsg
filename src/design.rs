@@ -3,12 +3,15 @@ macro_rules! design_values {
     (
         integers { $($int:ident = $int_value:literal;)* }
         decimals { $($decimal:ident = $decimal_value:literal;)* }
+        fonts { $($font:ident = $font_value:literal;)* }
         colors { $($color:ident = [$light:literal, $dark:literal];)* }
         bounds { $($rect:ident = $rect_value:expr;)* }
         labels { $($label:ident = $label_value:literal;)* }
     ) => {
         $(pub const $int: i32 = $int_value;)*
         $(pub const $decimal: f32 = $decimal_value;)*
+        $(#[cfg(windows)]
+        pub const $font: windows::core::PCWSTR = windows::core::w!($font_value);)*
         pub struct Palette { $(pub $color: u32,)* }
 
         pub const LIGHT: Palette = Palette { $($color: $light,)* };
@@ -28,6 +31,7 @@ macro_rules! design_values {
             write!(output, "{{\"version\":\"{}\"", env!("CARGO_PKG_VERSION"))?;
             $(write!(output, ",\"{}\":{}", stringify!($int), $int)?;)*
             $(write!(output, ",\"{}\":{}", stringify!($decimal), $decimal)?;)*
+            $(write!(output, ",\"{}\":{}", stringify!($font), json_string($font_value))?;)*
             $(write!(output, ",\"{}\":{:?}", stringify!($rect), $rect)?;)*
             $(write!(output, ",\"{}\":{}", stringify!($label), json_string($label))?;)*
             for (name, palette) in [("light", &LIGHT), ("dark", &DARK)] {
@@ -77,6 +81,10 @@ design_values! {
         SINGLE_BODY_FONT = 13.0;
         DOUBLE_TITLE_FONT = 11.5;
         DOUBLE_BODY_FONT = 14.0;
+    }
+    fonts {
+        UI_TEXT_FACE = "Segoe UI Variable Text";
+        UI_DISPLAY_FACE = "Segoe UI Variable Display";
     }
     colors {
         background = [0xf6f4f0, 0x1b1d22];
