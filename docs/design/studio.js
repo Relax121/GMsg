@@ -6,17 +6,16 @@ const settings = byId('settings');
 const card = byId('card');
 const desktop = studio.querySelector('.desktop');
 const workspace = byId('card-workspace');
-const languageMenu = byId('language');
-const themeMenu = byId('theme');
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-const positionMenu = byId('position');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const positionPicker = byId('position-picker');
-const reposition = byId('reposition');
 const send = byId('send');
 const feedback = byId('annotation-status');
 const fallback = byId('fallback');
 const nativeSource = 'src/design.rs';
 const tabs = ['general', 'appearance', 'special'].map(page => byId(`tab-${page}`));
+const tabsStrip = settings.querySelector('.settings-tabs');
+const tabsHighlight = tabsStrip.querySelector('.tabs-highlight');
 
 const partNames = {
   settings: ['设置窗口', 'Settings window'],
@@ -78,6 +77,11 @@ const runtimeValues = new Map();
 let model;
 let revision;
 let startupOn = false;
+let theme = '0';
+let density = '1';
+let activeTab = tabs[0];
+let activePage;
+let updateTimer;
 let language = 'zh';
 try {
   if (localStorage.getItem('gmsg-preview-language') === 'en') language = 'en';
@@ -125,15 +129,14 @@ function offset([left, top, width, height], x, y) {
   return [left + x, top + y, width, height];
 }
 
-function setOptions(select, labels) {
-  const current = Number(select.value);
+function setOptions(select, labels, selected) {
   select.replaceChildren(...labels.map((label, index) => new Option(label, String(index))));
-  select.selectedIndex = Math.min(current, labels.length - 1);
+  select.value = selected;
 }
 
 function renderTheme() {
-  const scheme = themeMenu.value === '1' ? 'light' :
-    themeMenu.value === '2' || systemTheme.matches ? 'dark' : 'light';
+  const scheme = theme === '1' ? 'light' :
+    theme === '2' || systemTheme.matches ? 'dark' : 'light';
   studio.dataset.theme = scheme;
   for (const [key, color] of Object.entries(value(scheme))) {
     studio.style.setProperty(`--${key.replaceAll('_', '-')}`, color);
@@ -159,14 +162,29 @@ function renderSettings() {
   setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
   const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
+  const [x, y, tabWidth, tabHeight] = value('TAB_RECT');
+  setBounds(tabsStrip, [x, y, 2 * value('TAB_STEP') + tabWidth, tabHeight]);
+  tabsHighlight.style.width = `${tabWidth * 100 / width}cqw`;
+  tabsHighlight.style.setProperty('--page-duration', `${value('PAGE_ANIMATION_MS')}ms`);
   tabs.forEach((tab, index) => {
-    setBounds(tab, offset(value('TAB_RECT'), index * value('TAB_STEP'), 0));
+    setBounds(tab, [index * value('TAB_STEP'), 0, tabWidth, tabHeight]);
     tab.textContent = value(tabLabels[index]);
   });
+  positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
+  const version = settings.querySelector('.version');
+  setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
+  setBounds(version, value('VERSION_RECT'));
+  version.textContent = `v${model.version}`;
+  renderTheme();
+  if (activePage) renderPageControls();
+  else mountPage(activeTab);
+}
 
+function renderPageControls() {
   sliders.forEach(([id, name, format], index) => {
-    const [x, y, w, h] = value(id === 'duration' ? 'DURATION_TILE_RECT' : 'TILE_RECT');
     const tile = byId(`${id}-tile`);
+    if (!tile) return;
+    const [x, y, w, h] = value(id === 'duration' ? 'DURATION_TILE_RECT' : 'TILE_RECT');
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
@@ -180,38 +198,54 @@ function renderSettings() {
     label.textContent = value(`${name}_LABEL`);
     renderSlider(id, format);
   });
-
-  setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
   for (const [id, label] of [['app', 'APP'], ['notification', 'NOTIFICATION'], ['sample', 'SAMPLE']]) {
-    setBounds(byId(`${id}-surface`), value(`${label}_SECTION_RECT`));
+    const background = byId(`${id}-surface`);
+    if (!background) continue;
+    setBounds(background, value(`${label}_SECTION_RECT`));
     const heading = byId(`${id}-heading`);
     setBounds(heading, value(`${label}_HEADING_RECT`));
     heading.textContent = value(`${label}_SECTION_LABEL`);
   }
-  setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
-  setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
-  for (const [index, id] of ['theme', 'density', 'position'].entries()) {
+  if (activeTab === tabs[0]) renderGeneral();
+  if (activeTab === tabs[1]) renderAppearance();
+  if (activeTab === tabs[2]) {
+    setBounds(byId('demo'), value('DEMO_RECT'));
+    byId('demo').textContent = value('DEMO_LABEL');
+  }
+}
+
+function renderAppearance() {
+  setBounds(byId('choice-surface'), value('CHOICE_GROUP_RECT'));
+  const choices = [
+    ['theme', ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'], theme],
+    ['density', ['DOUBLE_LABEL', 'SINGLE_LABEL'], density],
+    ['position', ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'], selectedPosition],
+  ];
+  choices.forEach(([id, labels, selected], index) => {
     const left = index * value('CHOICE_STEP');
     const selection = offset(value('SELECT_RECT'), left, 0);
     selection[3] = value('SELECT_ROW_HEIGHT') + 5;
-    setBounds(byId(id), selection);
+    const select = byId(id);
+    setBounds(select, selection);
     setBounds(byId(`${id}-label`), offset(value('CHOICE_LABEL_RECT'), left, 0));
     byId(`${id}-label`).textContent = value(`${id.toUpperCase()}_LABEL`);
-  }
-  setOptions(themeMenu, ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'].map(value));
-  renderTheme();
-  setOptions(byId('density'), [value('DOUBLE_LABEL'), value('SINGLE_LABEL')]);
-  setOptions(positionMenu, ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'].map(value));
+    setOptions(select, labels.map(value), selected);
+  });
+  const reposition = byId('reposition');
+  setBounds(reposition, value('REPOSITION_RECT'));
+  reposition.hidden = selectedPosition !== customPosition;
+  reposition.textContent = value('REPOSITION_LABEL');
+}
+
+function renderGeneral() {
+  setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
+  const languageMenu = byId('language');
   const languageSelection = value('LANGUAGE_SELECT_RECT').slice();
   languageSelection[3] = value('SELECT_ROW_HEIGHT') + 5;
   setBounds(languageMenu, languageSelection);
   setBounds(byId('language-label'), value('LANGUAGE_LABEL_RECT'));
   byId('language-label').textContent = value('LANGUAGE_LABEL');
-  setOptions(languageMenu, ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value));
-  languageMenu.value = language === 'en' ? '1' : '0';
-  setBounds(reposition, value('REPOSITION_RECT'));
-  reposition.textContent = value('REPOSITION_LABEL');
-  positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
+  setOptions(languageMenu, ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value), language === 'en' ? '1' : '0');
 
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
@@ -221,10 +255,11 @@ function renderSettings() {
   setBounds(byId('access'), value('ACCESS_RECT'));
   byId('access').hidden = !access;
   byId('access').textContent = access ? value(access) : '';
-  for (const [id, name] of [['demo', 'DEMO'], ['system', 'SYSTEM_NOTIFICATIONS'], ['updates', 'UPDATES']]) {
-    setBounds(byId(id), value(`${name}_RECT`));
-    byId(id).textContent = value(`${name}_LABEL`);
-  }
+  setBounds(byId('system'), value('SYSTEM_NOTIFICATIONS_RECT'));
+  byId('system').textContent = value('SYSTEM_NOTIFICATIONS_LABEL');
+  const updates = byId('updates');
+  setBounds(updates, value('UPDATES_RECT'));
+  updates.firstElementChild.textContent = value(updateTimer ? 'UPDATES_OPENING' : 'UPDATES_LABEL');
   const startup = byId('startup');
   setBounds(startup, value('STARTUP_RECT'));
   const startupState = document.createElement('small');
@@ -232,17 +267,14 @@ function renderSettings() {
   startupState.textContent = value(startupText);
   startup.classList.toggle('on', scenario !== 'portable' && startupOn);
   startup.replaceChildren(value('STARTUP_LABEL'), startupState);
-  const version = settings.querySelector('.version');
-  setBounds(version, value('VERSION_RECT'));
-  version.textContent = `v${model.version}`;
 }
 
 function renderCard() {
-  const single = byId('density').value === '1';
-  const opacity = Number(byId('opacity-slider').value);
+  const single = density === '1';
+  const opacity = runtimeValues.get('opacity') ?? value('DEFAULT_OPACITY');
   const variant = single ? 'SINGLE' : 'DOUBLE';
   const height = value(`${variant}_HEIGHT`);
-  card.style.width = `${byId('width-slider').value}px`;
+  card.style.width = `${runtimeValues.get('width') ?? value('DEFAULT_WIDTH')}px`;
   card.style.height = `${height}px`;
   card.style.borderRadius = `${single ? height / 2 : value('DOUBLE_RADIUS')}px`;
   card.style.setProperty('--card-opacity', `${opacity}%`);
@@ -261,7 +293,8 @@ function placeCard() {
   const point = previewPoint ?? saved;
   desktop.classList.toggle('custom-position', Boolean(point));
   desktop.classList.toggle('picking-position', Boolean(previewPoint));
-  reposition.hidden = !saved;
+  const reposition = byId('reposition');
+  if (reposition) reposition.hidden = !saved;
   card.dataset.position = point ? customPosition : selectedPosition;
   if (point) {
     const x = point.x * workspace.clientWidth - card.offsetWidth / 2;
@@ -284,18 +317,39 @@ function selectPart(target) {
   fallback.hidden = true;
 }
 
-function selectPage(tab) {
+function mountPage(tab) {
+  const previous = tabs.indexOf(activeTab);
+  const next = tabs.indexOf(tab);
+  if (activePage && next === previous) return;
+  const animate = activePage && !reducedMotion.matches;
+  if (activePage?.contains(selectedPart)) selectPart(null);
+  if (positionTrigger) endPositionSelection();
+  clearTimeout(updateTimer);
+  updateTimer = undefined;
+  activePage?.remove();
+  activeTab = tab;
+  const page = tab.getAttribute('aria-controls');
+  activePage = byId(page.replace('page-', 'template-')).content.firstElementChild.cloneNode(true);
+  settings.insertBefore(activePage, settings.querySelector('.divider'));
   for (const item of tabs) {
     const selected = item === tab;
     item.setAttribute('aria-selected', selected);
     item.tabIndex = selected ? 0 : -1;
-    byId(item.getAttribute('aria-controls')).hidden = !selected;
   }
-  if (selectedPart?.closest('.settings-page')?.hidden) selectPart(null);
+  const position = next * value('TAB_STEP') * 100 / value('WINDOW_WIDTH');
+  tabsHighlight.style.transform = `translateX(${position}cqw)`;
+  renderPageControls();
+  if (animate) {
+    const distance = Math.sign(next - previous) * value('PAGE_SLIDE');
+    activePage.animate(
+      [{ transform: `translateX(${distance}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }],
+      { duration: value('PAGE_ANIMATION_MS'), easing: 'ease-out' },
+    );
+  }
 }
 
 tabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => selectPage(tab));
+  tab.addEventListener('click', () => mountPage(tab));
   tab.addEventListener('keydown', event => {
     const destination = {
       ArrowLeft: (index + tabs.length - 1) % tabs.length,
@@ -305,7 +359,7 @@ tabs.forEach((tab, index) => {
     }[event.key];
     if (destination === undefined) return;
     event.preventDefault();
-    selectPage(tabs[destination]);
+    mountPage(tabs[destination]);
     tabs[destination].focus();
   });
 });
@@ -318,17 +372,17 @@ for (const eventType of ['click', 'focusin']) {
   });
 }
 
-sliders.forEach(([id, , format]) => {
-  const input = byId(`${id}-slider`);
-  input.addEventListener('input', () => {
+settings.addEventListener('input', ({ target: input }) => {
+  const slider = sliders.find(([id]) => input.id === `${id}-slider`);
+  if (slider) {
+    const [id, , format] = slider;
     runtimeValues.set(id, input.valueAsNumber);
     renderSlider(id, format);
     renderCard();
-  });
+  }
 });
-byId('density').addEventListener('change', renderCard);
-languageMenu.addEventListener('change', () => {
-  language = languageMenu.value === '1' ? 'en' : 'zh';
+function setLanguage(option) {
+  language = option === '1' ? 'en' : 'zh';
   try {
     localStorage.setItem('gmsg-preview-language', language);
   } catch {
@@ -339,8 +393,31 @@ languageMenu.addEventListener('change', () => {
   renderCard();
   feedback.textContent = '';
   fallback.hidden = true;
+}
+settings.addEventListener('change', ({ target }) => {
+  switch (target.id) {
+    case 'density':
+      density = target.value;
+      renderCard();
+      break;
+    case 'theme':
+      theme = target.value;
+      renderTheme();
+      break;
+    case 'language':
+      setLanguage(target.value);
+      break;
+    case 'position':
+      if (target.value === customPosition) {
+        target.value = selectedPosition;
+        startPositionSelection(target);
+      } else {
+        selectedPosition = target.value;
+        renderCard();
+      }
+      break;
+  }
 });
-themeMenu.addEventListener('change', renderTheme);
 systemTheme.addEventListener('change', () => {
   if (model) renderTheme();
 });
@@ -358,7 +435,7 @@ function endPositionSelection() {
   previewPoint = undefined;
   positionPicker.hidden = true;
   placeCard();
-  const target = positionTrigger && !positionTrigger.hidden ? positionTrigger : positionMenu;
+  const target = positionTrigger && !positionTrigger.hidden ? positionTrigger : byId('position') ?? activeTab;
   target.focus({ preventScroll: true });
   positionTrigger = undefined;
 }
@@ -368,16 +445,6 @@ function pointOnDesktop(x, y) {
   return { x: (x - bounds.left) / bounds.width, y: (y - bounds.top) / bounds.height };
 }
 
-positionMenu.addEventListener('change', () => {
-  if (positionMenu.value === customPosition) {
-    positionMenu.value = selectedPosition;
-    startPositionSelection(positionMenu);
-  } else {
-    selectedPosition = positionMenu.value;
-    renderCard();
-  }
-});
-reposition.addEventListener('click', () => startPositionSelection(reposition));
 positionPicker.addEventListener('pointermove', event => {
   previewPoint = pointOnDesktop(event.clientX, event.clientY);
   placeCard();
@@ -385,7 +452,7 @@ positionPicker.addEventListener('pointermove', event => {
 positionPicker.addEventListener('click', event => {
   customPoint = event.detail === 0 ? previewPoint : pointOnDesktop(event.clientX, event.clientY);
   selectedPosition = customPosition;
-  positionMenu.value = customPosition;
+  byId('position').value = customPosition;
   endPositionSelection();
 });
 positionPicker.addEventListener('keydown', event => {
@@ -402,16 +469,50 @@ new ResizeObserver(() => {
   if (model && (previewPoint || selectedPosition === customPosition)) placeCard();
 }).observe(desktop);
 byId('scenario').addEventListener('change', () => {
-  renderSettings();
-  selectPage(tabs[0]);
+  mountPage(tabs[0]);
+  renderGeneral();
   if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
-byId('startup').addEventListener('click', () => {
-  if (byId('scenario').value === 'portable') return;
-  startupOn = !startupOn;
-  renderSettings();
+settings.addEventListener('click', ({ target }) => {
+  const button = target.closest('button');
+  switch (button?.id) {
+    case 'reposition':
+      startPositionSelection(button);
+      break;
+    case 'startup':
+      if (byId('scenario').value !== 'portable') {
+        startupOn = !startupOn;
+        renderGeneral();
+      }
+      break;
+    case 'demo':
+      if (!reducedMotion.matches) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+      break;
+    case 'updates':
+      if (!updateTimer) showUpdateFeedback(button);
+      break;
+  }
 });
-byId('demo').addEventListener('click', () => card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }));
+function showUpdateFeedback(button) {
+  const caption = button.firstElementChild;
+  const changeLabel = label => {
+    if (reducedMotion.matches) {
+      caption.textContent = value(label);
+      return;
+    }
+    const duration = value('UPDATE_FADE_HALF_MS');
+    caption.animate([{ opacity: 1 }, { opacity: 0 }], { duration }).onfinish = () => {
+      if (!caption.isConnected) return;
+      caption.textContent = value(label);
+      caption.animate([{ opacity: 0 }, { opacity: 1 }], { duration });
+    };
+  };
+  changeLabel('UPDATES_OPENING');
+  updateTimer = setTimeout(() => {
+    changeLabel('UPDATES_LABEL');
+    updateTimer = undefined;
+  }, value('UPDATE_FEEDBACK_MS') - (reducedMotion.matches ? 0 : value('UPDATE_FADE_HALF_MS')));
+}
 function previewValue(part) {
   const slider = sliders.find(([id]) => id === part);
   if (slider) {
@@ -471,10 +572,8 @@ async function refreshSource() {
     if (snapshot.values && snapshot.revision !== revision) {
       model = snapshot.values;
       revision = snapshot.revision;
-      runtimeValues.clear();
       studio.hidden = false;
       renderSettings();
-      byId('density').value = '1';
       renderCard();
     }
     buildStatus = {

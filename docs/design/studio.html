@@ -31,10 +31,12 @@
               <span class="heading-icon" aria-hidden="true"><span></span></span>
               <button class="heading" id="heading" type="button" data-part="heading"></button>
               <div class="settings-tabs" role="tablist" aria-label="设置分类" data-copy-label="tabs">
+                <span class="tabs-highlight" aria-hidden="true"></span>
                 <button type="button" id="tab-general" role="tab" aria-controls="page-general" aria-selected="true"></button>
                 <button type="button" id="tab-appearance" role="tab" aria-controls="page-appearance" aria-selected="false" tabindex="-1"></button>
                 <button type="button" id="tab-special" role="tab" aria-controls="page-special" aria-selected="false" tabindex="-1"></button>
               </div>
+              <template id="template-general">
               <div id="page-general" class="settings-page" role="tabpanel" aria-labelledby="tab-general">
                 <div class="tile" id="duration-tile" data-part="duration">
                   <label for="duration-slider" id="duration-label"></label>
@@ -44,7 +46,7 @@
                 <span class="page-surface" id="app-surface" aria-hidden="true"></span>
                 <h2 class="page-heading" id="app-heading"></h2>
                 <button id="startup" class="native-button startup" type="button" data-part="startup"></button>
-                <button id="updates" class="native-button" type="button" data-part="updates"></button>
+                <button id="updates" class="native-button" type="button" data-part="updates"><span aria-live="polite"></span></button>
                 <label class="choice-label" id="language-label" for="language"></label>
                 <select class="choice" id="language" data-part="language"></select>
                 <span class="page-surface" id="notification-surface" aria-hidden="true"></span>
@@ -54,7 +56,9 @@
                 <button id="access" class="native-button primary" type="button" data-part="access" hidden></button>
                 <button id="system" class="native-button" type="button" data-part="system"></button>
               </div>
-              <div id="page-appearance" class="settings-page" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+              </template>
+              <template id="template-appearance">
+              <div id="page-appearance" class="settings-page" role="tabpanel" aria-labelledby="tab-appearance">
                 <div class="tile" id="width-tile" data-part="width">
                   <label for="width-slider" id="width-label"></label>
                   <output id="width-value" for="width-slider"></output>
@@ -74,11 +78,14 @@
                 <select class="choice" id="position" data-part="position"></select>
                 <button id="reposition" class="native-button" type="button" data-part="position" hidden></button>
               </div>
-              <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special" hidden>
+              </template>
+              <template id="template-special">
+              <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special">
                 <span class="page-surface" id="sample-surface" aria-hidden="true"></span>
                 <h2 class="page-heading" id="sample-heading"></h2>
                 <button id="demo" class="native-button" type="button" data-part="demo"></button>
               </div>
+              </template>
               <span class="divider" aria-hidden="true"></span>
               <span class="version"></span>
             </div>

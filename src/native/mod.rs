@@ -201,7 +201,7 @@ pub fn instance() -> HINSTANCE {
 
 unsafe fn register_classes() {
     let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-    let classes: [(PCWSTR, WNDPROC, HBRUSH); 4] = [
+    let classes: [(PCWSTR, WNDPROC, HBRUSH); 5] = [
         (CLASS, Some(controller), HBRUSH::default()),
         (render::CLASS, Some(card), HBRUSH::default()),
         (
@@ -213,6 +213,11 @@ unsafe fn register_classes() {
             settings::CLASS,
             Some(settings::procedure),
             GetSysColorBrush(COLOR_BTNFACE),
+        ),
+        (
+            settings::PAGE_CLASS,
+            Some(settings::page_procedure),
+            HBRUSH::default(),
         ),
     ];
     for (name, procedure, brush) in classes {

@@ -15,6 +15,7 @@ PSAPI = ct.WinDLL("psapi", use_last_error=True)
 CONTROLLER = "GMsg.Controller.1"
 PANEL = "GMsg.Settings"
 CARD = "GMsg.Card"
+PAGE_HOST = 140
 WNDENUMPROC = ct.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 
 
@@ -32,7 +33,7 @@ get_style = bind(USER, "GetWindowLongPtrW", ct.c_ssize_t, wt.HWND, ct.c_int)
 get_class_property = bind(USER, "GetClassLongPtrW", ct.c_size_t, wt.HWND, ct.c_int)
 is_visible = bind(USER, "IsWindowVisible", wt.BOOL, wt.HWND)
 get_rect = bind(USER, "GetWindowRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
-get_control = bind(USER, "GetDlgItem", wt.HWND, wt.HWND, ct.c_int)
+get_item = bind(USER, "GetDlgItem", wt.HWND, wt.HWND, ct.c_int)
 foreground = bind(USER, "GetForegroundWindow", wt.HWND)
 post = bind(USER, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 send_wait = bind(USER, "SendMessageTimeoutW", ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM,
@@ -52,6 +53,11 @@ get_memory = bind(PSAPI, "GetProcessMemoryInfo", wt.BOOL, wt.HANDLE,
                   ct.POINTER(Counters), wt.DWORD)
 get_process_times = bind(KERNEL, "GetProcessTimes", wt.BOOL, wt.HANDLE,
                          *[ct.POINTER(wt.FILETIME)] * 4)
+
+
+def get_control(panel, control_id):
+    page = get_item(panel, PAGE_HOST)
+    return get_item(panel, control_id) or (get_item(page, control_id) if page else None)
 
 
 def windows(process_id, class_name, *, visible=False):
@@ -157,19 +163,19 @@ def exercise(binary):
         panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
         access = get_control(panel, 120)
         assert access and not is_visible(access), "Portable preview should hide notification access"
-        demo = get_control(panel, 121)
-        width = get_control(panel, 100)
         duration = get_control(panel, 101)
         assert duration and is_visible(duration), "General should show the duration slider"
-        assert demo and not is_visible(demo), "General should hide the sample button"
-        assert width and not is_visible(width), "General should hide appearance controls"
+        assert not get_control(panel, 121), "General should not mount the sample button"
+        assert not get_control(panel, 100), "General should not mount appearance controls"
         assert post(panel, 0x0111, 132, 0), "Could not open the GMsg page"
-        wait_for(lambda: is_visible(demo) and not is_visible(duration) and not is_visible(width), "GMsg page")
+        wait_for(lambda: (demo := get_control(panel, 121)) and is_visible(demo), "GMsg page")
+        assert not get_control(panel, 101) and not get_control(panel, 100)
         assert post(panel, 0x0111, 131, 0), "Could not open Appearance"
-        wait_for(lambda: is_visible(width) and not is_visible(duration) and not is_visible(demo), "Appearance page")
+        wait_for(lambda: (width := get_control(panel, 100)) and is_visible(width), "Appearance page")
+        assert not get_control(panel, 101) and not get_control(panel, 121)
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
-        slider = width
+        slider = get_control(panel, 100)
         assert slider and post(panel, 0x0114, 5, slider), "Could not start a width slider preview"
         preview = wait_for(visible_cards, "slider preview")[0]
         assert get_style(preview, -20) & 0x20, "The settings preview is not click-through"

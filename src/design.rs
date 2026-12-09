@@ -109,6 +109,10 @@ design_values! {
         HEADING_FONT = 22;
         TILE_STEP = 264;
         TAB_STEP = 174;
+        PAGE_ANIMATION_MS = 150;
+        PAGE_SLIDE = 8;
+        UPDATE_FEEDBACK_MS = 950;
+        UPDATE_FADE_HALF_MS = 60;
         CHOICE_STEP = 164;
         SELECT_ROW_HEIGHT = 29;
         HEADING_BAND_HEIGHT = 72;
@@ -212,6 +216,7 @@ design_values! {
         STARTUP_LABEL = ["开机自启", "Auto-start"];
         SYSTEM_NOTIFICATIONS_LABEL = ["系统通知设置", "Windows settings"];
         UPDATES_LABEL = ["检查更新", "Check for updates"];
+        UPDATES_OPENING = ["正在打开…", "Opening releases…"];
         PREVIEW_STATUS = ["便携预览 · 安装后可读取通知", "Portable preview · Install to read notifications"];
         CONNECTED_STATUS = ["已连接 Windows 系统通知", "Connected to Windows notifications"];
         CONSENT_STATUS = ["请允许 GMsg 读取 Windows 通知", "Allow GMsg to read Windows notifications"];

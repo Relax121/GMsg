@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def source_revision():
     digest = hashlib.sha256()
     for path in sorted(ROOT.joinpath("src").rglob("*.rs")) + [
-        ROOT / "build.rs", ROOT / "Cargo.toml", ROOT / "Cargo.lock"
+        ROOT / "src/native/gmsg.manifest", ROOT / "build.rs", ROOT / "Cargo.toml", ROOT / "Cargo.lock"
     ]:
         digest.update(path.relative_to(ROOT).as_posix().encode())
         digest.update(path.read_bytes())

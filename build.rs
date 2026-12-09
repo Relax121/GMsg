@@ -2,6 +2,18 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/native/gmsg.manifest");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    {
+        let root =
+            PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo project directory"));
+        println!("cargo:rustc-link-arg-bin=gmsg=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg-bin=gmsg=/MANIFESTINPUT:{}",
+            root.join("src/native/gmsg.manifest").display()
+        );
+    }
     if env::var_os("CARGO_FEATURE_INSTALLER").is_none() {
         return;
     }

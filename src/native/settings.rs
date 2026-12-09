@@ -2,7 +2,7 @@ use std::{cell::Cell, io::Write, mem::size_of, path::Path};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::{
             Dwm::{
                 DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
@@ -10,6 +10,7 @@ use windows::{
             },
             Gdi::*,
         },
+        System::SystemServices::SS_OWNERDRAW,
         UI::{
             Controls::*,
             HiDpi::*,
@@ -29,8 +30,15 @@ use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 use crate::design::{self, Language, Palette, Text};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
+pub(super) const PAGE_CLASS: PCWSTR = w!("GMsg.SettingsPage");
+const PAGE_HOST: i32 = 140;
+const PAGE_TOP: i32 = 122;
+const PAGE_HEIGHT: i32 = 244;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
+const DURATION_VALUE: u16 = VALUE[1];
+const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
+const CHOICE_LABEL_IDS: [u16; 4] = [144, 145, 146, 147];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
 const REPOSITION: u16 = 112;
@@ -45,6 +53,8 @@ const SYSTEM_NOTIFICATIONS: u16 = 125;
 const TABS: [u16; 3] = [130, 131, 132];
 const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
+const MOTION_TIMER: usize = 2;
+const LABEL_FADE_MS: u64 = design::UPDATE_FADE_HALF_MS as u64;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
 const THEMES: &[Text] = &[
@@ -143,6 +153,14 @@ impl Access {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PageMotion {
+    started: u64,
+    tab_start: f32,
+    direction: f32,
+    fade: bool,
+}
+
 struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
@@ -153,8 +171,9 @@ struct Panel {
     language: Cell<Language>,
     picker: Cell<HWND>,
     custom_position: Cell<Option<Point>>,
-    slider_labels: [HWND; 3],
-    choice_labels: [HWND; 4],
+    tab_position: Cell<f32>,
+    motion: Cell<Option<PageMotion>>,
+    update_started: Cell<Option<u64>>,
     status: Cell<Text>,
     access: Cell<Access>,
     startup: Cell<startup::State>,
@@ -230,7 +249,7 @@ pub(super) unsafe fn export_media(
         select(Page::Appearance);
         let mut panel_rect = RECT::default();
         GetWindowRect(panel, &mut panel_rect)?;
-        let slider = GetDlgItem(panel, TRACK[0] as i32)?;
+        let slider = control(panel, TRACK[0] as i32)?;
         let mut slider_origin = POINT::default();
         ClientToScreen(slider, &mut slider_origin).ok()?;
         let sample = Notice::sample(0, Language::Chinese);
@@ -294,7 +313,7 @@ pub(super) unsafe fn export_media(
             ("updates", UPDATES),
         ] {
             let mut bounds = RECT::default();
-            GetWindowRect(GetDlgItem(panel, id as i32)?, &mut bounds)?;
+            GetWindowRect(control(panel, id as i32)?, &mut bounds)?;
             writeln!(
                 frames,
                 "{name},{},{}",
@@ -311,7 +330,7 @@ pub(super) unsafe fn export_media(
         set_startup(panel, startup::State::Unavailable);
 
         select(Page::Appearance);
-        let density = GetDlgItem(panel, DENSITY as i32)?;
+        let density = control(panel, DENSITY as i32)?;
         let mut combo = COMBOBOXINFO {
             cbSize: size_of::<COMBOBOXINFO>() as u32,
             ..Default::default()
@@ -359,7 +378,7 @@ pub(super) unsafe fn export_media(
 pub fn set_startup(window: HWND, state: startup::State) {
     unsafe {
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
-        if let (Some(panel), Ok(button)) = (panel.as_ref(), GetDlgItem(window, STARTUP as i32)) {
+        if let (Some(panel), Ok(button)) = (panel.as_ref(), control(window, STARTUP as i32)) {
             panel.startup.set(state);
             set_text(button, &panel.startup_label());
             let _ = EnableWindow(button, startup_available(state));
@@ -384,11 +403,9 @@ pub fn set_status(window: HWND, status: Text, access: Access) {
             if panel.access.replace(access) != access {
                 panel.update_access_button(window);
             }
-            let _ = InvalidateRect(
-                window,
-                Some(&panel.design_area(design::STATUS_DOT_RECT)),
-                false,
-            );
+            if let Ok(host) = GetDlgItem(window, PAGE_HOST) {
+                let _ = InvalidateRect(host, None, false);
+            }
         }
     }
 }
@@ -424,7 +441,7 @@ pub unsafe extern "system" fn procedure(
     if msg == WM_CREATE {
         let create = &*(lparam.0 as *const CREATESTRUCTW);
         let initial = &*(create.lpCreateParams as *const Initial);
-        let mut panel = Box::new(Panel {
+        let panel = Box::new(Panel {
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
             fonts: Cell::new([HFONT::default(); 3]),
@@ -434,8 +451,9 @@ pub unsafe extern "system" fn procedure(
             language: Cell::new(initial.language),
             picker: Cell::new(HWND::default()),
             custom_position: Cell::new(initial.custom_position),
-            slider_labels: [HWND::default(); 3],
-            choice_labels: [HWND::default(); 4],
+            tab_position: Cell::new(0.0),
+            motion: Cell::new(None),
+            update_started: Cell::new(None),
             status: Cell::new(initial.status),
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
@@ -444,12 +462,16 @@ pub unsafe extern "system" fn procedure(
             preview_timer: Cell::new(false),
             pending_preview: Cell::new(None),
         });
-        if panel.populate(hwnd, initial).is_err() {
+        let pointer = Box::into_raw(panel);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, pointer as isize);
+        let panel = &*pointer;
+        if panel.populate(hwnd).is_err() {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            drop(Box::from_raw(pointer));
             return LRESULT(-1);
         }
         panel.set_title_bar(hwnd);
         panel.layout(hwnd, None);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(panel) as isize);
         return LRESULT(0);
     }
 
@@ -496,6 +518,7 @@ pub unsafe extern "system" fn procedure(
                 panel.preview(hwnd, config);
             }
         }
+        WM_TIMER if wparam.0 == MOTION_TIMER => panel.animate(hwnd),
         WM_DRAWITEM => {
             let drawing = &*(lparam.0 as *const DRAWITEMSTRUCT);
             panel.draw_item(drawing);
@@ -513,7 +536,7 @@ pub unsafe extern "system" fn procedure(
             }
         }
         POSITION_PICKED => {
-            if let Ok(combo) = GetDlgItem(hwnd, POSITION as i32) {
+            if let Ok(combo) = control(hwnd, POSITION as i32) {
                 panel.custom_position.set(Some(Point {
                     x: wparam.0 as i32,
                     y: lparam.0 as i32,
@@ -550,7 +573,7 @@ pub unsafe extern "system" fn procedure(
                     }
                 }
                 THEME | DENSITY | POSITION => {
-                    if let Ok(combo) = GetDlgItem(hwnd, id as i32) {
+                    if let Ok(combo) = control(hwnd, id as i32) {
                         let _ = InvalidateRect(combo, None, false);
                         if id == POSITION
                             && event == CBN_SELCHANGE
@@ -572,11 +595,20 @@ pub unsafe extern "system" fn procedure(
                 DEMO if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, SEND_DEMO, WPARAM(0), LPARAM(0));
                 }
-                STARTUP | UPDATES | SYSTEM_NOTIFICATIONS if event == BN_CLICKED => {
+                UPDATES if event == BN_CLICKED => {
+                    if panel.update_started.get().is_none() {
+                        panel.update_started.set(Some(super::tick()));
+                        panel.invalidate_updates(hwnd);
+                        if SetTimer(hwnd, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) == 0 {
+                            panel.update_started.set(None);
+                        }
+                        let _ = PostMessageW(panel.controller, CHECK_UPDATES, WPARAM(0), LPARAM(0));
+                    }
+                }
+                STARTUP | SYSTEM_NOTIFICATIONS if event == BN_CLICKED => {
                     let command = match id {
                         STARTUP => TOGGLE_STARTUP,
-                        SYSTEM_NOTIFICATIONS => OPEN_SYSTEM_NOTIFICATIONS,
-                        _ => CHECK_UPDATES,
+                        _ => OPEN_SYSTEM_NOTIFICATIONS,
                     };
                     let _ = PostMessageW(panel.controller, command, WPARAM(0), LPARAM(0));
                 }
@@ -604,6 +636,36 @@ pub unsafe extern "system" fn procedure(
     LRESULT(0)
 }
 
+pub(super) unsafe extern "system" fn page_procedure(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if let Ok(parent) = GetParent(hwnd) {
+        match msg {
+            WM_COMMAND | WM_HSCROLL | WM_DRAWITEM | WM_MEASUREITEM | WM_CTLCOLORSTATIC
+            | WM_CTLCOLORLISTBOX => return SendMessageW(parent, msg, wparam, lparam),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT | WM_PRINTCLIENT => {
+                let panel = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
+                if let Some(panel) = panel.as_ref() {
+                    if msg == WM_PAINT {
+                        let mut paint = PAINTSTRUCT::default();
+                        panel.paint_page(BeginPaint(hwnd, &mut paint));
+                        let _ = EndPaint(hwnd, &paint);
+                    } else {
+                        panel.paint_page(HDC(wparam.0 as *mut _));
+                    }
+                    return LRESULT(0);
+                }
+            }
+            _ => {}
+        }
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
 impl Panel {
     fn label(&self, text: Text) -> &'static str {
         text.get(self.language.get())
@@ -618,7 +680,7 @@ impl Panel {
     }
 
     unsafe fn set_item_text(&self, hwnd: HWND, id: u16, value: Text) {
-        if let Ok(item) = GetDlgItem(hwnd, id as i32) {
+        if let Ok(item) = control(hwnd, id as i32) {
             set_text(item, self.label(value));
         }
     }
@@ -645,17 +707,17 @@ impl Panel {
             self.set_item_text(hwnd, id, label);
         }
         for (index, label) in SLIDER_LABELS.into_iter().enumerate() {
-            set_text(self.slider_labels[index], self.label(label));
+            self.set_item_text(hwnd, SLIDER_LABEL_IDS[index], label);
             self.set_item_text(hwnd, TRACK[index], label);
         }
         for (index, id) in CHOICES.into_iter().enumerate() {
-            set_text(self.choice_labels[index], self.label(CHOICE_LABELS[index]));
-            if let Ok(combo) = GetDlgItem(hwnd, id as i32) {
+            self.set_item_text(hwnd, CHOICE_LABEL_IDS[index], CHOICE_LABELS[index]);
+            if let Ok(combo) = control(hwnd, id as i32) {
                 let selected = SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
                 self.set_options(combo, id, selected.max(0) as usize);
             }
         }
-        if let Ok(startup) = GetDlgItem(hwnd, STARTUP as i32) {
+        if let Ok(startup) = control(hwnd, STARTUP as i32) {
             set_text(startup, &self.startup_label());
         }
         self.set_item_text(hwnd, STATUS, self.status.get());
@@ -698,12 +760,43 @@ impl Panel {
         }
     }
 
-    unsafe fn populate(&mut self, hwnd: HWND, initial: &Initial) -> windows::core::Result<()> {
-        let config = initial.config;
+    unsafe fn populate(&self, hwnd: HWND) -> windows::core::Result<()> {
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
         for (id, label) in TABS.into_iter().zip(Page::LABELS) {
             child(hwnd, w!("BUTTON"), self.label(label), button, id)?;
         }
+        self.create_page(hwnd, Page::General)
+    }
+
+    unsafe fn create_page(&self, hwnd: HWND, page: Page) -> windows::core::Result<()> {
+        let host = CreateWindowExW(
+            WS_EX_CONTROLPARENT,
+            PAGE_CLASS,
+            None,
+            WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            0,
+            0,
+            0,
+            0,
+            hwnd,
+            HMENU(PAGE_HOST as usize as *mut _),
+            instance(),
+            None,
+        )?;
+        if let Err(error) = self.populate_page(host, page) {
+            let _ = DestroyWindow(host);
+            return Err(error);
+        }
+        self.page.set(page);
+        self.values(hwnd, self.config.get(), None);
+        self.update_access_button(hwnd);
+        self.update_reposition_button(hwnd);
+        Ok(())
+    }
+
+    unsafe fn populate_page(&self, host: HWND, page: Page) -> windows::core::Result<()> {
+        let config = self.config.get();
+        let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
         for (index, (min, max, value)) in [
             (design::MIN_WIDTH, design::MAX_WIDTH, config.width),
             (
@@ -716,10 +809,19 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
+            if SLIDER_PAGES[index] != page {
+                continue;
+            }
             let title = self.label(SLIDER_LABELS[index]);
-            self.slider_labels[index] = child(hwnd, w!("STATIC"), title, WINDOW_STYLE(0), 0)?;
+            child(
+                host,
+                w!("STATIC"),
+                title,
+                WINDOW_STYLE(0),
+                SLIDER_LABEL_IDS[index],
+            )?;
             let track = child(
-                hwnd,
+                host,
                 TRACKBAR_CLASSW,
                 title,
                 WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS),
@@ -731,7 +833,12 @@ impl Panel {
             SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
             SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
             let _ = SetWindowSubclass(track, Some(slider_proc), 1, 0);
-            child(hwnd, w!("STATIC"), "", WINDOW_STYLE(0), VALUE[index])?;
+            let style = if VALUE[index] == DURATION_VALUE {
+                WINDOW_STYLE(SS_OWNERDRAW.0)
+            } else {
+                WINDOW_STYLE(0)
+            };
+            child(host, w!("STATIC"), "", style, VALUE[index])?;
         }
         let combo_style = WS_TABSTOP
             | WS_VSCROLL
@@ -746,85 +853,211 @@ impl Panel {
             ])
             .enumerate()
         {
+            if choice_page(id) != page {
+                continue;
+            }
             let label = self.label(CHOICE_LABELS[index]);
-            self.choice_labels[index] = child(hwnd, w!("STATIC"), label, WINDOW_STYLE(0), 0)?;
-            let combo = child(hwnd, w!("COMBOBOX"), "", combo_style, id)?;
+            child(
+                host,
+                w!("STATIC"),
+                label,
+                WINDOW_STYLE(0),
+                CHOICE_LABEL_IDS[index],
+            )?;
+            let combo = child(host, w!("COMBOBOX"), "", combo_style, id)?;
             self.set_options(combo, id, selected);
             let _ = SetWindowSubclass(combo, Some(combo_proc), 1, 0);
         }
         for (id, label) in BUTTON_LABELS {
-            child(hwnd, w!("BUTTON"), self.label(label), button, id)?;
+            if button_page(id) == page {
+                child(host, w!("BUTTON"), self.label(label), button, id)?;
+            }
         }
-        child(hwnd, w!("BUTTON"), "", button, ACCESS)?;
-        child(
-            hwnd,
-            w!("STATIC"),
-            self.label(initial.status),
-            WINDOW_STYLE(0),
-            STATUS,
-        )?;
-        let startup = child(hwnd, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
-        let _ = EnableWindow(startup, startup_available(initial.startup));
-        self.values(hwnd, config, None);
-        self.show_page(hwnd, Page::General);
+        if page == Page::General {
+            child(host, w!("BUTTON"), "", button, ACCESS)?;
+            child(
+                host,
+                w!("STATIC"),
+                self.label(self.status.get()),
+                WINDOW_STYLE(0),
+                STATUS,
+            )?;
+            let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
+            let _ = EnableWindow(startup, startup_available(self.startup.get()));
+        }
         Ok(())
     }
 
     unsafe fn show_page(&self, hwnd: HWND, page: Page) {
-        self.page.set(page);
-        let show = |handle, visible| {
-            let _ = ShowWindow(handle, if visible { SW_SHOWNA } else { SW_HIDE });
+        let old_page = self.page.get();
+        if old_page == page {
+            return;
+        }
+        let Ok(old_host) = GetDlgItem(hwnd, PAGE_HOST) else {
+            return;
         };
-        for (index, slider_page) in SLIDER_PAGES.into_iter().enumerate() {
-            show(self.slider_labels[index], page == slider_page);
-            for id in [TRACK[index], VALUE[index]] {
-                if let Ok(control) = GetDlgItem(hwnd, id as i32) {
-                    show(control, page == slider_page);
-                }
-            }
-        }
-        for (index, id) in CHOICES.into_iter().enumerate() {
-            let owner = if id == LANGUAGE {
-                Page::General
-            } else {
-                Page::Appearance
-            };
-            show(self.choice_labels[index], page == owner);
-            if let Ok(control) = GetDlgItem(hwnd, id as i32) {
-                show(control, page == owner);
-            }
-        }
-        for (ids, owner) in [
-            (
-                &[STATUS, STARTUP, SYSTEM_NOTIFICATIONS, UPDATES][..],
-                Page::General,
-            ),
-            (&[DEMO][..], Page::Special),
-        ] {
-            for &id in ids {
-                if let Ok(control) = GetDlgItem(hwnd, id as i32) {
-                    show(control, page == owner);
-                }
-            }
-        }
-        self.update_access_button(hwnd);
-        self.update_reposition_button(hwnd);
-        let focus = GetFocus();
-        if IsChild(hwnd, focus).as_bool() && !IsWindowVisible(focus).as_bool() {
-            if let Ok(tab) = GetDlgItem(hwnd, TABS[page as usize] as i32) {
+        if IsChild(old_host, GetFocus()).as_bool() {
+            if let Ok(tab) = control(hwnd, TABS[page as usize] as i32) {
                 let _ = SetFocus(tab);
             }
         }
-        for id in TABS {
-            if let Ok(tab) = GetDlgItem(hwnd, id as i32) {
-                let _ = InvalidateRect(tab, None, false);
+        if self.dragging.replace(false) {
+            let _ = KillTimer(hwnd, PREVIEW_TIMER);
+            self.preview_timer.set(false);
+            self.pending_preview.set(None);
+            self.send_change(self.config.get(), 2);
+        }
+        self.update_started.set(None);
+        let _ = DestroyWindow(old_host);
+        if self.create_page(hwnd, page).is_err() {
+            self.motion.set(None);
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
+        self.layout_page(hwnd);
+        let host = GetDlgItem(hwnd, PAGE_HOST).unwrap_or_default();
+        let target = page as usize as f32;
+        if !self.controller.is_invalid()
+            && IsWindowVisible(hwnd).as_bool()
+            && super::animations_enabled()
+        {
+            let fade = enable_page_fade(host);
+            self.motion.set(Some(PageMotion {
+                started: super::tick(),
+                tab_start: self.tab_position.get(),
+                direction: (target - old_page as usize as f32).signum(),
+                fade,
+            }));
+            self.position_page(
+                host,
+                if target > old_page as usize as f32 {
+                    design::PAGE_SLIDE
+                } else {
+                    -design::PAGE_SLIDE
+                },
+            );
+            if SetTimer(hwnd, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) == 0 {
+                self.finish_motion(host);
+            }
+        } else {
+            self.motion.set(None);
+            self.tab_position.set(target);
+        }
+        let _ = ShowWindow(host, SW_SHOWNA);
+        self.invalidate_tabs(hwnd);
+    }
+
+    unsafe fn position_page(&self, host: HWND, offset: i32) {
+        let _ = SetWindowPos(
+            host,
+            None,
+            px(offset, self.dpi.get()),
+            px(PAGE_TOP, self.dpi.get()),
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+
+    unsafe fn finish_motion(&self, host: HWND) {
+        if let Some(motion) = self.motion.take() {
+            if motion.fade {
+                let _ = SetLayeredWindowAttributes(host, COLORREF(0), 255, LWA_ALPHA);
+                disable_page_fade(host);
+            }
+            self.position_page(host, 0);
+        }
+        self.tab_position.set(self.page.get() as usize as f32);
+    }
+
+    unsafe fn invalidate_tabs(&self, hwnd: HWND) {
+        let _ = RedrawWindow(
+            hwnd,
+            Some(&self.tabs_bounds()),
+            None,
+            RDW_INVALIDATE | RDW_ALLCHILDREN,
+        );
+    }
+
+    unsafe fn invalidate_updates(&self, hwnd: HWND) {
+        if let Ok(button) = control(hwnd, UPDATES as i32) {
+            let _ = InvalidateRect(button, None, false);
+        }
+    }
+
+    fn update_feedback(&self) -> (Text, f32) {
+        let Some(started) = self.update_started.get() else {
+            return (design::UPDATES_LABEL, 1.0);
+        };
+        let elapsed = super::tick().saturating_sub(started);
+        let reset_at = design::UPDATE_FEEDBACK_MS as u64;
+        if !super::animations_enabled() {
+            return (
+                if elapsed < reset_at {
+                    design::UPDATES_OPENING
+                } else {
+                    design::UPDATES_LABEL
+                },
+                1.0,
+            );
+        }
+        let opening = elapsed >= LABEL_FADE_MS && elapsed < reset_at;
+        let opacity = elapsed
+            .abs_diff(LABEL_FADE_MS)
+            .min(elapsed.abs_diff(reset_at));
+        let label = if opening {
+            design::UPDATES_OPENING
+        } else {
+            design::UPDATES_LABEL
+        };
+        (
+            label,
+            opacity.min(LABEL_FADE_MS) as f32 / LABEL_FADE_MS as f32,
+        )
+    }
+
+    unsafe fn animate(&self, hwnd: HWND) {
+        let now = super::tick();
+        if let Some(motion) = self.motion.get() {
+            if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
+                let elapsed = now.saturating_sub(motion.started);
+                if elapsed >= design::PAGE_ANIMATION_MS as u64 || !super::animations_enabled() {
+                    self.finish_motion(host);
+                } else {
+                    let progress = elapsed as f32 / design::PAGE_ANIMATION_MS as f32;
+                    let remaining = (1.0 - progress).powi(2);
+                    let target = self.page.get() as usize as f32;
+                    self.tab_position
+                        .set(target + (motion.tab_start - target) * remaining);
+                    self.position_page(
+                        host,
+                        (motion.direction * design::PAGE_SLIDE as f32 * remaining).round() as i32,
+                    );
+                    if motion.fade {
+                        let _ = SetLayeredWindowAttributes(
+                            host,
+                            COLORREF(0),
+                            (255.0 * (1.0 - remaining)).round() as u8,
+                            LWA_ALPHA,
+                        );
+                    }
+                }
+                self.invalidate_tabs(hwnd);
             }
         }
-        let _ = InvalidateRect(hwnd, None, false);
+        if let Some(started) = self.update_started.get() {
+            if now.saturating_sub(started) >= design::UPDATE_FEEDBACK_MS as u64 + LABEL_FADE_MS {
+                self.update_started.set(None);
+            }
+            self.invalidate_updates(hwnd);
+        }
+        if self.motion.get().is_none() && self.update_started.get().is_none() {
+            let _ = KillTimer(hwnd, MOTION_TIMER);
+        }
     }
 
     unsafe fn update_access_button(&self, hwnd: HWND) {
-        let Ok(button) = GetDlgItem(hwnd, ACCESS as i32) else {
+        let Ok(button) = control(hwnd, ACCESS as i32) else {
             return;
         };
         if let Some(label) = self.access.get().button() {
@@ -836,7 +1069,7 @@ impl Panel {
             }
         }
         if self.page.get() == Page::General && GetFocus() == button {
-            if let Ok(system) = GetDlgItem(hwnd, SYSTEM_NOTIFICATIONS as i32) {
+            if let Ok(system) = control(hwnd, SYSTEM_NOTIFICATIONS as i32) {
                 let _ = SetFocus(system);
             }
         }
@@ -844,7 +1077,7 @@ impl Panel {
     }
 
     unsafe fn update_reposition_button(&self, hwnd: HWND) {
-        if let Ok(button) = GetDlgItem(hwnd, REPOSITION as i32) {
+        if let Ok(button) = control(hwnd, REPOSITION as i32) {
             let show =
                 self.page.get() == Page::Appearance && self.config.get().anchor == Anchor::Custom;
             let _ = ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
@@ -853,7 +1086,7 @@ impl Panel {
 
     unsafe fn pick_position(&self, hwnd: HWND) {
         // Commit the dropdown selection only after a desktop click, so Esc preserves it.
-        if let Ok(combo) = GetDlgItem(hwnd, POSITION as i32) {
+        if let Ok(combo) = control(hwnd, POSITION as i32) {
             SendMessageW(
                 combo,
                 CB_SETCURSEL,
@@ -890,98 +1123,25 @@ impl Panel {
 
     unsafe fn layout(&self, hwnd: HWND, suggested: Option<&RECT>) {
         let dpi = self.dpi.get();
-        let scale = |value| px(value, dpi);
         let fonts = [
             ui_font(design::SETTINGS_FONT, dpi, 400, design::UI_TEXT_FACE),
             ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
             ui_font(design::HEADING_FONT, dpi, 600, design::UI_DISPLAY_FACE),
         ];
         let old_fonts = self.fonts.replace(fonts);
-        let place = |control: HWND, bounds: RECT, font: HFONT| {
-            SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0));
-            let _ = MoveWindow(
-                control,
-                bounds.left,
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top,
-                true,
-            );
-        };
-        let item = |id| GetDlgItem(hwnd, id as i32).unwrap_or_default();
+        let item = |id| control(hwnd, id as i32).unwrap_or_default();
         let [x, y, width, height] = design::TAB_RECT;
         for (index, id) in TABS.into_iter().enumerate() {
-            place(
+            place_control(
                 item(id),
                 self.area(x + index as i32 * design::TAB_STEP, y, width, height),
                 fonts[0],
             );
         }
-        for index in 0..TRACK.len() {
-            let [left, top, _, _] = tile_bounds(index);
-            let tile_area =
-                |[x, y, width, height]: [i32; 4]| self.area(left + x, top + y, width, height);
-            place(
-                self.slider_labels[index],
-                tile_area(design::TILE_LABEL_RECT),
-                fonts[0],
-            );
-            place(
-                item(VALUE[index]),
-                tile_area(design::TILE_VALUE_RECT),
-                fonts[1],
-            );
-            place(
-                item(TRACK[index]),
-                tile_area(if SLIDER_PAGES[index] == Page::General {
-                    design::DURATION_TRACK_RECT
-                } else {
-                    design::TILE_TRACK_RECT
-                }),
-                fonts[0],
-            );
-        }
-        for (index, id) in CHOICES.into_iter().enumerate() {
-            let choice_area = |[x, y, width, height]: [i32; 4]| {
-                self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
-            };
-            let (label_bounds, combo_bounds) = if id == LANGUAGE {
-                (
-                    self.design_area(design::LANGUAGE_LABEL_RECT),
-                    self.design_area(design::LANGUAGE_SELECT_RECT),
-                )
-            } else {
-                (
-                    choice_area(design::CHOICE_LABEL_RECT),
-                    choice_area(design::SELECT_RECT),
-                )
-            };
-            place(self.choice_labels[index], label_bounds, fonts[0]);
-            let combo = item(id);
-            SendMessageW(
-                combo,
-                CB_SETITEMHEIGHT,
-                WPARAM(usize::MAX),
-                LPARAM(scale(design::SELECT_ROW_HEIGHT) as isize),
-            );
-            SendMessageW(
-                combo,
-                CB_SETITEMHEIGHT,
-                WPARAM(0),
-                LPARAM(scale(design::SELECT_ROW_HEIGHT + 1) as isize),
-            );
-            place(combo, combo_bounds, fonts[0]);
-        }
-        for (id, bounds) in [
-            (STATUS, design::STATUS_RECT),
-            (DEMO, design::DEMO_RECT),
-            (REPOSITION, design::REPOSITION_RECT),
-            (ACCESS, design::ACCESS_RECT),
-            (STARTUP, design::STARTUP_RECT),
-            (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_RECT),
-            (UPDATES, design::UPDATES_RECT),
-        ] {
-            place(item(id), self.design_area(bounds), fonts[0]);
+        if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
+            self.finish_motion(host);
+            self.layout_page(hwnd);
+            let _ = ShowWindow(host, SW_SHOWNA);
         }
 
         for old in old_fonts {
@@ -1010,6 +1170,103 @@ impl Panel {
             flags,
         );
         let _ = InvalidateRect(hwnd, None, false);
+    }
+
+    unsafe fn layout_page(&self, hwnd: HWND) {
+        let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) else {
+            return;
+        };
+        let fonts = self.fonts.get();
+        let scale = |value| px(value, self.dpi.get());
+        let page_bounds = self.area(0, PAGE_TOP, design::WINDOW_WIDTH, PAGE_HEIGHT);
+        let _ = MoveWindow(
+            host,
+            page_bounds.left,
+            page_bounds.top,
+            page_bounds.right - page_bounds.left,
+            page_bounds.bottom - page_bounds.top,
+            true,
+        );
+        let item = |id| GetDlgItem(host, id as i32).unwrap_or_default();
+        let place = |control, mut bounds: RECT, font| {
+            bounds.top -= page_bounds.top;
+            bounds.bottom -= page_bounds.top;
+            place_control(control, bounds, font);
+        };
+        for index in 0..TRACK.len() {
+            if SLIDER_PAGES[index] != self.page.get() {
+                continue;
+            }
+            let [left, top, _, _] = tile_bounds(index);
+            let tile_area =
+                |[x, y, width, height]: [i32; 4]| self.area(left + x, top + y, width, height);
+            place(
+                item(SLIDER_LABEL_IDS[index]),
+                tile_area(design::TILE_LABEL_RECT),
+                fonts[0],
+            );
+            place(
+                item(VALUE[index]),
+                tile_area(design::TILE_VALUE_RECT),
+                fonts[1],
+            );
+            place(
+                item(TRACK[index]),
+                tile_area(if SLIDER_PAGES[index] == Page::General {
+                    design::DURATION_TRACK_RECT
+                } else {
+                    design::TILE_TRACK_RECT
+                }),
+                fonts[0],
+            );
+        }
+        for (index, id) in CHOICES.into_iter().enumerate() {
+            if choice_page(id) != self.page.get() {
+                continue;
+            }
+            let choice_area = |[x, y, width, height]: [i32; 4]| {
+                self.area(x + index as i32 * design::CHOICE_STEP, y, width, height)
+            };
+            let (label_bounds, combo_bounds) = if id == LANGUAGE {
+                (
+                    self.design_area(design::LANGUAGE_LABEL_RECT),
+                    self.design_area(design::LANGUAGE_SELECT_RECT),
+                )
+            } else {
+                (
+                    choice_area(design::CHOICE_LABEL_RECT),
+                    choice_area(design::SELECT_RECT),
+                )
+            };
+            place(item(CHOICE_LABEL_IDS[index]), label_bounds, fonts[0]);
+            let combo = item(id);
+            SendMessageW(
+                combo,
+                CB_SETITEMHEIGHT,
+                WPARAM(usize::MAX),
+                LPARAM(scale(design::SELECT_ROW_HEIGHT) as isize),
+            );
+            SendMessageW(
+                combo,
+                CB_SETITEMHEIGHT,
+                WPARAM(0),
+                LPARAM(scale(design::SELECT_ROW_HEIGHT + 1) as isize),
+            );
+            place(combo, combo_bounds, fonts[0]);
+        }
+        for (id, bounds) in [
+            (STATUS, design::STATUS_RECT),
+            (DEMO, design::DEMO_RECT),
+            (REPOSITION, design::REPOSITION_RECT),
+            (ACCESS, design::ACCESS_RECT),
+            (STARTUP, design::STARTUP_RECT),
+            (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_RECT),
+            (UPDATES, design::UPDATES_RECT),
+        ] {
+            if let Ok(control) = GetDlgItem(host, id as i32) {
+                place(control, self.design_area(bounds), fonts[0]);
+            }
+        }
     }
 
     unsafe fn paint(&self, dc: HDC) {
@@ -1043,6 +1300,50 @@ impl Panel {
             self.design_area(design::HEADING_RECT),
             palette.text,
             DT_LEFT,
+        );
+        self.paint_tabs(dc);
+        fill(dc, self.design_area(design::DIVIDER_RECT), 0, palette.edge);
+        text(
+            dc,
+            self.fonts.get()[0],
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            self.design_area(design::VERSION_RECT),
+            palette.muted,
+            DT_RIGHT,
+        );
+    }
+
+    fn tabs_bounds(&self) -> RECT {
+        let [x, y, width, height] = design::TAB_RECT;
+        self.area(x, y, width + 2 * design::TAB_STEP, height)
+    }
+
+    unsafe fn paint_tabs(&self, dc: HDC) {
+        let palette = self.colors();
+        let [x, y, width, height] = design::TAB_RECT;
+        let radius = px(height, self.dpi.get());
+        fill(dc, self.tabs_bounds(), 0, palette.background);
+        fill(dc, self.tabs_bounds(), radius, palette.field);
+        let left = x + (self.tab_position.get() * design::TAB_STEP as f32).round() as i32;
+        fill(
+            dc,
+            self.area(left, y, width, height),
+            radius,
+            palette.selection,
+        );
+    }
+
+    unsafe fn paint_page(&self, dc: HDC) {
+        let dpi = self.dpi.get();
+        let saved = SaveDC(dc);
+        let _ = OffsetViewportOrgEx(dc, 0, -px(PAGE_TOP, dpi), None);
+        let palette = self.colors();
+        let scale = |value| px(value, dpi);
+        fill(
+            dc,
+            self.area(0, PAGE_TOP, design::WINDOW_WIDTH, PAGE_HEIGHT),
+            0,
+            palette.background,
         );
         let page = self.page.get();
         for (index, slider_page) in SLIDER_PAGES.into_iter().enumerate() {
@@ -1086,15 +1387,7 @@ impl Panel {
                 palette.surface,
             ),
         }
-        fill(dc, self.design_area(design::DIVIDER_RECT), 0, palette.edge);
-        text(
-            dc,
-            self.fonts.get()[0],
-            concat!("v", env!("CARGO_PKG_VERSION")),
-            self.design_area(design::VERSION_RECT),
-            palette.muted,
-            DT_RIGHT,
-        );
+        let _ = RestoreDC(dc, saved);
     }
 
     unsafe fn section(
@@ -1203,25 +1496,17 @@ impl Panel {
         let dpi = self.dpi.get();
         if let Some(index) = TABS.iter().position(|&tab| tab == drawing.CtlID as u16) {
             let selected = self.page.get() == Page::ALL[index];
-            let edge = if focused || selected {
-                palette.blue
-            } else {
-                palette.edge
-            };
-            fill(dc, bounds, 0, palette.background);
-            outline(
+            let [x, y, _, _] = design::TAB_RECT;
+            let saved = SaveDC(dc);
+            IntersectClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+            let _ = OffsetViewportOrgEx(
                 dc,
-                bounds,
-                dpi,
-                edge,
-                if selected {
-                    palette.selection
-                } else if pressed {
-                    palette.pressed
-                } else {
-                    palette.field
-                },
+                -px(x + index as i32 * design::TAB_STEP, dpi),
+                -px(y, dpi),
+                None,
             );
+            self.paint_tabs(dc);
+            let _ = RestoreDC(dc, saved);
             text(
                 dc,
                 self.fonts.get()[0],
@@ -1234,9 +1519,25 @@ impl Panel {
                 },
                 DT_CENTER,
             );
+            if focused {
+                let mut focus = bounds;
+                let inset = px(4, dpi);
+                let _ = InflateRect(&mut focus, -inset, -inset);
+                let _ = DrawFocusRect(dc, &focus);
+            }
             return;
         }
         match drawing.CtlID as u16 {
+            DURATION_VALUE => {
+                fill(dc, bounds, 0, palette.surface);
+                tabular_text(
+                    dc,
+                    self.fonts.get()[1],
+                    &self.format_value(1, self.config.get().duration_tenths),
+                    bounds,
+                    palette.text,
+                );
+            }
             STARTUP => self.draw_startup(drawing, focused),
             DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
                 let id = drawing.CtlID as u16;
@@ -1247,11 +1548,16 @@ impl Panel {
                 };
                 fill(dc, bounds, 0, background);
                 let primary = id == ACCESS;
+                let (update_label, update_opacity) = if id == UPDATES {
+                    self.update_feedback()
+                } else {
+                    (design::UPDATES_LABEL, 1.0)
+                };
                 let label = match id {
                     DEMO => Some(design::DEMO_LABEL),
                     REPOSITION => Some(design::REPOSITION_LABEL),
                     SYSTEM_NOTIFICATIONS => Some(design::SYSTEM_NOTIFICATIONS_LABEL),
-                    UPDATES => Some(design::UPDATES_LABEL),
+                    UPDATES => Some(update_label),
                     _ => self.access.get().button(),
                 }
                 .map_or("", |label| self.label(label));
@@ -1264,9 +1570,15 @@ impl Panel {
                     }
                     _ => (palette.field, palette.text),
                 };
+                let mut face = bounds;
+                if id == UPDATES && pressed {
+                    let inset_x = ((bounds.right - bounds.left) as f32 * 0.02).round() as i32;
+                    let inset_y = ((bounds.bottom - bounds.top) as f32 * 0.02).round() as i32;
+                    let _ = InflateRect(&mut face, -inset_x, -inset_y);
+                }
                 outline(
                     dc,
-                    bounds,
+                    face,
                     dpi,
                     if focused {
                         palette.blue
@@ -1277,14 +1589,8 @@ impl Panel {
                     },
                     fill_color,
                 );
-                text(
-                    dc,
-                    self.fonts.get()[0],
-                    label,
-                    bounds,
-                    label_color,
-                    DT_CENTER,
-                );
+                let label_color = mix(fill_color, label_color, update_opacity);
+                text(dc, self.fonts.get()[0], label, face, label_color, DT_CENTER);
             }
             THEME | DENSITY | POSITION | LANGUAGE => {
                 let options = options(drawing.CtlID as u16);
@@ -1320,25 +1626,27 @@ impl Panel {
     }
 
     unsafe fn changed(&self, hwnd: HWND, dragging: bool) {
-        let position = |id, message| {
-            let control = GetDlgItem(hwnd, id as i32).unwrap_or_default();
-            SendMessageW(control, message, WPARAM(0), LPARAM(0)).0 as i32
+        let previous = self.config.get();
+        let position = |id, message, value| {
+            control(hwnd, id as i32).map_or(value, |control| {
+                SendMessageW(control, message, WPARAM(0), LPARAM(0)).0 as i32
+            })
         };
         let config = Config {
-            width: position(TRACK[0], TBM_GETPOS),
-            duration_tenths: position(TRACK[1], TBM_GETPOS),
-            opacity: position(TRACK[2], TBM_GETPOS),
-            single: position(DENSITY, CB_GETCURSEL) == 1,
+            width: position(TRACK[0], TBM_GETPOS, previous.width),
+            duration_tenths: position(TRACK[1], TBM_GETPOS, previous.duration_tenths),
+            opacity: position(TRACK[2], TBM_GETPOS, previous.opacity),
+            single: position(DENSITY, CB_GETCURSEL, i32::from(previous.single)) == 1,
             anchor: Anchor::ALL
-                .get(position(POSITION, CB_GETCURSEL) as usize)
+                .get(position(POSITION, CB_GETCURSEL, previous.anchor as i32) as usize)
                 .copied()
-                .unwrap_or(Anchor::BottomRight),
+                .unwrap_or(previous.anchor),
             theme: Theme::ALL
-                .get(position(THEME, CB_GETCURSEL) as usize)
+                .get(position(THEME, CB_GETCURSEL, previous.theme as i32) as usize)
                 .copied()
-                .unwrap_or(Theme::System),
+                .unwrap_or(previous.theme),
         };
-        let previous = self.config.replace(config);
+        self.config.set(config);
         if previous.anchor != config.anchor {
             self.update_reposition_button(hwnd);
         }
@@ -1376,6 +1684,19 @@ impl Panel {
         );
     }
 
+    fn format_value(&self, index: usize, value: i32) -> String {
+        match index {
+            0 => format!("{value} DIP"),
+            1 => format!(
+                "{}.{} {}",
+                value / 10,
+                value % 10,
+                self.label(design::SECONDS_UNIT)
+            ),
+            _ => format!("{value}%"),
+        }
+    }
+
     unsafe fn values(&self, hwnd: HWND, config: Config, previous: Option<Config>) {
         let values = |config: Config| [config.width, config.duration_tenths, config.opacity];
         let old = previous.map(values);
@@ -1383,21 +1704,65 @@ impl Panel {
             if old.is_some_and(|old| old[index] == value) {
                 continue;
             }
-            if let Ok(control) = GetDlgItem(hwnd, VALUE[index] as i32) {
-                let label = wide(&match index {
-                    0 => format!("{value} DIP"),
-                    1 => format!(
-                        "{}.{} {}",
-                        value / 10,
-                        value % 10,
-                        self.label(design::SECONDS_UNIT)
-                    ),
-                    _ => format!("{value}%"),
-                });
-                let _ = SetWindowTextW(control, PCWSTR(label.as_ptr()));
+            if let Ok(control) = control(hwnd, VALUE[index] as i32) {
+                set_text(control, &self.format_value(index, value));
+                let _ = InvalidateRect(control, None, false);
             }
         }
     }
+}
+
+unsafe fn control(panel: HWND, id: i32) -> windows::core::Result<HWND> {
+    GetDlgItem(panel, id).or_else(|_| GetDlgItem(GetDlgItem(panel, PAGE_HOST)?, id))
+}
+
+fn choice_page(id: u16) -> Page {
+    if id == LANGUAGE {
+        Page::General
+    } else {
+        Page::Appearance
+    }
+}
+
+fn button_page(id: u16) -> Page {
+    match id {
+        DEMO => Page::Special,
+        REPOSITION => Page::Appearance,
+        _ => Page::General,
+    }
+}
+
+unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT) {
+    SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0));
+    let _ = MoveWindow(
+        control,
+        bounds.left,
+        bounds.top,
+        bounds.right - bounds.left,
+        bounds.bottom - bounds.top,
+        true,
+    );
+}
+
+unsafe fn enable_page_fade(host: HWND) -> bool {
+    let style = GetWindowLongW(host, GWL_EXSTYLE) as u32;
+    SetWindowLongW(host, GWL_EXSTYLE, (style | WS_EX_LAYERED.0) as i32);
+    if SetLayeredWindowAttributes(host, COLORREF(0), 0, LWA_ALPHA).is_ok() {
+        return true;
+    }
+    SetWindowLongW(host, GWL_EXSTYLE, style as i32);
+    false
+}
+
+unsafe fn disable_page_fade(host: HWND) {
+    let style = GetWindowLongW(host, GWL_EXSTYLE) as u32;
+    SetWindowLongW(host, GWL_EXSTYLE, (style & !WS_EX_LAYERED.0) as i32);
+    let _ = RedrawWindow(
+        host,
+        None,
+        None,
+        RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+    );
 }
 
 impl Drop for Panel {
@@ -1456,7 +1821,7 @@ unsafe fn surface_brushes(palette: &Palette) -> [HBRUSH; 2] {
 }
 
 unsafe fn control_colors(hwnd: HWND) -> &'static Palette {
-    let Ok(parent) = GetParent(hwnd) else {
+    let Ok(parent) = GetParent(hwnd).and_then(|page| GetParent(page)) else {
         return &design::DARK;
     };
     let pointer = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
@@ -1490,8 +1855,14 @@ unsafe extern "system" fn slider_proc(
             let _ = InvalidateRect(hwnd, None, false);
             result
         }
+        WM_LBUTTONDOWN | WM_LBUTTONUP => {
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            let _ = InvalidateRect(hwnd, None, false);
+            result
+        }
         WM_CAPTURECHANGED => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            let _ = InvalidateRect(hwnd, None, false);
             if let Ok(parent) = GetParent(hwnd) {
                 let _ = PostMessageW(
                     parent,
@@ -1533,7 +1904,11 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
     let scale = |value| px(value, dpi);
     let x = (thumb.left + thumb.right) / 2;
     let y = (bounds.top + bounds.bottom) / 2;
-    let radius = scale(6);
+    let radius = if GetCapture() == slider {
+        px(7, dpi)
+    } else {
+        scale(6)
+    };
     let half_track = scale(3);
     fill(
         dc,
@@ -1562,7 +1937,14 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
         dc,
         rect(x - radius, y - radius, x + radius, y + radius),
         radius * 2,
-        palette.text,
+        palette.control_edge,
+    );
+    let inner = (radius - px(1, dpi)).max(1);
+    fill(
+        dc,
+        rect(x - inner, y - inner, x + inner, y + inner),
+        inner * 2,
+        0xffffff,
     );
 }
 
@@ -1653,6 +2035,48 @@ fn tile_bounds(index: usize) -> [i32; 4] {
 
 fn rgb(color: u32) -> COLORREF {
     COLORREF(((color & 0xff) << 16) | (color & 0xff00) | (color >> 16))
+}
+
+fn mix(background: u32, foreground: u32, opacity: f32) -> u32 {
+    [0, 8, 16].into_iter().fold(0, |color, shift| {
+        let start = ((background >> shift) & 255) as f32;
+        let end = ((foreground >> shift) & 255) as f32;
+        color | (((start + (end - start) * opacity).round() as u32) << shift)
+    })
+}
+
+unsafe fn tabular_text(dc: HDC, font: HFONT, value: &str, bounds: RECT, color: u32) {
+    let previous = SelectObject(dc, font);
+    let mut glyph = SIZE::default();
+    let _ = GetTextExtentPoint32W(dc, &[u16::from(b'0')], &mut glyph);
+    let digit_width = glyph.cx;
+    let top = bounds.top + (bounds.bottom - bounds.top - glyph.cy) / 2;
+    let text = wide(value);
+    let text = &text[..text.len() - 1];
+    let mut advances = [0; 16];
+    if text.len() <= advances.len() {
+        for (character, advance) in text.iter().zip(advances.iter_mut()) {
+            *advance = if (u16::from(b'0')..=u16::from(b'9')).contains(character) {
+                digit_width
+            } else {
+                let _ = GetTextExtentPoint32W(dc, std::slice::from_ref(character), &mut glyph);
+                glyph.cx
+            };
+        }
+        let _ = SetBkMode(dc, TRANSPARENT);
+        let _ = SetTextColor(dc, rgb(color));
+        let _ = ExtTextOutW(
+            dc,
+            bounds.left,
+            top,
+            ETO_CLIPPED,
+            Some(&bounds),
+            PCWSTR(text.as_ptr()),
+            text.len() as u32,
+            Some(advances.as_ptr()),
+        );
+    }
+    SelectObject(dc, previous);
 }
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
