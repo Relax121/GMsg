@@ -216,10 +216,11 @@ impl Canvas {
             height - border,
             radius - border,
         );
+        let double_top = (height - design::DOUBLE_HEIGHT as f32) / 2.0;
         let icon_y = if style.single {
             (height - 16.0) / 2.0
         } else {
-            7.0
+            double_top + 7.0
         };
         let icon = notice.icon.pixels();
 
@@ -323,7 +324,7 @@ impl Canvas {
                     self.text(
                         &header,
                         design::DOUBLE_TITLE_FONT,
-                        rect(33.0, 5.0, width - 11.0, 24.0),
+                        rect(33.0, double_top + 5.0, width - 11.0, double_top + 24.0),
                         &brush,
                         shadow,
                     )?;
@@ -331,7 +332,12 @@ impl Canvas {
                     self.text(
                         &notice.body,
                         design::DOUBLE_BODY_FONT,
-                        rect(10.0, 24.0, width - 10.0, height - 4.0),
+                        rect(
+                            10.0,
+                            double_top + 24.0,
+                            width - 10.0,
+                            height - double_top - 4.0,
+                        ),
                         &brush,
                         shadow,
                     )?;

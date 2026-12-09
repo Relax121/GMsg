@@ -58,6 +58,9 @@ design_values! {
         MAX_OPACITY = 100;
         SINGLE_HEIGHT = 34;
         DOUBLE_HEIGHT = 50;
+        MIN_SINGLE_HEIGHT = 28;
+        MIN_DOUBLE_HEIGHT = 44;
+        MAX_HEIGHT = 120;
         CARD_MARGIN = 14;
         CARD_GAP = 7;
         WINDOW_WIDTH = 560;
@@ -65,7 +68,7 @@ design_values! {
         SETTINGS_FONT = 14;
         VALUE_FONT = 26;
         HEADING_FONT = 22;
-        TILE_STEP = 264;
+        APPEARANCE_TILE_STEP = 176;
         TAB_STEP = 174;
         CHOICE_STEP = 164;
         SELECT_ROW_HEIGHT = 29;
@@ -108,9 +111,13 @@ design_values! {
         HEADING_ICON_RECT = [24, 23, 42, 42];
         TAB_RECT = [24, 80, 164, 36];
         TILE_RECT = [24, 132, 248, 106];
+        APPEARANCE_TILE_RECT = [24, 132, 160, 106];
         TILE_LABEL_RECT = [15, 14, 134, 21];
+        HEIGHT_TILE_LABEL_RECT = [15, 14, 84, 21];
         TILE_VALUE_RECT = [15, 37, 134, 38];
         TILE_TRACK_RECT = [12, 72, 224, 25];
+        APPEARANCE_TILE_TRACK_RECT = [12, 72, 136, 25];
+        AUTO_HEIGHT_RECT = [105, 11, 43, 25];
         CHOICE_GROUP_RECT = [24, 250, 512, 80];
         CHOICE_LABEL_RECT = [40, 260, 152, 20];
         SELECT_RECT = [40, 282, 152, 224];
@@ -140,6 +147,8 @@ design_values! {
         NOTIFICATION_SECTION_LABEL = "Windows 通知";
         SAMPLE_SECTION_LABEL = "样张";
         WIDTH_LABEL = "卡片宽度";
+        HEIGHT_LABEL = "卡片高度";
+        AUTO_HEIGHT_LABEL = "自动";
         DURATION_LABEL = "停留时长";
         OPACITY_LABEL = "背景不透明度";
         THEME_LABEL = "主题";

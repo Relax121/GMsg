@@ -112,8 +112,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .startup.on small { color: var(--blue); }
 .version { text-align: right; }
 
-.card-workspace { position: relative; height: 116px; }
-.desktop.custom-position { padding-bottom: 116px; }
+.card-workspace { position: relative; height: var(--workspace-height, 116px); }
+.desktop.custom-position { padding-bottom: var(--workspace-height, 116px); }
 .custom-position .card-workspace { position: absolute; inset: 0; height: auto; pointer-events: none; }
 .custom-position .card { pointer-events: auto; }
 .picking-position .card-workspace { z-index: 2; }
@@ -142,7 +142,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .sample-icon::before, .sample-icon::after { position: absolute; left: 4px; height: 2px; border-radius: 1px; background: #f9fbff; content: ""; }
 .sample-icon::before { top: 5px; width: 9px; }
 .sample-icon::after { top: 9px; width: 7px; }
-.card.double { display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: 44% 48%; column-gap: 7px; row-gap: 0; padding-top: 2px; }
+.card.double { display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: 19px 22px; align-content: center; column-gap: 7px; }
 .card.double .card-title { max-width: none; }
 .card.double .card-body { grid-column: 1 / -1; }
 .card.low-opacity button { text-shadow: .7px 1px var(--card-shadow); }
