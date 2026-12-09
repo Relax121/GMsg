@@ -1,19 +1,32 @@
 use windows::{
     core::{w, Result, PCWSTR},
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, E_FAIL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::*,
         UI::{Input::KeyboardAndMouse::VK_ESCAPE, WindowsAndMessaging::*},
     },
 };
 
-use super::{instance, wide, POSITION_PICKED};
+use super::{
+    active_monitor, instance, listener::Notice, monitor_area, render, wide, POSITION_PICKED,
+};
+use crate::core::{self, Anchor, Config, Point, Rect};
 use crate::design;
 
 pub(super) const CLASS: PCWSTR = w!("GMsg.PositionPicker");
 pub(super) const CLOSED: u32 = WM_APP + 20;
 
-pub(super) unsafe fn show(owner: HWND) -> Result<HWND> {
+pub(super) unsafe fn show(
+    owner: HWND,
+    config: Config,
+    saved_position: Option<Point>,
+    light: bool,
+) -> Result<HWND> {
+    let mut cursor = POINT::default();
+    let opening_pointer = GetCursorPos(&mut cursor).ok().map(|()| Point {
+        x: cursor.x,
+        y: cursor.y,
+    });
     let window = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         CLASS,
@@ -28,13 +41,152 @@ pub(super) unsafe fn show(owner: HWND) -> Result<HWND> {
         instance(),
         None,
     )?;
-    if let Err(error) = SetLayeredWindowAttributes(window, COLORREF(0), 155, LWA_ALPHA) {
-        let _ = DestroyWindow(window);
-        return Err(error);
-    }
+    let create_preview = || -> Result<Preview> {
+        SetLayeredWindowAttributes(window, COLORREF(0), 155, LWA_ALPHA)?;
+        let mut preview = Preview::new(window, config, light, opening_pointer)?;
+        let position = saved_position.filter(|_| config.anchor == Anchor::Custom);
+        let monitor = position.map_or_else(|| active_monitor(owner), monitor_at);
+        preview.display(monitor, position)?;
+        Ok(preview)
+    };
+    let preview = match create_preview() {
+        Ok(preview) => preview,
+        Err(error) => {
+            let _ = DestroyWindow(window);
+            return Err(error);
+        }
+    };
+    let sample = preview.window;
+    SetWindowLongPtrW(
+        window,
+        GWLP_USERDATA,
+        Box::into_raw(Box::new(preview)) as isize,
+    );
     let _ = ShowWindow(window, SW_SHOW);
     let _ = SetForegroundWindow(window);
+    let _ = ShowWindow(sample, SW_SHOWNOACTIVATE);
     Ok(window)
+}
+
+struct Preview {
+    window: HWND,
+    canvas: render::Canvas,
+    config: Config,
+    style: render::CardStyle,
+    area: Option<(HMONITOR, Rect, u32)>,
+    rendered: Option<(i32, i32, u32)>,
+    last_pointer: Option<Point>,
+}
+
+impl Preview {
+    unsafe fn new(
+        picker: HWND,
+        config: Config,
+        light: bool,
+        last_pointer: Option<Point>,
+    ) -> Result<Self> {
+        let canvas = render::Canvas::new()?;
+        let window = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
+            render::CLASS,
+            w!("GMsg · 位置预览"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            picker,
+            None,
+            instance(),
+            None,
+        )?;
+        Ok(Self {
+            window,
+            canvas,
+            config,
+            style: render::CardStyle::new(config, light),
+            area: None,
+            rendered: None,
+            last_pointer,
+        })
+    }
+
+    fn display(&mut self, monitor: HMONITOR, point: Option<Point>) -> Result<()> {
+        let (_, work, dpi) = match self.area {
+            Some(area) if area.0 == monitor => area,
+            _ => {
+                let (work, dpi) = monitor_area(monitor).ok_or(E_FAIL)?;
+                let area = (monitor, work, dpi);
+                self.area = Some(area);
+                area
+            }
+        };
+        let place = match point {
+            Some(point) => core::custom_placement(self.config, work, dpi, 0, point),
+            None => core::placement(self.config, work, dpi, 0),
+        };
+        let key = (place.width, place.height, dpi);
+        if self.rendered == Some(key) {
+            // The bitmap is unchanged as the pointer moves within the same work area.
+            unsafe {
+                SetWindowPos(
+                    self.window,
+                    None,
+                    place.x,
+                    place.y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                )?;
+            }
+        } else {
+            self.canvas
+                .paint(place, dpi, self.style, &Notice::sample(0))?
+                .present(self.window, place.x, place.y, 255)?;
+            self.rendered = Some(key);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        unsafe {
+            if IsWindow(self.window).as_bool() {
+                let _ = DestroyWindow(self.window);
+            }
+        }
+    }
+}
+
+fn monitor_at(point: Point) -> HMONITOR {
+    unsafe {
+        MonitorFromPoint(
+            POINT {
+                x: point.x,
+                y: point.y,
+            },
+            MONITOR_DEFAULTTONEAREST,
+        )
+    }
+}
+
+unsafe fn pointer_on_screen(hwnd: HWND, packed: LPARAM) -> Option<Point> {
+    let mut point = POINT {
+        x: i32::from(packed.0 as i16),
+        y: i32::from((packed.0 >> 16) as i16),
+    };
+    let large_desktop = GetSystemMetrics(SM_CXVIRTUALSCREEN) > i32::from(i16::MAX)
+        || GetSystemMetrics(SM_CYVIRTUALSCREEN) > i32::from(i16::MAX);
+    let located = if large_desktop {
+        GetCursorPos(&mut point).is_ok()
+    } else {
+        ClientToScreen(hwnd, &mut point).as_bool()
+    };
+    located.then_some(Point {
+        x: point.x,
+        y: point.y,
+    })
 }
 
 pub(super) unsafe extern "system" fn procedure(
@@ -89,19 +241,21 @@ pub(super) unsafe extern "system" fn procedure(
             let _ = EndPaint(hwnd, &paint);
             return LRESULT(0);
         }
+        WM_MOUSEMOVE => {
+            let preview = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Preview;
+            if let (Some(preview), Some(point)) =
+                (preview.as_mut(), pointer_on_screen(hwnd, lparam))
+            {
+                if preview.last_pointer != Some(point)
+                    && preview.display(monitor_at(point), Some(point)).is_ok()
+                {
+                    preview.last_pointer = Some(point);
+                }
+            }
+            return LRESULT(0);
+        }
         WM_LBUTTONUP => {
-            let mut point = POINT {
-                x: i32::from(lparam.0 as i16),
-                y: i32::from((lparam.0 >> 16) as i16),
-            };
-            let large_desktop = GetSystemMetrics(SM_CXVIRTUALSCREEN) > i32::from(i16::MAX)
-                || GetSystemMetrics(SM_CYVIRTUALSCREEN) > i32::from(i16::MAX);
-            let located = if large_desktop {
-                GetCursorPos(&mut point).is_ok()
-            } else {
-                ClientToScreen(hwnd, &mut point).as_bool()
-            };
-            if located {
+            if let Some(point) = pointer_on_screen(hwnd, lparam) {
                 if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
                     let _ = PostMessageW(
                         owner,
@@ -128,6 +282,10 @@ pub(super) unsafe extern "system" fn procedure(
             return LRESULT(0);
         }
         WM_NCDESTROY => {
+            let preview = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut Preview;
+            if !preview.is_null() {
+                drop(Box::from_raw(preview));
+            }
             if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
                 let _ = PostMessageW(owner, CLOSED, WPARAM(hwnd.0 as usize), LPARAM(0));
             }

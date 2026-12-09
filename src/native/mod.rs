@@ -619,6 +619,7 @@ impl App {
             self.panel = settings::show(
                 self.hwnd,
                 self.config,
+                self.custom_position,
                 self.light,
                 self.visible_status(),
                 self.access_state,

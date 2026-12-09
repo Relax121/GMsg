@@ -162,7 +162,7 @@ design_values! {
         TOP_CENTER = "顶部居中";
         CUSTOM_LABEL = "自定义…";
         REPOSITION_LABEL = "重新选择位置";
-        POSITION_PICK_HINT = "点击桌面选择卡片中心位置，按 Esc 取消";
+        POSITION_PICK_HINT = "移动鼠标预览，点击确认，按 Esc 取消";
         DEMO_LABEL = "发送样张";
         STARTUP_LABEL = "开机自启";
         SYSTEM_NOTIFICATIONS_LABEL = "系统通知设置";

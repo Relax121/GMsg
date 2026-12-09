@@ -42,6 +42,7 @@ let startupOn = false;
 let selectedPart;
 let selectedPosition = '0';
 let customPoint;
+let previewPoint;
 let positionTrigger;
 const customPosition = '5';
 const value = key => model[key];
@@ -163,10 +164,6 @@ function renderCard() {
   const opacity = Number(byId('opacity-slider').value);
   const variant = single ? 'SINGLE' : 'DOUBLE';
   const height = value(`${variant}_HEIGHT`);
-  const useCustom = selectedPosition === customPosition && customPoint;
-  desktop.classList.toggle('custom-position', Boolean(useCustom));
-  reposition.hidden = !useCustom;
-  card.dataset.position = selectedPosition;
   card.style.width = `${byId('width-slider').value}px`;
   card.style.height = `${height}px`;
   card.style.borderRadius = `${single ? height / 2 : value('DOUBLE_RADIUS')}px`;
@@ -177,9 +174,19 @@ function renderCard() {
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
   byId('card-body').style.fontSize = `${value(`${variant}_BODY_FONT`)}px`;
   byId('card-title').textContent = single ? '示例消息' : '示例应用 · 示例消息';
-  if (useCustom) {
-    const x = customPoint.x * workspace.clientWidth - card.offsetWidth / 2;
-    const y = customPoint.y * workspace.clientHeight - card.offsetHeight / 2;
+  placeCard();
+}
+
+function placeCard() {
+  const saved = selectedPosition === customPosition ? customPoint : undefined;
+  const point = previewPoint ?? saved;
+  desktop.classList.toggle('custom-position', Boolean(point));
+  desktop.classList.toggle('picking-position', Boolean(previewPoint));
+  reposition.hidden = !saved;
+  card.dataset.position = point ? customPosition : selectedPosition;
+  if (point) {
+    const x = point.x * workspace.clientWidth - card.offsetWidth / 2;
+    const y = point.y * workspace.clientHeight - card.offsetHeight / 2;
     card.style.left = `${Math.max(0, Math.min(x, workspace.clientWidth - card.offsetWidth))}px`;
     card.style.top = `${Math.max(0, Math.min(y, workspace.clientHeight - card.offsetHeight))}px`;
   } else {
@@ -247,16 +254,26 @@ systemTheme.addEventListener('change', () => {
 });
 
 function startPositionSelection(trigger) {
+  const bounds = card.getBoundingClientRect();
+  previewPoint = pointOnDesktop(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
   positionTrigger = trigger;
   positionPicker.hidden = false;
-  positionPicker.focus();
+  placeCard();
+  positionPicker.focus({ preventScroll: true });
 }
 
 function endPositionSelection() {
+  previewPoint = undefined;
   positionPicker.hidden = true;
+  placeCard();
   const target = positionTrigger && !positionTrigger.hidden ? positionTrigger : positionMenu;
-  target.focus();
+  target.focus({ preventScroll: true });
   positionTrigger = undefined;
+}
+
+function pointOnDesktop(x, y) {
+  const bounds = desktop.getBoundingClientRect();
+  return { x: (x - bounds.left) / bounds.width, y: (y - bounds.top) / bounds.height };
 }
 
 positionMenu.addEventListener('change', () => {
@@ -269,15 +286,14 @@ positionMenu.addEventListener('change', () => {
   }
 });
 reposition.addEventListener('click', () => startPositionSelection(reposition));
+positionPicker.addEventListener('pointermove', event => {
+  previewPoint = pointOnDesktop(event.clientX, event.clientY);
+  placeCard();
+});
 positionPicker.addEventListener('click', event => {
-  const area = positionPicker.getBoundingClientRect();
-  customPoint = event.detail === 0 ? customPoint ?? { x: .5, y: .5 } : {
-    x: (event.clientX - area.left) / area.width,
-    y: (event.clientY - area.top) / area.height,
-  };
+  customPoint = event.detail === 0 ? previewPoint : pointOnDesktop(event.clientX, event.clientY);
   selectedPosition = customPosition;
   positionMenu.value = customPosition;
-  renderCard();
   endPositionSelection();
 });
 positionPicker.addEventListener('keydown', event => {
@@ -291,7 +307,7 @@ positionPicker.addEventListener('contextmenu', event => {
   endPositionSelection();
 });
 new ResizeObserver(() => {
-  if (model && selectedPosition === customPosition) renderCard();
+  if (model && (previewPoint || selectedPosition === customPosition)) placeCard();
 }).observe(desktop);
 byId('scenario').addEventListener('change', () => {
   renderSettings();

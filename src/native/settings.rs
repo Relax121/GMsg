@@ -25,7 +25,7 @@ use super::{
     CLOSED_SETTINGS, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO,
     TOGGLE_STARTUP,
 };
-use crate::core::{px, Anchor, Config, Placement, Theme};
+use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 pub use crate::design::PREVIEW_STATUS;
 use crate::design::{self, Palette};
 
@@ -133,6 +133,7 @@ struct Panel {
     light: Cell<bool>,
     page: Cell<Page>,
     picker: Cell<HWND>,
+    custom_position: Cell<Option<Point>>,
     slider_labels: [HWND; 3],
     choice_labels: [HWND; 3],
     access_status_visible: Cell<bool>,
@@ -147,6 +148,7 @@ struct Panel {
 struct Initial {
     controller: HWND,
     config: Config,
+    custom_position: Option<Point>,
     light: bool,
     status: &'static str,
     access: Access,
@@ -156,6 +158,7 @@ struct Initial {
 pub fn show(
     controller: HWND,
     config: Config,
+    custom_position: Option<Point>,
     light: bool,
     status: &'static str,
     access: Access,
@@ -170,6 +173,7 @@ pub fn show(
         let initial = Initial {
             controller,
             config,
+            custom_position,
             light,
             status,
             access,
@@ -200,6 +204,7 @@ pub(super) unsafe fn export_media(
     let panel = show(
         HWND::default(),
         defaults,
+        None,
         false,
         PREVIEW_STATUS,
         Access::Preview,
@@ -427,6 +432,7 @@ pub unsafe extern "system" fn procedure(
             light: Cell::new(initial.light),
             page: Cell::new(Page::General),
             picker: Cell::new(HWND::default()),
+            custom_position: Cell::new(initial.custom_position),
             slider_labels: [HWND::default(); 3],
             choice_labels: [HWND::default(); 3],
             access_status_visible: Cell::new(initial.status == initial.access.status()),
@@ -506,6 +512,10 @@ pub unsafe extern "system" fn procedure(
         }
         POSITION_PICKED => {
             if let Ok(combo) = GetDlgItem(hwnd, POSITION as i32) {
+                panel.custom_position.set(Some(Point {
+                    x: wparam.0 as i32,
+                    y: lparam.0 as i32,
+                }));
                 SendMessageW(
                     combo,
                     CB_SETCURSEL,
@@ -807,7 +817,12 @@ impl Panel {
         }
         if IsWindow(self.picker.get()).as_bool() {
             let _ = SetForegroundWindow(self.picker.get());
-        } else if let Ok(picker) = position_picker::show(hwnd) {
+        } else if let Ok(picker) = position_picker::show(
+            hwnd,
+            self.config.get(),
+            self.custom_position.get(),
+            self.light.get(),
+        ) {
             self.picker.set(picker);
         }
     }
