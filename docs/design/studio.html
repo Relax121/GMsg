@@ -14,13 +14,12 @@
       <img src="../media/branding/tray.png" alt="" width="40" height="40">
       <div>
         <h1>GMsg 界面设计预览</h1>
-        <p>点中要改的部件，试调整，再发纯文字批注。</p>
       </div>
       <a href="native.html">看原版截图</a>
     </header>
     <p id="build-status" class="build-status" role="status">正在读取 GMsg 源码编译结果…</p>
 
-    <div class="studio-layout" id="studio" hidden>
+    <div id="studio" hidden>
       <section aria-label="界面预览" class="preview">
         <div class="desktop">
           <div class="window">
@@ -78,20 +77,10 @@
             <option value="consent">等你授权</option><option value="waiting">等待 Windows</option>
             <option value="denied">权限被拒</option><option value="retry">连接失败</option>
           </select>
+          <button type="button" id="send" disabled>纯文字批注</button>
+          <span id="annotation-status" role="status"></span>
+          <input id="fallback" aria-label="可复制的纯文字批注" readonly hidden>
         </div>
-      </section>
-
-      <section class="editor" aria-labelledby="editor-title">
-        <h2 id="editor-title">调整和批注</h2>
-        <label class="field" for="part">要改的部件<select id="part"></select></label>
-        <div id="fields" class="fields"></div>
-        <button type="button" class="reset" id="reset" disabled>撤销本部件的试改</button>
-        <label class="field" for="comment">还想怎么改<textarea id="comment" rows="3" maxlength="180" placeholder="例如，把按钮往左移一点。"></textarea></label>
-        <button type="button" class="send" id="send">发纯文字批注</button>
-        <p id="annotation-status" role="status"></p>
-        <label class="field" for="fallback" id="fallback-label" hidden>可复制的纯文字批注
-          <textarea id="fallback" rows="5" readonly></textarea>
-        </label>
       </section>
     </div>
     <noscript>此页面需要 JavaScript 来显示 GMsg 设计和生成纯文字批注。</noscript>

@@ -4,31 +4,16 @@ const byId = id => document.getElementById(id);
 const studio = byId('studio');
 const settings = byId('settings');
 const card = byId('card');
-const partSelect = byId('part');
-const fields = byId('fields');
-const note = byId('comment');
+const send = byId('send');
 const feedback = byId('annotation-status');
 const fallback = byId('fallback');
 const nativeSource = 'src/design.rs';
 
-const rectangleFields = key => ['左边', '上边', '宽度', '高度'].map((label, index) => [`${key}.${index}`, label]);
-const parts = {
-  settings: ['设置窗口', [['BACKGROUND', '窗口底色'], ['SURFACE', '面板底色'], ['TEXT', '文字颜色'], ['WINDOW_WIDTH', '窗口宽度'], ['WINDOW_HEIGHT', '窗口高度'], ['SETTINGS_FONT', '普通字号']]],
-  heading: ['通知设置标题', [['HEADING', '文字'], ['HEADING_FONT', '字号'], ...rectangleFields('HEADING_RECT')]],
-  width: ['卡片宽度滑块', [['WIDTH_LABEL', '名称'], ['DEFAULT_WIDTH', '默认宽度'], ['WIDTH_ACCENT', '颜色'], ['VALUE_FONT', '数字字号']]],
-  duration: ['停留时长滑块', [['DURATION_LABEL', '名称'], ['DEFAULT_DURATION', '默认时长（0.1 秒）'], ['DURATION_ACCENT', '颜色'], ['VALUE_FONT', '数字字号']]],
-  opacity: ['背景不透明度滑块', [['OPACITY_LABEL', '名称'], ['DEFAULT_OPACITY', '默认不透明度（%）'], ['OPACITY_ACCENT', '颜色'], ['VALUE_FONT', '数字字号']]],
-  density: ['排版下拉框', [['DENSITY_LABEL', '名称'], ['SINGLE_LABEL', '单行选项'], ['DOUBLE_LABEL', '双行选项'], ['FIELD', '下拉框底色']]],
-  position: ['位置下拉框', [['POSITION_LABEL', '名称'], ['FIELD', '下拉框底色']]],
-  status: ['通知状态提示', [['PREVIEW_STATUS', '便携预览提示'], ['CONNECTED_STATUS', '已连接提示'], ['CONSENT_STATUS', '未授权提示'], ['WAITING_STATUS', '等待提示'], ['DENIED_STATUS', '权限被拒提示'], ['RETRY_STATUS', '连接失败提示']]],
-  demo: ['发送样张按钮', [['DEMO_LABEL', '文字'], ['DEMO_FILL', '底色'], ['DEMO_PRESSED', '按下颜色'], ['DEMO_TEXT', '文字颜色'], ...rectangleFields('DEMO_RECT')]],
-  access: ['通知访问按钮', [['CONSENT_BUTTON', '授权按钮'], ['DENIED_BUTTON', '权限设置按钮'], ['RETRY_BUTTON', '重试按钮']]],
-  startup: ['开机自启按钮', [['STARTUP_LABEL', '文字'], ...rectangleFields('STARTUP_RECT')]],
-  system: ['系统通知设置按钮', [['SYSTEM_NOTIFICATIONS_LABEL', '文字'], ...rectangleFields('SYSTEM_NOTIFICATIONS_RECT')]],
-  updates: ['检查更新按钮', [['UPDATES_LABEL', '文字'], ...rectangleFields('UPDATES_RECT')]],
-  card: ['通知卡片', [['DEFAULT_WIDTH', '默认宽度'], ['DEFAULT_OPACITY', '默认不透明度（%）'], ['CARD_FILL', '底色'], ['CARD_BORDER', '边框颜色'], ['SINGLE_HEIGHT', '单行高度'], ['DOUBLE_HEIGHT', '双行高度'], ['DOUBLE_RADIUS', '双行圆角']]],
-  'card-title': ['通知卡片标题', [['CARD_TITLE', '文字颜色'], ['SINGLE_TITLE_FONT', '单行字号'], ['DOUBLE_TITLE_FONT', '双行字号']]],
-  'card-body': ['通知卡片正文', [['CARD_BODY', '文字颜色'], ['SINGLE_BODY_FONT', '单行字号'], ['DOUBLE_BODY_FONT', '双行字号']]],
+const partNames = {
+  settings: '设置窗口', heading: '通知设置标题', width: '卡片宽度滑块', duration: '停留时长滑块',
+  opacity: '背景不透明度滑块', density: '排版下拉框', position: '位置下拉框', status: '通知状态提示',
+  demo: '发送样张按钮', access: '通知访问按钮', startup: '开机自启按钮', system: '系统通知设置按钮',
+  updates: '检查更新按钮', card: '通知卡片', 'card-title': '通知卡片标题', 'card-body': '通知卡片正文',
 };
 
 const sliders = [
@@ -41,29 +26,17 @@ const scenarios = {
   consent: ['CONSENT_STATUS', 'CONSENT_BUTTON'], waiting: ['WAITING_STATUS'],
   denied: ['DENIED_STATUS', 'DENIED_BUTTON'], retry: ['RETRY_STATUS', 'RETRY_BUTTON'],
 };
-const overrides = new Map();
 const runtimeValues = new Map();
-const editableNumberRanges = { DEFAULT_WIDTH: 'WIDTH', DEFAULT_DURATION: 'DURATION', DEFAULT_OPACITY: 'OPACITY' };
-const colorKeys = new Set([
+const colorKeys = [
   'BACKGROUND', 'SURFACE', 'EDGE', 'FIELD', 'TEXT', 'MUTED', 'WIDTH_ACCENT', 'DURATION_ACCENT', 'OPACITY_ACCENT',
   'DEMO_FILL', 'DEMO_PRESSED', 'DEMO_TEXT', 'CARD_FILL', 'CARD_BORDER', 'CARD_TITLE', 'CARD_BODY',
-]);
+];
 let model;
 let revision;
 let startupOn = false;
 
-function original(key) {
-  const [name, index] = key.split('.');
-  return index === undefined ? model[name] : model[name][Number(index)];
-}
-
-function value(key) {
-  return overrides.get(key) ?? original(key);
-}
-
-function rectangle(key) {
-  return [0, 1, 2, 3].map(index => value(`${key}.${index}`));
-}
+let selectedPart;
+const value = key => model[key];
 
 function setBounds(element, bounds) {
   for (const [index, property] of ['left', 'top', 'width', 'height'].entries()) {
@@ -91,20 +64,20 @@ function renderSettings() {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
   setBounds(settings.querySelector('.heading-icon'), [24, 23, 42, 42]);
-  setBounds(byId('heading'), rectangle('HEADING_RECT'));
+  setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
 
   sliders.forEach(([id, name, format], index) => {
-    const [x, y, w, h] = rectangle('TILE_RECT');
+    const [x, y, w, h] = value('TILE_RECT');
     const tile = byId(`${id}-tile`);
     const slider = byId(`${id}-slider`);
     const label = byId(`${id}-label`);
     const output = byId(`${id}-value`);
     tile.style.setProperty('--slider-color', value(`${name}_ACCENT`));
     setBounds(tile, [x + index * value('TILE_STEP'), y, w, h]);
-    setBounds(label, rectangle('TILE_LABEL_RECT'));
-    setBounds(output, rectangle('TILE_VALUE_RECT'));
-    setBounds(slider, rectangle('TILE_TRACK_RECT'));
+    setBounds(label, value('TILE_LABEL_RECT'));
+    setBounds(output, value('TILE_VALUE_RECT'));
+    setBounds(slider, value('TILE_TRACK_RECT'));
     slider.min = value(`MIN_${name}`);
     slider.max = value(`MAX_${name}`);
     slider.value = runtimeValues.get(id) ?? value(`DEFAULT_${name}`);
@@ -112,15 +85,15 @@ function renderSettings() {
     output.textContent = format(Number(slider.value));
   });
 
-  setBounds(settings.querySelector('.choice-surface'), rectangle('CHOICE_GROUP_RECT'));
-  setBounds(settings.querySelector('.divider'), rectangle('DIVIDER_RECT'));
-  setBounds(settings.querySelector('.status-dot'), rectangle('STATUS_DOT_RECT'));
+  setBounds(settings.querySelector('.choice-surface'), value('CHOICE_GROUP_RECT'));
+  setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
+  setBounds(settings.querySelector('.status-dot'), value('STATUS_DOT_RECT'));
   for (const [index, id] of ['density', 'position'].entries()) {
     const left = index * value('CHOICE_STEP');
-    const selection = offset(rectangle('SELECT_RECT'), left, 0);
+    const selection = offset(value('SELECT_RECT'), left, 0);
     selection[3] = value('SELECT_ROW_HEIGHT') + 5;
     setBounds(byId(id), selection);
-    setBounds(byId(`${id}-label`), offset(rectangle('CHOICE_LABEL_RECT'), left, 0));
+    setBounds(byId(`${id}-label`), offset(value('CHOICE_LABEL_RECT'), left, 0));
     byId(`${id}-label`).textContent = value(`${id.toUpperCase()}_LABEL`);
   }
   setOptions(byId('density'), [value('DOUBLE_LABEL'), value('SINGLE_LABEL')]);
@@ -129,23 +102,23 @@ function renderSettings() {
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
   settings.classList.toggle('connected', scenario === 'connected');
-  setBounds(byId('native-status'), rectangle('STATUS_RECT'));
+  setBounds(byId('native-status'), value('STATUS_RECT'));
   byId('native-status').textContent = value(status);
-  setBounds(byId('access'), rectangle('ACCESS_RECT'));
+  setBounds(byId('access'), value('ACCESS_RECT'));
   byId('access').hidden = !access;
   byId('access').textContent = access ? value(access) : '';
   for (const [id, name] of [['demo', 'DEMO'], ['system', 'SYSTEM_NOTIFICATIONS'], ['updates', 'UPDATES']]) {
-    setBounds(byId(id), rectangle(`${name}_RECT`));
+    setBounds(byId(id), value(`${name}_RECT`));
     byId(id).textContent = value(`${name}_LABEL`);
   }
   const startup = byId('startup');
-  setBounds(startup, rectangle('STARTUP_RECT'));
+  setBounds(startup, value('STARTUP_RECT'));
   const startupState = document.createElement('small');
   startupState.textContent = scenario === 'portable' ? '安装后可用' : startupOn ? '开' : '关';
   startup.classList.toggle('on', scenario !== 'portable' && startupOn);
   startup.replaceChildren(value('STARTUP_LABEL'), startupState);
   const version = settings.querySelector('.version');
-  setBounds(version, rectangle('VERSION_RECT'));
+  setBounds(version, value('VERSION_RECT'));
   version.textContent = `v${model.version}`;
 }
 
@@ -167,81 +140,24 @@ function renderCard() {
   byId('card-title').textContent = single ? '示例消息' : '示例应用 · 示例消息';
 }
 
-function changedFields() {
-  return parts[partSelect.value][1].filter(([key]) => overrides.has(key));
-}
-
-function clearFeedback() {
+function selectPart(target) {
+  if (selectedPart === target) return;
+  selectedPart?.classList.remove('selected');
+  selectedPart = target;
+  selectedPart?.classList.add('selected');
+  send.disabled = !selectedPart;
   feedback.textContent = '';
-  byId('fallback-label').hidden = true;
+  fallback.hidden = true;
 }
 
-function renderInspector() {
-  const [, properties] = parts[partSelect.value];
-  fields.replaceChildren(...properties.map(([key, labelText]) => {
-    const label = document.createElement('label');
-    label.className = 'field-row';
-    const input = document.createElement('input');
-    input.value = value(key);
-    if (colorKeys.has(key)) {
-      input.type = 'color';
-    } else if (typeof original(key) === 'number') {
-      input.type = 'number';
-      const range = editableNumberRanges[key];
-      input.min = range ? value(`MIN_${range}`) : key.endsWith('.0') || key.endsWith('.1') ? 0 : 1;
-      input.max = range ? value(`MAX_${range}`) : 2048;
-      input.step = key.endsWith('_FONT') && key.startsWith('DOUBLE_') ? 0.5 : 1;
-    } else {
-      input.type = 'text';
-      input.maxLength = 48;
-      input.required = true;
-    }
-    input.addEventListener('input', () => {
-      if (!input.validity.valid || input.value === '') return;
-      const edited = input.type === 'number' ? input.valueAsNumber : input.value;
-      if (edited === original(key)) overrides.delete(key);
-      else overrides.set(key, edited);
-      if (key.startsWith('DEFAULT_')) runtimeValues.delete(key.slice('DEFAULT_'.length).toLowerCase());
-      renderSettings();
-      renderCard();
-      byId('reset').disabled = changedFields().length === 0;
-      clearFeedback();
-    });
-    label.append(labelText, input);
-    return label;
-  }));
-  byId('reset').disabled = changedFields().length === 0;
+const desktop = studio.querySelector('.desktop');
+for (const eventType of ['click', 'focusin']) {
+  desktop.addEventListener(eventType, event => {
+    const part = event.target.closest('[data-part]');
+    if (part) selectPart(part);
+  });
 }
 
-function selectedTarget() {
-  const target = studio.querySelector(`[data-part="${partSelect.value}"]`);
-  return target && !target.hidden ? target : settings;
-}
-
-function selectPart(part) {
-  studio.querySelector('.selected')?.classList.remove('selected');
-  partSelect.value = part;
-  selectedTarget().classList.add('selected');
-  renderInspector();
-  clearFeedback();
-}
-
-function annotationText(name, changes, comment) {
-  return [`GMsg · ${name}`, `设计参数在 ${nativeSource}。请修改 GMsg 源码并用原生样张验证。`, ...changes, comment].filter(Boolean).join('\n');
-}
-
-partSelect.replaceChildren(...Object.entries(parts).map(([id, [label]]) => new Option(label, id)));
-partSelect.addEventListener('change', () => {
-  if (partSelect.value === 'access' && byId('access').hidden) {
-    byId('scenario').value = 'consent';
-    renderSettings();
-  }
-  selectPart(partSelect.value);
-});
-studio.querySelector('.desktop').addEventListener('click', event => {
-  const part = event.target.closest('[data-part]')?.dataset.part;
-  if (part && part !== partSelect.value) selectPart(part);
-});
 sliders.forEach(([id, , format]) => {
   const input = byId(`${id}-slider`);
   input.addEventListener('input', () => {
@@ -251,14 +167,11 @@ sliders.forEach(([id, , format]) => {
   });
 });
 for (const id of ['density', 'position']) {
-  byId(id).addEventListener('change', () => {
-    renderCard();
-    if (partSelect.value !== id) selectPart(id);
-  });
+  byId(id).addEventListener('change', renderCard);
 }
 byId('scenario').addEventListener('change', () => {
   renderSettings();
-  selectPart(partSelect.value === 'access' && byId('access').hidden ? 'status' : partSelect.value);
+  if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
 byId('startup').addEventListener('click', () => {
   if (byId('scenario').value === 'portable') return;
@@ -266,51 +179,49 @@ byId('startup').addEventListener('click', () => {
   renderSettings();
 });
 byId('demo').addEventListener('click', () => card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }));
-byId('reset').addEventListener('click', () => {
-  for (const [key] of changedFields()) overrides.delete(key);
-  renderSettings();
-  renderCard();
-  renderInspector();
-  clearFeedback();
-});
-note.addEventListener('input', clearFeedback);
-
-byId('send').addEventListener('click', async () => {
-  const [name] = parts[partSelect.value];
-  const comment = note.value.trim();
-  const changes = changedFields().map(([key, label]) =>
-    `${label}（${key}） ${JSON.stringify(original(key))} → ${JSON.stringify(value(key))}`);
-  if (!comment && changes.length === 0) {
-    feedback.textContent = '先写一句改法，或者调整上面的参数。';
-    note.focus();
-    return;
+function previewValue(part) {
+  const slider = sliders.find(([id]) => id === part);
+  if (slider) {
+    const [id, name, format] = slider;
+    const current = Number(byId(id + '-slider').value);
+    return '当前预览 ' + format(current) + '，源码默认 ' + format(value('DEFAULT_' + name)) + '。';
   }
-  const detail = changes.join('\n');
-  const annotations = document.oai?.annotation;
-  if (typeof annotations?.request === 'function' && detail.length <= 256) {
+  if (part === 'density' || part === 'position') {
+    return '当前选项为「' + byId(part).selectedOptions[0].textContent + '」。';
+  }
+  return '';
+}
+
+send.addEventListener('click', async () => {
+  if (!selectedPart) return;
+  const part = selectedPart.dataset.part;
+  const name = partNames[part];
+  const preview = previewValue(part);
+  const annotation = document.oai?.annotation;
+  if (typeof annotation?.request === 'function') {
     try {
-      const result = annotations.request(selectedTarget(), {
+      const result = annotation.request(selectedPart, {
         omitScreenshot: true,
-        initialComment: comment || `请把「${name}」的改动写进 GMsg 源码。`,
-        metadata: { component: name, source: nativeSource, changes: detail },
+        initialComment: '我想修改 GMsg 的「' + name + '」。',
+        metadata: { component: name, source: nativeSource, preview },
       });
       if (result?.accepted) {
-        feedback.textContent = '已请求打开纯文字批注。确认文字后保存，再随聊天发出。';
+        feedback.textContent = '请写下改法，再随聊天发出。';
         return;
       }
     } catch {
-      // The local browser may have disabled website annotation requests.
+      // Browser permissions can prevent an annotation request.
     }
   }
-  fallback.value = annotationText(name, changes, comment);
-  byId('fallback-label').hidden = false;
+  fallback.value = '我想修改 GMsg 的「' + name + '」。' + preview;
   try {
     await navigator.clipboard.writeText(fallback.value);
-    feedback.textContent = '已复制纯文字。粘贴到 Codex 聊天里即可。';
+    feedback.textContent = '已复制。粘贴到聊天后写下改法。';
   } catch {
+    fallback.hidden = false;
     fallback.focus();
     fallback.select();
-    feedback.textContent = '纯文字已选中。按 Ctrl+C 复制，粘贴到 Codex 聊天里。';
+    feedback.textContent = '按 Ctrl+C 复制部件名。';
   }
 });
 
@@ -320,16 +231,13 @@ async function refreshSource() {
     if (!response.ok) throw new Error('Design server unavailable');
     const snapshot = await response.json();
     if (snapshot.values && snapshot.revision !== revision) {
-      const selected = model ? partSelect.value : 'demo';
       model = snapshot.values;
       revision = snapshot.revision;
-      overrides.clear();
       runtimeValues.clear();
       studio.hidden = false;
       renderSettings();
       byId('density').value = '1';
       renderCard();
-      selectPart(selected);
     }
     byId('build-status').textContent = {
       ready: `已同步到最新编译的 GMsg ${snapshot.values?.version ?? ''}`,
