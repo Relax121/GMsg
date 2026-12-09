@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GMsg 通知卡片预览</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      color: #f1f5ff;
+      background: #111623;
+      --muted: #b8c4da;
+      --edge: #343f56;
+      --surface: #202739;
+      --accent: #78acff;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: 0 auto; padding: 44px clamp(20px, 5vw, 52px); }
+    header { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+    header img { width: 44px; height: 44px; }
+    h1 { margin: 0 0 5px; font-size: clamp(22px, 4vw, 30px); }
+    h2 { margin: 0; font-size: 17px; }
+    p { margin: 0; }
+    .muted { color: var(--muted); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 305px); gap: 18px; }
+    .panel { min-width: 0; padding: 20px; background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; }
+    .screen {
+      --card-width: 276px;
+      --card-opacity: .94;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      height: 210px;
+      overflow: hidden;
+      margin-top: 14px;
+      border: 1px solid var(--edge);
+      border-radius: 10px;
+      background:
+        radial-gradient(ellipse at 24% 100%, #3a8fae, transparent 75%),
+        radial-gradient(ellipse at 100% 0%, #8162a7, transparent 80%),
+        #1b263c;
+    }
+
+    .notification {
+      display: flex;
+      align-items: center;
+      align-self: flex-end;
+      gap: 9px;
+      width: var(--card-width);
+      max-width: calc(100% - 28px);
+      height: 34px;
+      margin: 14px;
+      padding: 0 10px 0 9px;
+      border: 1px solid #a1bbd0;
+      border-radius: 17px;
+      background: rgb(20 28 42 / var(--card-opacity));
+      color: white;
+      font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      white-space: nowrap;
+    }
+
+    .sample-icon { flex: 0 0 16px; position: relative; height: 16px; border-radius: 4px; background: #367cc5; }
+    .sample-icon::before, .sample-icon::after { position: absolute; left: 4px; height: 2px; border-radius: 1px; background: #f9fbff; content: ""; }
+    .sample-icon::before { width: 9px; top: 5px; }
+    .sample-icon::after { width: 7px; top: 9px; }
+    .sample-title { flex: 0 0 auto; max-width: 52%; overflow: hidden; color: #d7e5f5; font-size: 12px; text-overflow: ellipsis; }
+    .sample-body { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
+    .screen.low-opacity .sample-title, .screen.low-opacity .sample-body { text-shadow: .7px 1px #0a101a; }
+    .taskbar { height: 23px; flex: 0 0 23px; background: #151a28; }
+
+    .control { margin: 17px 0; }
+    .control + .control { border-top: 1px solid var(--edge); padding-top: 12px; }
+    .control-header, .scale, .handoff-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    label { font-weight: 600; }
+    output { color: var(--accent); font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    input[type="range"] { display: block; width: 100%; margin: 9px 0; accent-color: var(--accent); cursor: pointer; }
+    .opacity-control input[type="range"] { accent-color: #6adecb; }
+    .opacity-control output { color: #6adecb; }
+    .scale, .caption, #copy-status { font-size: 13px; line-height: 1.55; }
+    .caption { margin-top: 9px; }
+    .handoff { margin-top: 18px; }
+    textarea { display: block; width: 100%; min-height: 76px; margin-top: 12px; padding: 12px; resize: vertical; border: 1px solid var(--edge); border-radius: 8px; background: #171e2e; color: #f1f5ff; font: inherit; line-height: 1.6; }
+    button { padding: 8px 12px; border: 1px solid var(--edge); border-radius: 8px; background: #171e2e; color: inherit; font: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #0e203c; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid #d7e6ff; outline-offset: 3px; }
+    #copy-status { min-height: 1.55em; margin-top: 6px; color: #b7f4db; }
+
+    @media (max-width: 720px) {
+      main { padding-top: 26px; }
+      .layout { grid-template-columns: 1fr; }
+      .screen { height: 170px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../media/branding/tray.png" alt="" width="44" height="44">
+      <div>
+        <h1>GMsg 通知卡片预览</h1>
+        <p class="muted">拖动滑块试效果。选好后，把改动发给 Codex。</p>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="preview-title">
+        <h2 id="preview-title">卡片样张</h2>
+        <div class="screen" id="screen">
+          <div class="notification">
+            <span class="sample-icon" aria-hidden="true"></span>
+            <span class="sample-title">示例消息</span>
+            <span class="sample-body">这是一条测试通知，用来看看长文字怎么显示。</span>
+          </div>
+          <div class="taskbar" aria-hidden="true"></div>
+        </div>
+        <p class="caption muted">这是网页预览。窗口较窄时，样张会缩到能放下的大小。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="controls-title">
+        <h2 id="controls-title">试试调大小和底色</h2>
+        <div class="control">
+          <div class="control-header">
+            <label for="width">卡片宽度</label>
+            <output for="width" id="width-value">276 DIP</output>
+          </div>
+          <input id="width" type="range" min="200" max="480" step="1" value="276">
+          <div class="scale muted"><span>200</span><span>480</span></div>
+        </div>
+        <div class="control opacity-control">
+          <div class="control-header">
+            <label for="opacity">背景不透明度</label>
+            <output for="opacity" id="opacity-value">94%</output>
+          </div>
+          <input id="opacity" type="range" min="40" max="100" step="1" value="94">
+          <div class="scale muted"><span>40%</span><span>100%</span></div>
+        </div>
+        <button type="button" id="reset" disabled>恢复 0.2.12 默认值</button>
+      </section>
+    </div>
+
+    <section class="panel handoff" aria-labelledby="handoff-title">
+      <div class="handoff-header">
+        <h2 id="handoff-title">把改动发给 Codex</h2>
+        <button type="button" class="primary" id="copy" disabled>复制改动</button>
+      </div>
+      <textarea id="request" aria-label="发给 Codex 的改动" readonly placeholder="拖动滑块后，这里会生成改动说明。"></textarea>
+      <p id="copy-status" role="status"></p>
+    </section>
+  </main>
+  <script>
+    const screen = document.getElementById('screen');
+    const width = document.getElementById('width');
+    const opacity = document.getElementById('opacity');
+    const widthValue = document.getElementById('width-value');
+    const opacityValue = document.getElementById('opacity-value');
+    const request = document.getElementById('request');
+    const status = document.getElementById('copy-status');
+    const copy = document.getElementById('copy');
+    const reset = document.getElementById('reset');
+
+    function update() {
+      screen.style.setProperty('--card-width', `${width.value}px`);
+      screen.style.setProperty('--card-opacity', opacity.valueAsNumber / 100);
+      screen.classList.toggle('low-opacity', opacity.valueAsNumber < 80);
+      widthValue.textContent = `${width.value} DIP`;
+      opacityValue.textContent = `${opacity.value}%`;
+
+      const changes = [];
+      if (width.value !== width.defaultValue) {
+        changes.push(`卡片默认宽度从 ${width.defaultValue} DIP 改成 ${width.value} DIP`);
+      }
+      if (opacity.value !== opacity.defaultValue) {
+        changes.push(`背景默认不透明度从 ${opacity.defaultValue}% 改成 ${opacity.value}%`);
+      }
+      request.value = changes.length
+        ? `请修改 GMsg 的源码，把${changes.join('，把')}。保留用户已经保存的设置。改好后运行项目检查，并用合成样张确认效果。`
+        : '';
+      copy.disabled = reset.disabled = !changes.length;
+      status.textContent = '';
+    }
+
+    width.addEventListener('input', update);
+    opacity.addEventListener('input', update);
+    reset.addEventListener('click', () => {
+      width.value = width.defaultValue;
+      opacity.value = opacity.defaultValue;
+      width.focus();
+      update();
+    });
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(request.value);
+        status.textContent = '已复制。粘贴到 Codex 聊天里即可。';
+      } catch {
+        request.focus();
+        request.select();
+        status.textContent = '文字已选中。按 Ctrl+C 复制，再粘贴到 Codex。';
+      }
+    });
+    update();
+  </script>
+</body>
+</html>
