@@ -1,11 +1,36 @@
 <p align="center"><img src="docs/media/branding/icon.png" width="96" alt="GMsg 图标"></p>
 <h1 align="center">GMsg</h1>
 <p align="center"><strong>把 Windows 通知留在屏幕一角。</strong><br>适用于 Windows 11 x64 的轻量通知卡片。</p>
-<p align="center"><a href="#下载">下载</a> · <a href="#卡片设置">卡片设置</a> · <a href="#你的数据">你的数据</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
+<p align="center"><a href="#下载">下载</a> · <a href="#为什么选择-gmsg">为什么选择 GMsg</a> · <a href="#卡片设置">卡片设置</a> · <a href="#你的数据">你的数据</a> · <a href="docs/releases/v0.2.12.md">0.2.12 更新记录</a> · <a href="LICENSE">MIT 许可</a></p>
 
 ![GMsg 0.2.12 默认右下角的通知卡片依次出现、堆叠和淡出](docs/media/v0.2.12/notification-stack.gif)
 
 在笔记本内屏看文档、表格或代码时，Windows 原生横幅容易遮挡正文，开「请勿打扰」又会漏掉消息。GMsg 用一张贴边短卡片实时显示消息来源、发件人和正文，在及时看到提醒的同时保留完整的阅读视野。卡片出现时，键盘焦点留在正在使用的窗口；错过的通知可以按 **Win + N** 回看。
+
+## 为什么选择 GMsg
+
+### 下载一个安装器，授权后就能收通知
+
+双击 `GMsg-<版本>-x64-Setup.exe`，完成安装后允许 Windows 通知访问，就能开始接收系统通知。GMsg 是独立应用。Windhawk 的通知方案需要先安装 Windhawk，再选装对应模块。NotifyLite 的安装指南要求下载 ZIP、解压，再从解压目录运行 `Install.bat`。[下载 GMsg](#下载) · [Windhawk 模块目录](https://windhawk.net/mods) · [NotifyLite 安装指南](https://github.com/AfaqAhmad0/NotifyLite/blob/master/docs/installation.md)
+
+### 小屏也能看清，卡片高度随手切换
+
+TopNotify 和 Toaster 可以移动 Windows 原生横幅，横幅沿用系统的尺寸和排版。GMsg 用贴边短卡显示通知，默认是 **34 DIP 单行**，想多看一行时可切换为 **50 DIP 双行**。卡片依次淡入、堆叠和淡出，弹出时键盘焦点留在当前窗口。[TopNotify](https://github.com/SamsidParty/TopNotify) · [Toaster](https://github.com/JxBP/Toaster) · [卡片设置](#卡片设置)
+
+下图用同一条合成通知做同尺度对比。Windows 横幅高 113 DIP，GMsg 默认卡片高 34 DIP，约少占 **70% 的垂直空间**。Windows 横幅高度会随应用、内容和系统设置变化。
+
+![同一条合成通知的同尺度对比，左侧是 Windows 原生横幅，右侧是 GMsg 默认单行卡片](docs/media/v0.2.12/native-comparison.png)
+
+### 后台常驻开销有同机实测
+
+在这台电脑上，GMsg 空闲时的物理工作集约为 **8.8 MiB**，约是 Windhawk 加 Dynamic Island 后台配置的 **1/15**。
+
+| 后台进程 | 物理工作集 | 私有提交 | 平均 CPU |
+| --- | ---: | ---: | ---: |
+| GMsg 本机安装版（MSIX 包版本 `0.1.19.0`，1 个进程） | **8.8 MiB** | **8.1 MiB** | **0.00%** |
+| Windhawk `1.7.3` + Dynamic Island `1.4.0`（2 个进程） | 129.5–129.6 MiB | 72.9–73.1 MiB | 0.14%–0.39% |
+
+2026 年 12 月 9 日在同一台 Windows 11 25H2、i7‑12700H（20 个逻辑处理器）的电脑上采样，两轮空闲测量约为 46 秒和 30 秒。内存取各轮中位数，CPU 按整机算力计算。两轮均未观测到 GMsg 的 CPU 时间增长。Windhawk 的管理界面进程单独计量。Dynamic Island 同时提供媒体、剪贴板等功能，表中记录的是这套后台配置的实际开销。[Dynamic Island 功能说明](https://windhawk.net/mods/dynamic-island-for-windows)
 
 ## 能做什么
 
@@ -40,10 +65,6 @@
 ![从托盘打开设置，开启自启，关闭设置后从托盘再次打开并检查更新](docs/media/v0.2.12/settings-and-tray.gif)
 
 动图采用 GMsg 原生卡片、设置界面和合成通知。标有「流程示意」的画面用于说明 Windows 或浏览器中的操作。
-
-同一条合成通知在左侧为实拍的 Windows 横幅，右侧为 GMsg 默认单行卡片。两者按同一比例展示，高度分别为 113 DIP 和 34 DIP。Windows 横幅高度会随应用、内容和系统设置变化。
-
-![合成通知的同尺度对比，左侧为 Windows 原生横幅，右侧为 GMsg 默认单行卡片](docs/media/v0.2.12/native-comparison.png)
 
 ## 卡片设置
 
