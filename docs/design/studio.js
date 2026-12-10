@@ -266,9 +266,10 @@ function renderCard() {
   card.classList.toggle('low-opacity', opacity < 80);
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
   byId('card-body').style.fontSize = `${value(`${variant}_BODY_FONT`)}px`;
-  byId('card-title').textContent = wechatSample ? value('WECHAT_ATTENTION_TITLE')
+  byId('card-title').textContent = wechatSample ? (single ? value('WECHAT_SAMPLE_SENDER')
+    : `${value('WECHAT_NAME')} · ${value('WECHAT_SAMPLE_SENDER')}`)
     : single ? value('SAMPLE_TITLE') : `${value('SAMPLE_APP')} · ${value('SAMPLE_TITLE')}`;
-  byId('card-body').textContent = value(wechatSample ? 'WECHAT_ATTENTION_BODY' : 'SAMPLE_BODY');
+  byId('card-body').textContent = value(wechatSample ? 'WECHAT_SAMPLE_BODY' : 'SAMPLE_BODY');
   placeCard();
 }
 

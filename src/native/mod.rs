@@ -34,7 +34,7 @@ use windows::{
 use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, Theme, LIMIT};
 use crate::design::{self, Language, Text};
 use icon::{AppIcon, Icon};
-use listener::{Listener, Notice, WechatAttention};
+use listener::{Listener, Notice, WechatWatch};
 
 const CLASS: PCWSTR = w!("GMsg.Controller.1");
 const NAME: PCWSTR = w!("GMsg");
@@ -68,6 +68,7 @@ const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
 const POSITION_PICKED: u32 = WM_APP + 19;
 const LANGUAGE_CHANGED: u32 = WM_APP + 21;
 const WECHAT_ALERTS_CHANGED: u32 = WM_APP + 22;
+const NEW_WECHAT_NOTICE: u32 = WM_APP + 23;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -471,7 +472,7 @@ struct App {
     custom_position: Option<Point>,
     persisted_position: Option<Point>,
     listener: Option<Listener>,
-    wechat_attention: Option<WechatAttention>,
+    wechat_watch: Option<WechatWatch>,
     dnd_watch: Option<dnd::Watch>,
     startup: startup::State,
     access_state: settings::Access,
@@ -516,9 +517,7 @@ impl App {
             custom_position,
             persisted_position: custom_position,
             listener: None,
-            wechat_attention: wechat_alerts
-                .then(|| WechatAttention::register(hwnd))
-                .flatten(),
+            wechat_watch: None,
             dnd_watch: dnd::Watch::new(hwnd),
             startup: startup::State::Unavailable,
             access_state: settings::Access::Preview,
@@ -541,6 +540,7 @@ impl App {
         };
         app.add_tray();
         app.refresh_access();
+        app.update_wechat_watch();
         trim();
         app
     }
@@ -548,7 +548,7 @@ impl App {
     fn message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         match msg {
             WM_CLOSE => unsafe {
-                self.wechat_attention.take();
+                self.wechat_watch.take();
                 self.dnd_watch.take();
                 let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
                 let _ = DestroyWindow(self.hwnd);
@@ -594,7 +594,7 @@ impl App {
                 }
                 self.refresh_access();
             }
-            NEW_NOTICE => self.notifications(),
+            NEW_NOTICE | NEW_WECHAT_NOTICE => self.notifications(),
             ICON_READY => self.icon_ready(),
             DND_CHANGED => {
                 self.sync_status();
@@ -652,21 +652,6 @@ impl App {
                 }
             }
             FOREGROUND_CHANGED => self.suppress_existing(),
-            _ if self
-                .wechat_attention
-                .as_ref()
-                .is_some_and(|watch| watch.handles(msg)) =>
-            {
-                if !self.paused {
-                    if let Some(notice) = self
-                        .wechat_attention
-                        .as_mut()
-                        .and_then(|watch| watch.read(wparam, lparam, self.language))
-                    {
-                        self.push(notice);
-                    }
-                }
-            }
             _ if msg == self.taskbar_created && msg != 0 => self.add_tray(),
             _ => return false,
         }
@@ -747,11 +732,7 @@ impl App {
             return;
         }
         self.wechat_alerts = enabled;
-        self.wechat_attention = if enabled {
-            WechatAttention::register(self.hwnd)
-        } else {
-            None
-        };
+        self.update_wechat_watch();
         if let Some(listener) = self.listener.as_ref() {
             listener.set_wechat_alerts(enabled);
         }
@@ -767,6 +748,16 @@ impl App {
             self.refresh();
         }
         self.persist();
+    }
+
+    fn update_wechat_watch(&mut self) {
+        if self.wechat_alerts && !self.paused {
+            if self.wechat_watch.is_none() {
+                self.wechat_watch = WechatWatch::start(self.hwnd);
+            }
+        } else {
+            self.wechat_watch.take();
+        }
     }
 
     fn request_startup(&mut self, toggle: bool) {
@@ -856,29 +847,29 @@ impl App {
     }
 
     fn notifications(&mut self) {
-        let Some(listener) = self.listener.as_ref() else {
-            return;
-        };
-        let notices = listener.take_new();
-        if notices[0].is_none() || self.paused || quiet() {
+        let system = self.listener.as_ref().map(Listener::take_new);
+        let wechat = self
+            .wechat_watch
+            .as_ref()
+            .map(|watch| watch.take(self.language))
+            .unwrap_or_default();
+        if (system.as_ref().is_none_or(|notices| notices[0].is_none()) && wechat.is_empty())
+            || self.paused
+            || quiet()
+        {
             return;
         }
 
-        for notice in notices.into_iter().flatten() {
-            if notice.is_wechat() {
-                if let Some(watch) = self.wechat_attention.as_mut() {
-                    watch.received_toast();
-                }
-            }
+        for notice in system.into_iter().flatten().flatten().chain(wechat) {
+            let matches = |other| {
+                notice.is_duplicate_of(other) || notice.matches_wechat_from_other_source(other)
+            };
             let duplicate = self
                 .cards
                 .iter()
                 .flatten()
-                .any(|card| notice.is_duplicate_of(&card.notice))
-                || self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| notice.is_duplicate_of(pending));
+                .any(|card| matches(&card.notice))
+                || self.pending.as_ref().is_some_and(matches);
             if !duplicate {
                 self.push(notice);
             }
@@ -1348,6 +1339,7 @@ impl App {
 
     fn toggle_pause(&mut self) {
         self.paused = !self.paused;
+        self.update_wechat_watch();
         if let Some(listener) = self.listener.as_ref() {
             listener.set_paused(self.paused);
         }

@@ -187,10 +187,10 @@ design_values! {
         NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
         SAMPLE_TEST_LABEL = ["样张测试", "Test sample"];
         WECHAT_ALERTS_LABEL = ["微信消息提醒", "WeChat alerts"];
-        WECHAT_ALERTS_HINT = ["任务栏图标闪烁时弹出提醒", "Alerts when WeChat flashes on the taskbar"];
+        WECHAT_ALERTS_HINT = ["显示发件人和消息预览", "Shows the sender and message preview"];
         WECHAT_NAME = ["微信", "WeChat"];
-        WECHAT_ATTENTION_TITLE = ["微信提醒", "WeChat alert"];
-        WECHAT_ATTENTION_BODY = ["请打开微信查看。", "Open WeChat to view."];
+        WECHAT_SAMPLE_SENDER = ["小林", "Lin"];
+        WECHAT_SAMPLE_BODY = ["我把新的设计稿发给你了，有空看一下。", "I sent the new design. Take a look when you can."];
         WIDTH_LABEL = ["卡片宽度", "Card width"];
         DURATION_LABEL = ["停留时长", "Display time"];
         OPACITY_LABEL = ["背景不透明度", "Background opacity"];

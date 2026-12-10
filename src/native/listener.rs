@@ -1,3 +1,5 @@
+mod wechat;
+
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -5,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, Result, PWSTR},
+    core::{Result, PWSTR},
     Foundation::{
         AsyncOperationCompletedHandler, AsyncStatus, EventRegistrationToken, IAsyncOperation,
         TypedEventHandler,
@@ -17,10 +19,7 @@ use windows::{
             OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION,
         },
-        UI::WindowsAndMessaging::{
-            DeregisterShellHookWindow, GetWindowThreadProcessId, PostMessageW,
-            RegisterShellHookWindow, RegisterWindowMessageW,
-        },
+        UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW},
     },
     UI::Notifications::{
         KnownNotificationBindings,
@@ -33,12 +32,13 @@ use windows::{
 use super::{icon::Icon, ACCESS_CHANGED, NEW_NOTICE};
 use crate::core::LIMIT;
 use crate::design::{self, Language, Text};
+pub(super) use wechat::Watch as WechatWatch;
 
 pub(super) const TEXT_LIMIT: usize = 180;
 
 pub struct Notice {
     pub id: Option<u32>,
-    wechat_attention: bool,
+    local_wechat: bool,
     sample_index: Option<usize>,
     created: Option<i64>,
     pub app_id: String,
@@ -142,7 +142,7 @@ impl Notice {
         ][index % 4];
         Self {
             id: None,
-            wechat_attention: false,
+            local_wechat: false,
             sample_index: Some(index),
             created: None,
             app_id: String::new(),
@@ -155,8 +155,8 @@ impl Notice {
     }
 
     pub fn localize_sample(&mut self, language: Language) -> bool {
-        if self.wechat_attention {
-            *self = Self::wechat_attention(language);
+        if self.local_wechat {
+            self.app = design::WECHAT_NAME.get(language).into();
             true
         } else if let Some(index) = self.sample_index.filter(|_| self.id.is_none()) {
             *self = Self::sample(index, language);
@@ -176,24 +176,34 @@ impl Notice {
             && self.body == other.body
     }
 
+    pub(super) fn matches_wechat_from_other_source(&self, other: &Self) -> bool {
+        self.local_wechat != other.local_wechat
+            && self.is_wechat()
+            && other.is_wechat()
+            && self.title == other.title
+            && self.body == other.body
+    }
+
     pub(super) fn is_wechat(&self) -> bool {
-        is_wechat_sender(&self.app_id, &self.app) || is_forwarded_wechat(&self.app_id, &self.title)
+        self.local_wechat
+            || is_wechat_sender(&self.app_id, &self.app)
+            || is_forwarded_wechat(&self.app_id, &self.title)
     }
 
     pub(super) fn is_live(&self) -> bool {
-        self.id.is_some() || self.wechat_attention
+        self.id.is_some() || self.local_wechat
     }
 
-    fn wechat_attention(language: Language) -> Self {
+    fn local_wechat(title: String, body: String, language: Language) -> Self {
         Self {
             id: None,
-            wechat_attention: true,
+            local_wechat: true,
             sample_index: None,
             created: None,
             app_id: String::new(),
             app: design::WECHAT_NAME.get(language).into(),
-            title: design::WECHAT_ATTENTION_TITLE.get(language).into(),
-            body: design::WECHAT_ATTENTION_BODY.get(language).into(),
+            title,
+            body,
             accent: 0x337c69,
             icon: Icon::Ready(None),
         }
@@ -395,7 +405,7 @@ impl Listener {
         };
         Ok(Some(Notice {
             id: Some(id),
-            wechat_attention: false,
+            local_wechat: false,
             sample_index: None,
             created,
             app_id,
@@ -405,68 +415,6 @@ impl Listener {
             accent,
             icon,
         }))
-    }
-}
-
-// HSHELL_FLASH is a shell attention signal, not a Windows toast or a message payload.
-const HSHELL_FLASH: usize = 0x8006;
-const FLASH_COOLDOWN: Duration = Duration::from_secs(2);
-
-pub(super) struct WechatAttention {
-    hwnd: HWND,
-    message: u32,
-    last_alert: Option<Instant>,
-}
-
-impl WechatAttention {
-    pub(super) fn register(hwnd: HWND) -> Option<Self> {
-        let message = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
-        if message == 0 || !unsafe { RegisterShellHookWindow(hwnd).as_bool() } {
-            return None;
-        }
-        Some(Self {
-            hwnd,
-            message,
-            last_alert: None,
-        })
-    }
-
-    pub(super) fn handles(&self, message: u32) -> bool {
-        self.message == message
-    }
-
-    pub(super) fn read(
-        &mut self,
-        event: WPARAM,
-        window: LPARAM,
-        language: Language,
-    ) -> Option<Notice> {
-        if event.0 != HSHELL_FLASH
-            || self
-                .last_alert
-                .is_some_and(|last| last.elapsed() < FLASH_COOLDOWN)
-        {
-            return None;
-        }
-        let image = window_image(HWND(window.0 as *mut _))?;
-        let file = image.rsplit('\\').next()?;
-        if !is_wechat_executable(file) || super::quiet() {
-            return None;
-        }
-        self.last_alert = Some(Instant::now());
-        Some(Notice::wechat_attention(language))
-    }
-
-    pub(super) fn received_toast(&mut self) {
-        self.last_alert = Some(Instant::now());
-    }
-}
-
-impl Drop for WechatAttention {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DeregisterShellHookWindow(self.hwnd);
-        }
     }
 }
 
