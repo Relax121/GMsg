@@ -73,7 +73,7 @@ impl OpenTarget {
             if compact(info.DisplayInfo()?.DisplayName()?.as_wide(), 48) != self.app {
                 continue;
             }
-            let Some((title, body)) = content(&toast)? else {
+            let Some((title, body)) = content(&toast, false)? else {
                 continue;
             };
             if title != self.title || body != self.body {
@@ -164,6 +164,10 @@ impl Notice {
             && self.body == other.body
     }
 
+    pub(super) fn is_wechat(&self) -> bool {
+        is_wechat_sender(&self.app_id, &self.app) || is_forwarded_wechat(&self.app_id, &self.title)
+    }
+
     pub(super) fn open_target(&self) -> Option<OpenTarget> {
         if self.app_id.is_empty() {
             return None;
@@ -195,12 +199,21 @@ pub(super) enum Access {
 #[derive(Default)]
 struct Inbox {
     paused: bool,
+    wechat_alerts: bool,
     notices: VecDeque<Notice>,
 }
 
 impl Inbox {
+    fn set_wechat_alerts(&mut self, enabled: bool) {
+        self.wechat_alerts = enabled;
+        if !enabled {
+            self.notices.retain(|notice| !notice.is_wechat());
+        }
+    }
+
     fn push(&mut self, notice: Notice) -> bool {
         if self.paused
+            || (!self.wechat_alerts && notice.is_wechat())
             || self
                 .notices
                 .iter()
@@ -223,13 +236,22 @@ impl Listener {
         unsafe { GetCurrentPackageFullName(&mut size, PWSTR::null()) == ERROR_INSUFFICIENT_BUFFER }
     }
 
-    pub fn new() -> Result<Self> {
+    pub fn new(wechat_alerts: bool) -> Result<Self> {
         Ok(Self {
             api: UserNotificationListener::Current()?,
             token: None,
             permission: None,
-            inbox: Arc::default(),
+            inbox: Arc::new(Mutex::new(Inbox {
+                wechat_alerts,
+                ..Inbox::default()
+            })),
         })
+    }
+
+    pub fn set_wechat_alerts(&self, enabled: bool) {
+        if let Ok(mut inbox) = self.inbox.lock() {
+            inbox.set_wechat_alerts(enabled);
+        }
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -270,11 +292,11 @@ impl Listener {
                 let (Some(listener), Some(args)) = (listener, args) else {
                     return Ok(());
                 };
-                capture_change(&inbox, hwnd, args.ChangeKind()?, || {
+                capture_change(&inbox, hwnd, args.ChangeKind()?, |wechat_alerts| {
                     if super::dnd::active() {
                         return Ok(None);
                     }
-                    Self::read(listener, args.UserNotificationId()?)
+                    Self::read(listener, args.UserNotificationId()?, wechat_alerts)
                 });
                 Ok(())
             });
@@ -300,7 +322,11 @@ impl Listener {
         self.permission = None;
     }
 
-    fn read(api: &UserNotificationListener, id: u32) -> Result<Option<Notice>> {
+    fn read(
+        api: &UserNotificationListener,
+        id: u32,
+        wechat_alerts: bool,
+    ) -> Result<Option<Notice>> {
         if api.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
             return Ok(None);
         }
@@ -322,7 +348,11 @@ impl Listener {
             .and_then(|info| info.AppUserModelId().ok())
             .map(|id| id.to_string_lossy())
             .unwrap_or_default();
-        let Some((title, body)) = content(&notification)? else {
+        if !wechat_alerts && is_wechat_sender(&app_id, &app) {
+            return Ok(None);
+        }
+        let exclude_wechat = !wechat_alerts && is_phone_link_sender(&app_id);
+        let Some((title, body)) = content(&notification, exclude_wechat)? else {
             return Ok(None);
         };
         let accent = [0x2874b8, 0x9b4d54, 0x337c69, 0x694aa8]
@@ -346,7 +376,45 @@ impl Listener {
     }
 }
 
-fn content(notification: &UserNotification) -> Result<Option<(String, String)>> {
+fn is_wechat_sender(app_id: &str, app: &str) -> bool {
+    let sender = app_id.rsplit(['\\', '/']).next().unwrap_or(app_id);
+    let package = sender.split(['_', '!']).next().unwrap_or(sender);
+    is_wechat_name(app)
+        || [
+            "WeChat",
+            "Weixin",
+            "WeChat.exe",
+            "Weixin.exe",
+            "Tencent.WeChat",
+            "Tencent.Weixin",
+        ]
+        .iter()
+        .any(|name| sender.eq_ignore_ascii_case(name))
+        || package.eq_ignore_ascii_case("TencentWeChatLimited.WeChatforWindows")
+}
+
+fn is_wechat_name(name: &str) -> bool {
+    ["微信", "WeChat", "Weixin"]
+        .iter()
+        .any(|label| name.eq_ignore_ascii_case(label))
+}
+
+fn is_forwarded_wechat(app_id: &str, title: &str) -> bool {
+    // Phone Link uses the mobile app's name as the first text line.
+    is_phone_link_sender(app_id) && is_wechat_name(title)
+}
+
+fn is_phone_link_sender(app_id: &str) -> bool {
+    app_id
+        .split('!')
+        .next()
+        .is_some_and(|package| package.eq_ignore_ascii_case("Microsoft.YourPhone_8wekyb3d8bbwe"))
+}
+
+fn content(
+    notification: &UserNotification,
+    exclude_forwarded_wechat: bool,
+) -> Result<Option<(String, String)>> {
     let payload = notification.Notification()?;
     let binding = payload
         .Visual()?
@@ -360,6 +428,9 @@ fn content(notification: &UserNotification) -> Result<Option<(String, String)>> 
             continue;
         }
         if title.is_empty() {
+            if exclude_forwarded_wechat && is_wechat_name(&text) {
+                return Ok(None);
+            }
             title = text;
         } else {
             if !body.is_empty() {
@@ -381,14 +452,17 @@ fn capture_change(
     inbox: &Mutex<Inbox>,
     hwnd: usize,
     kind: UserNotificationChangedKind,
-    read: impl FnOnce() -> Result<Option<Notice>>,
+    read: impl FnOnce(bool) -> Result<Option<Notice>>,
 ) {
-    if kind != UserNotificationChangedKind::Added || inbox.lock().map_or(true, |state| state.paused)
-    {
+    if kind != UserNotificationChangedKind::Added {
         return;
     }
+    let wechat_alerts = match inbox.lock() {
+        Ok(state) if !state.paused => state.wechat_alerts,
+        _ => return,
+    };
     // A sender can remove or replace its toast before the controller next runs.
-    if let Ok(Some(notice)) = read() {
+    if let Ok(Some(notice)) = read(wechat_alerts) {
         if let Ok(mut inbox) = inbox.lock() {
             if inbox.push(notice)
                 && unsafe { PostMessageW(HWND(hwnd as *mut _), NEW_NOTICE, WPARAM(0), LPARAM(0)) }
@@ -453,12 +527,47 @@ mod tests {
         first.id = Some(1);
         let inbox = Mutex::new(Inbox {
             notices: VecDeque::from([first]),
-            paused: false,
+            ..Inbox::default()
         });
-        capture_change(&inbox, 0, UserNotificationChangedKind::Removed, || {
+        capture_change(&inbox, 0, UserNotificationChangedKind::Removed, |_| {
             panic!("read removed toast")
         });
         assert_eq!(inbox.lock().unwrap().notices.front().unwrap().id, Some(1));
+    }
+
+    #[test]
+    fn wechat_is_opt_in_and_switching_off_clears_only_wechat_alerts() {
+        assert!(is_wechat_sender(r"C:\\Apps\\Weixin.exe", "Windows"));
+        assert!(is_wechat_sender("Tencent.WeChat", "Windows"));
+        assert!(is_wechat_sender("", "微信"));
+        assert!(!is_wechat_sender("Tencent.WeCom", "企业微信"));
+        assert!(!is_wechat_sender("", "WeChat Work"));
+        let phone_link = "Microsoft.YourPhone_8wekyb3d8bbwe!App";
+        assert!(is_forwarded_wechat(phone_link, "WeChat"));
+        assert!(!is_forwarded_wechat(phone_link, "企业微信"));
+        assert!(!is_forwarded_wechat("OtherApp", "微信"));
+
+        let make_wechat = || {
+            let mut notice = Notice::sample(0, Language::Chinese);
+            notice.id = Some(1);
+            notice.app = "微信".to_owned();
+            notice
+        };
+        let mut inbox = Inbox::default();
+        assert!(!inbox.push(make_wechat()));
+        assert!(inbox.notices.is_empty());
+        inbox.set_wechat_alerts(true);
+        assert!(inbox.push(make_wechat()));
+        let mut forwarded = Notice::sample(0, Language::Chinese);
+        forwarded.app_id = phone_link.to_owned();
+        forwarded.title = "微信".into();
+        inbox.push(forwarded);
+        assert_eq!(inbox.notices.len(), 2);
+        inbox.push(Notice::sample(1, Language::Chinese));
+        inbox.set_wechat_alerts(false);
+        inbox.push(make_wechat());
+        assert_eq!(inbox.notices.len(), 1);
+        assert_eq!(inbox.notices[0].app, "日历");
     }
 
     #[test]

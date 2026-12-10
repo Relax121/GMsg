@@ -85,7 +85,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
 .heading { font-family: var(--display-font); font-size: var(--heading-font); font-weight: 600; }
 .setting-row :is(label, output, span), .native-status, .version { align-content: center; }
-.settings .native-status, .version { color: var(--muted); }
+.settings .native-status, .setting-detail, .version { color: var(--muted); }
 .setting-row output { text-align: right; font-size: var(--value-font); font-weight: 600; font-family: var(--display-font); font-variant-numeric: tabular-nums; }
 .setting-row input { appearance: none; margin: 0; padding: 0; background: transparent; }
 .setting-row input::-webkit-slider-runnable-track {
@@ -120,13 +120,13 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 #updates span { display: inline-block; }
 .native-button.primary { background: var(--primary-fill); border-color: var(--primary-fill); color: var(--primary-text); }
 .native-button.primary:active { background: var(--primary-pressed); }
-.native-button.startup { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.startup-toggle { position: relative; flex: 0 0 5.7cqw; height: 2.86cqw; border-radius: 999px; background: var(--control-edge); }
-.startup-toggle::before { content: ""; position: absolute; left: .54cqw; top: .36cqw; width: 2.14cqw; height: 2.14cqw; border-radius: 50%; background: var(--surface); }
-.startup.on .startup-toggle { background: var(--blue); }
-.startup.on .startup-toggle::before { left: 3.02cqw; background: var(--primary-text); }
-.startup[aria-disabled="true"] { color: var(--muted); }
-.startup[aria-disabled="true"] .startup-toggle { display: none; }
+.native-button.setting-switch { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.switch-track { position: relative; flex: 0 0 5.7cqw; height: 2.86cqw; border-radius: 999px; background: var(--control-edge); }
+.switch-track::before { content: ""; position: absolute; left: .54cqw; top: .36cqw; width: 2.14cqw; height: 2.14cqw; border-radius: 50%; background: var(--surface); }
+.setting-switch.on .switch-track { background: var(--blue); }
+.setting-switch.on .switch-track::before { left: 3.02cqw; background: var(--primary-text); }
+.setting-switch[aria-disabled="true"] { color: var(--muted); }
+.setting-switch[aria-disabled="true"] .switch-track { display: none; }
 .version { text-align: right; }
 
 .card-workspace { position: relative; height: 116px; }

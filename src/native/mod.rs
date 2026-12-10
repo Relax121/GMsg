@@ -45,6 +45,7 @@ const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
 const LANGUAGE: PCWSTR = w!("Language");
 const CUSTOM_POSITION: PCWSTR = w!("CustomPosition");
+const WECHAT_ALERTS: PCWSTR = w!("WeChatAlerts");
 const TIMER: usize = 1;
 const TRAY: u32 = WM_APP + 1;
 const NEW_NOTICE: u32 = WM_APP + 2;
@@ -66,6 +67,7 @@ const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
 const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
 const POSITION_PICKED: u32 = WM_APP + 19;
 const LANGUAGE_CHANGED: u32 = WM_APP + 21;
+const WECHAT_ALERTS_CHANGED: u32 = WM_APP + 22;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
@@ -463,6 +465,8 @@ struct App {
     light: bool,
     language: Language,
     persisted_language: Language,
+    wechat_alerts: bool,
+    persisted_wechat_alerts: bool,
     persisted: Config,
     custom_position: Option<Point>,
     persisted_position: Option<Point>,
@@ -494,6 +498,7 @@ impl App {
         let custom_position = read_custom_position();
         let language =
             Language::from_setting(read_dword(REGISTRY, LANGUAGE).unwrap_or_default() as usize);
+        let wechat_alerts = read_dword(REGISTRY, WECHAT_ALERTS) == Some(1);
         if config.anchor == Anchor::Custom && custom_position.is_none() {
             config.anchor = Anchor::BottomRight;
         }
@@ -504,6 +509,8 @@ impl App {
             light: light_theme(config.theme),
             language,
             persisted_language: language,
+            wechat_alerts,
+            persisted_wechat_alerts: wechat_alerts,
             persisted: config,
             custom_position,
             persisted_position: custom_position,
@@ -594,6 +601,7 @@ impl App {
                 }
             }
             LANGUAGE_CHANGED => self.change_language(Language::from_setting(wparam.0)),
+            WECHAT_ALERTS_CHANGED => self.set_wechat_alerts(wparam.0 != 0),
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
                     let theme_changed = self.config.theme != config.theme;
@@ -663,6 +671,7 @@ impl App {
                 status: self.visible_status(),
                 access: self.access_state,
                 startup: self.startup,
+                wechat_alerts: self.wechat_alerts,
             })
             .unwrap_or_default();
         }
@@ -713,6 +722,28 @@ impl App {
         }
     }
 
+    fn set_wechat_alerts(&mut self, enabled: bool) {
+        if self.wechat_alerts == enabled {
+            return;
+        }
+        self.wechat_alerts = enabled;
+        if let Some(listener) = self.listener.as_ref() {
+            listener.set_wechat_alerts(enabled);
+        }
+        if !enabled {
+            if self.pending.as_ref().is_some_and(Notice::is_wechat) {
+                self.pending = None;
+            }
+            for card in &mut self.cards {
+                if card.as_ref().is_some_and(|card| card.notice.is_wechat()) {
+                    *card = None;
+                }
+            }
+            self.refresh();
+        }
+        self.persist();
+    }
+
     fn request_startup(&mut self, toggle: bool) {
         if self.startup != startup::State::Checking && startup::request(self.hwnd, toggle) {
             self.set_startup(startup::State::Checking);
@@ -746,7 +777,7 @@ impl App {
         use settings::Access;
         let packaged = Listener::packaged();
         if self.listener.is_none() && packaged {
-            self.listener = Listener::new().ok();
+            self.listener = Listener::new(self.wechat_alerts).ok();
         }
         self.access_state = match self
             .listener
@@ -1237,6 +1268,11 @@ impl App {
             && write_preference(LANGUAGE, self.language as u32)
         {
             self.persisted_language = self.language;
+        }
+        if self.wechat_alerts != self.persisted_wechat_alerts
+            && write_preference(WECHAT_ALERTS, u32::from(self.wechat_alerts))
+        {
+            self.persisted_wechat_alerts = self.wechat_alerts;
         }
         if let Some(point) = self
             .custom_position

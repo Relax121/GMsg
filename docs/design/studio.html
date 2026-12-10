@@ -49,8 +49,8 @@
                 </div>
                 <div class="setting-row" data-row="STARTUP_ROW" data-part="startup">
                   <span data-bounds="ROW_LABEL_RECT" data-text="STARTUP_LABEL"></span>
-                  <button id="startup" class="native-button startup" type="button" data-bounds="ROW_CONTROL_RECT">
-                    <span class="startup-toggle" aria-hidden="true"></span><span id="startup-state"></span>
+                  <button id="startup" class="native-button setting-switch" type="button" data-bounds="ROW_CONTROL_RECT">
+                    <span class="switch-track" aria-hidden="true"></span><span id="startup-state"></span>
                   </button>
                 </div>
                 <div class="setting-row" data-row="UPDATES_ROW" data-part="updates">
@@ -104,6 +104,13 @@
                 <div class="setting-row" data-row="DEMO_ROW" data-part="demo">
                   <span data-bounds="ROW_LABEL_RECT" data-text="SAMPLE_SECTION_LABEL"></span>
                   <button id="demo" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="DEMO_LABEL"></button>
+                </div>
+                <div class="setting-row" data-row="WECHAT_ROW" data-part="wechat">
+                  <span data-bounds="STATUS_TITLE_RECT" data-text="WECHAT_ALERTS_LABEL"></span>
+                  <span class="setting-detail" data-bounds="ROW_DETAIL_RECT" data-text="WECHAT_ALERTS_HINT"></span>
+                  <button id="wechat-alerts" class="native-button setting-switch" role="switch" aria-checked="false" type="button" data-bounds="ROW_CONTROL_RECT">
+                    <span class="switch-track" aria-hidden="true"></span><span id="wechat-state"></span>
+                  </button>
                 </div>
               </div>
               </template>

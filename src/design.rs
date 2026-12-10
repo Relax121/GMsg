@@ -126,6 +126,7 @@ design_values! {
         POSITION_ROW = 4;
         REPOSITION_ROW = 5;
         DEMO_ROW = 0;
+        WECHAT_ROW = 1;
     }
     decimals {
         DOUBLE_RADIUS = 10.0;
@@ -173,6 +174,7 @@ design_values! {
         STATUS_TITLE_RECT = [0, 3, 332, 20];
         STATUS_DOT_RECT = [0, 28, 7, 7];
         STATUS_RECT = [12, 23, 320, 17];
+        ROW_DETAIL_RECT = [0, 23, 332, 17];
         DIVIDER_RECT = [24, 393, 512, 1];
         VERSION_RECT = [458, 397, 78, 24];
     }
@@ -183,6 +185,10 @@ design_values! {
         GMSG_LABEL = ["GMsg 专属", "GMsg"];
         NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
         SAMPLE_SECTION_LABEL = ["通知样张", "Sample notification"];
+        WECHAT_ALERTS_LABEL = ["微信消息提醒", "WeChat alerts"];
+        WECHAT_ALERTS_HINT = ["来自 Windows 通知", "From Windows notifications"];
+        WECHAT_SAMPLE_TITLE = ["微信 · 示例消息", "WeChat · Sample message"];
+        WECHAT_SAMPLE_BODY = ["这是一条微信提醒样张。", "This is a sample WeChat alert."];
         WIDTH_LABEL = ["卡片宽度", "Card width"];
         DURATION_LABEL = ["停留时长", "Display time"];
         OPACITY_LABEL = ["背景不透明度", "Background opacity"];

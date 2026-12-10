@@ -24,7 +24,7 @@ use windows::{
 use super::{
     instance, listener::Notice, position_picker, render, startup, ui_font, wide, CHANGED,
     CHECK_UPDATES, CLOSED_SETTINGS, LANGUAGE_CHANGED, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED,
-    REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
+    REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP, WECHAT_ALERTS_CHANGED,
 };
 use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 use crate::design::{self, Language, Palette, Text};
@@ -50,6 +50,7 @@ const STATUS: u16 = 122;
 const STARTUP: u16 = 123;
 const UPDATES: u16 = 124;
 const SYSTEM_NOTIFICATIONS: u16 = 125;
+const WECHAT_ALERTS: u16 = 126;
 const TABS: [u16; 3] = [130, 131, 132];
 const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
@@ -183,6 +184,7 @@ struct Panel {
     status: Cell<Text>,
     access: Cell<Access>,
     startup: Cell<startup::State>,
+    wechat_alerts: Cell<bool>,
     config: Cell<Config>,
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
@@ -198,6 +200,7 @@ pub(super) struct Initial {
     pub status: Text,
     pub access: Access,
     pub startup: startup::State,
+    pub wechat_alerts: bool,
 }
 
 pub(super) fn show(initial: Initial) -> windows::core::Result<HWND> {
@@ -238,6 +241,7 @@ pub(super) unsafe fn export_media(
         status: design::PREVIEW_STATUS,
         access: Access::Preview,
         startup: startup::State::Unavailable,
+        wechat_alerts: false,
     })?;
     let export = || -> Result<(), Box<dyn std::error::Error>> {
         let mut frames = std::fs::File::create(directory.join("settings.csv"))?;
@@ -463,6 +467,7 @@ pub unsafe extern "system" fn procedure(
             status: Cell::new(initial.status),
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
+            wechat_alerts: Cell::new(initial.wechat_alerts),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
@@ -601,6 +606,23 @@ pub unsafe extern "system" fn procedure(
                 DEMO if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, SEND_DEMO, WPARAM(0), LPARAM(0));
                 }
+                WECHAT_ALERTS if event == BN_CLICKED => {
+                    if let Ok(button) = control(hwnd, WECHAT_ALERTS as i32) {
+                        let enabled = !panel.wechat_alerts.get();
+                        if PostMessageW(
+                            panel.controller,
+                            WECHAT_ALERTS_CHANGED,
+                            WPARAM(usize::from(enabled)),
+                            LPARAM(0),
+                        )
+                        .is_ok()
+                        {
+                            panel.wechat_alerts.set(enabled);
+                            set_text(button, &panel.wechat_label());
+                            let _ = InvalidateRect(button, None, false);
+                        }
+                    }
+                }
                 UPDATES if event == BN_CLICKED => {
                     if panel.update_started.get().is_none() {
                         panel.update_started.set(Some(super::tick()));
@@ -678,11 +700,18 @@ impl Panel {
     }
 
     fn startup_label(&self) -> String {
-        format!(
-            "{} ({})",
-            self.label(design::STARTUP_LABEL),
-            self.label(self.startup.get().label())
+        self.switch_label(design::STARTUP_LABEL, self.startup.get().label())
+    }
+
+    fn wechat_label(&self) -> String {
+        self.switch_label(
+            design::WECHAT_ALERTS_LABEL,
+            switch_state(self.wechat_alerts.get()),
         )
+    }
+
+    fn switch_label(&self, title: Text, state: Text) -> String {
+        format!("{} ({})", self.label(title), self.label(state))
     }
 
     unsafe fn set_item_text(&self, hwnd: HWND, id: u16, value: Text) {
@@ -725,6 +754,9 @@ impl Panel {
         }
         if let Ok(startup) = control(hwnd, STARTUP as i32) {
             set_text(startup, &self.startup_label());
+        }
+        if let Ok(wechat) = control(hwnd, WECHAT_ALERTS as i32) {
+            set_text(wechat, &self.wechat_label());
         }
         self.set_item_text(hwnd, STATUS, self.status.get());
         self.update_access_button(hwnd);
@@ -840,7 +872,16 @@ impl Panel {
                 self.create_choice(host, 2, config.anchor as usize)?;
                 self.create_button(host, REPOSITION, button)?;
             }
-            Page::Special => self.create_button(host, DEMO, button)?,
+            Page::Special => {
+                self.create_button(host, DEMO, button)?;
+                child(
+                    host,
+                    w!("BUTTON"),
+                    &self.wechat_label(),
+                    button,
+                    WECHAT_ALERTS,
+                )?;
+            }
         }
         Ok(())
     }
@@ -1280,6 +1321,7 @@ impl Panel {
         }
         for (id, row) in [
             (DEMO, design::DEMO_ROW),
+            (WECHAT_ALERTS, design::WECHAT_ROW),
             (REPOSITION, design::REPOSITION_ROW),
             (ACCESS, design::STATUS_ROW),
             (STARTUP, design::STARTUP_ROW),
@@ -1401,7 +1443,7 @@ impl Panel {
             Page::General => design::SYSTEM_ROW,
             Page::Appearance if custom_position => design::REPOSITION_ROW,
             Page::Appearance => design::POSITION_ROW,
-            Page::Special => design::DEMO_ROW,
+            Page::Special => design::WECHAT_ROW,
         };
         for row in 1..=last_row {
             fill(
@@ -1440,20 +1482,41 @@ impl Panel {
                     .get()
                     .indicator(self.status.get() == self.access.get().status(), palette),
             );
+        } else if self.page.get() == Page::Special {
+            let row = design::WECHAT_ROW;
+            text(
+                dc,
+                font,
+                self.label(design::WECHAT_ALERTS_LABEL),
+                self.row_area(row, design::STATUS_TITLE_RECT),
+                palette.text,
+                DT_LEFT,
+            );
+            text(
+                dc,
+                font,
+                self.label(design::WECHAT_ALERTS_HINT),
+                self.row_area(row, design::ROW_DETAIL_RECT),
+                palette.muted,
+                DT_LEFT,
+            );
         }
         let _ = RestoreDC(dc, saved);
     }
 
-    unsafe fn draw_startup(&self, drawing: &DRAWITEMSTRUCT, focused: bool) {
+    unsafe fn draw_switch(
+        &self,
+        drawing: &DRAWITEMSTRUCT,
+        focused: bool,
+        toggle: Option<bool>,
+        status: Text,
+    ) {
         let palette = self.colors();
         let dc = drawing.hDC;
         let bounds = drawing.rcItem;
         let dpi = self.dpi.get();
         let sx = |value| px(value, dpi);
         let middle = bounds.bottom / 2;
-        let state = self.startup.get();
-        let enabled = state == startup::State::On;
-        let normal_toggle = matches!(state, startup::State::On | startup::State::Off);
         let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
         let edge = if focused {
             palette.blue
@@ -1473,7 +1536,7 @@ impl Panel {
             },
         );
         let mut status_bounds = bounds;
-        if normal_toggle {
+        if let Some(enabled) = toggle {
             let left = bounds.right / 2 - sx(28);
             let right = left + sx(32);
             let knob = sx(6);
@@ -1503,14 +1566,14 @@ impl Panel {
         text(
             dc,
             self.fonts.get()[0],
-            self.label(state.label()),
+            self.label(status),
             status_bounds,
-            if startup_available(state) {
+            if drawing.itemState.0 & ODS_DISABLED.0 == 0 {
                 palette.text
             } else {
                 palette.muted
             },
-            if normal_toggle { DT_LEFT } else { DT_CENTER },
+            if toggle.is_some() { DT_LEFT } else { DT_CENTER },
         );
     }
 
@@ -1567,7 +1630,16 @@ impl Panel {
             return;
         }
         match id {
-            STARTUP => self.draw_startup(drawing, focused),
+            STARTUP => {
+                let state = self.startup.get();
+                let toggle = matches!(state, startup::State::On | startup::State::Off)
+                    .then_some(state == startup::State::On);
+                self.draw_switch(drawing, focused, toggle, state.label());
+            }
+            WECHAT_ALERTS => {
+                let enabled = self.wechat_alerts.get();
+                self.draw_switch(drawing, focused, Some(enabled), switch_state(enabled));
+            }
             DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
                 fill(dc, bounds, 0, palette.background);
                 let primary = id == ACCESS;
@@ -1748,6 +1820,14 @@ fn choice_page(id: u16) -> Page {
 
 fn slider_values(config: Config) -> [i32; 3] {
     [config.width, config.duration_tenths, config.opacity]
+}
+
+fn switch_state(enabled: bool) -> Text {
+    if enabled {
+        design::STARTUP_ON
+    } else {
+        design::STARTUP_OFF
+    }
 }
 
 unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT) {
