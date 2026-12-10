@@ -4,16 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, Result, PWSTR, VARIANT},
+    core::{w, Result, VARIANT},
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
+        Foundation::{HWND, LPARAM, WPARAM},
         System::{
             Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
             SystemInformation::GetSystemWindowsDirectoryW,
-            Threading::{
-                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION,
-            },
             WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
         },
         UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -21,7 +17,7 @@ use windows::{
 };
 
 use super::{
-    listener::{compact, Notice, OpenTarget, TEXT_LIMIT},
+    listener::{compact, window_image, Notice, OpenTarget, TEXT_LIMIT},
     NOTIFICATION_CENTER_OPENED,
 };
 
@@ -331,30 +327,16 @@ unsafe fn shell_host(hwnd: HWND) -> bool {
 }
 
 unsafe fn system_shell(hwnd: HWND) -> bool {
-    let mut pid = 0;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+    let Some(image) = window_image(hwnd) else {
         return false;
     };
-    let mut image = [0u16; 512];
-    let mut len = image.len() as u32;
-    let path = QueryFullProcessImageNameW(
-        process,
-        PROCESS_NAME_WIN32,
-        PWSTR(image.as_mut_ptr()),
-        &mut len,
-    );
-    let _ = CloseHandle(process);
-    if path.is_err() {
-        return false;
-    }
     let mut windows = [0u16; 260];
     let size = GetSystemWindowsDirectoryW(Some(&mut windows)) as usize;
     if size == 0 || size >= windows.len() {
         return false;
     }
     let windows = String::from_utf16_lossy(&windows[..size]).to_ascii_lowercase();
-    let image = String::from_utf16_lossy(&image[..len as usize]).to_ascii_lowercase();
+    let image = image.to_ascii_lowercase();
     matches!(
         image.strip_prefix(&windows),
         Some(

@@ -34,7 +34,7 @@ use windows::{
 use crate::core::{self, px, Anchor, Config, Lifetime, Placement, Point, Rect, Theme, LIMIT};
 use crate::design::{self, Language, Text};
 use icon::{AppIcon, Icon};
-use listener::{Listener, Notice};
+use listener::{Listener, Notice, WechatAttention};
 
 const CLASS: PCWSTR = w!("GMsg.Controller.1");
 const NAME: PCWSTR = w!("GMsg");
@@ -471,6 +471,7 @@ struct App {
     custom_position: Option<Point>,
     persisted_position: Option<Point>,
     listener: Option<Listener>,
+    wechat_attention: Option<WechatAttention>,
     dnd_watch: Option<dnd::Watch>,
     startup: startup::State,
     access_state: settings::Access,
@@ -515,6 +516,9 @@ impl App {
             custom_position,
             persisted_position: custom_position,
             listener: None,
+            wechat_attention: wechat_alerts
+                .then(|| WechatAttention::register(hwnd))
+                .flatten(),
             dnd_watch: dnd::Watch::new(hwnd),
             startup: startup::State::Unavailable,
             access_state: settings::Access::Preview,
@@ -544,6 +548,7 @@ impl App {
     fn message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         match msg {
             WM_CLOSE => unsafe {
+                self.wechat_attention.take();
                 self.dnd_watch.take();
                 let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
                 let _ = DestroyWindow(self.hwnd);
@@ -647,6 +652,21 @@ impl App {
                 }
             }
             FOREGROUND_CHANGED => self.suppress_existing(),
+            _ if self
+                .wechat_attention
+                .as_ref()
+                .is_some_and(|watch| watch.handles(msg)) =>
+            {
+                if !self.paused {
+                    if let Some(notice) = self
+                        .wechat_attention
+                        .as_mut()
+                        .and_then(|watch| watch.read(wparam, lparam, self.language))
+                    {
+                        self.push(notice);
+                    }
+                }
+            }
             _ if msg == self.taskbar_created && msg != 0 => self.add_tray(),
             _ => return false,
         }
@@ -727,6 +747,11 @@ impl App {
             return;
         }
         self.wechat_alerts = enabled;
+        self.wechat_attention = if enabled {
+            WechatAttention::register(self.hwnd)
+        } else {
+            None
+        };
         if let Some(listener) = self.listener.as_ref() {
             listener.set_wechat_alerts(enabled);
         }
@@ -840,6 +865,11 @@ impl App {
         }
 
         for notice in notices.into_iter().flatten() {
+            if notice.is_wechat() {
+                if let Some(watch) = self.wechat_attention.as_mut() {
+                    watch.received_toast();
+                }
+            }
             let duplicate = self
                 .cards
                 .iter()
@@ -1046,19 +1076,15 @@ impl App {
             .cards
             .iter()
             .flatten()
-            .any(|card| card.notice.id.is_some())
+            .any(|card| card.notice.is_live())
             && quiet()
         {
             for card in &mut self.cards {
-                if card.as_ref().is_some_and(|card| card.notice.id.is_some()) {
+                if card.as_ref().is_some_and(|card| card.notice.is_live()) {
                     *card = None;
                 }
             }
-            if self
-                .pending
-                .as_ref()
-                .is_some_and(|notice| notice.id.is_some())
-            {
+            if self.pending.as_ref().is_some_and(Notice::is_live) {
                 self.pending = None;
             }
         }
@@ -1202,7 +1228,7 @@ impl App {
             .cards
             .iter()
             .flatten()
-            .any(|card| card.notice.id.is_some());
+            .any(|card| card.notice.is_live());
         self.watch_foreground(has_real);
         self.start_icon_lookup();
         if self.animated && !animating && self.panel.is_invalid() && self.preview.is_none() {
