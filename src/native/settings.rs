@@ -10,7 +10,7 @@ use windows::{
             },
             Gdi::*,
         },
-        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW, SS_RIGHT},
+        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW},
         UI::{
             Controls::*,
             HiDpi::*,
@@ -22,10 +22,10 @@ use windows::{
 };
 
 use super::{
-    active_monitor, display_number, instance, listener::Notice, monitor_at_point, position_picker,
-    render, startup, ui_font, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, LANGUAGE_CHANGED,
-    OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
-    WECHAT_ALERTS_CHANGED,
+    display_index, displays, instance, listener::Notice, notification_monitor, position_picker,
+    render, startup, ui_font, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, DISPLAY_CHANGED,
+    LANGUAGE_CHANGED, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO,
+    TOGGLE_STARTUP, WECHAT_ALERTS_CHANGED,
 };
 use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 use crate::design::{self, Language, Palette, Text};
@@ -38,7 +38,7 @@ const PAGE_HEIGHT: i32 = design::DIVIDER_RECT[1] - PAGE_TOP;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
-const CHOICE_LABEL_IDS: [u16; 4] = [144, 145, 146, 147];
+const CHOICE_LABEL_IDS: [u16; 5] = [144, 145, 146, 147, 148];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
 const REPOSITION: u16 = 112;
@@ -56,7 +56,6 @@ const TABS: [u16; 3] = [130, 131, 132];
 const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
 const MOTION_TIMER: usize = 2;
-const DISPLAY_TIMER: usize = 3;
 const LABEL_FADE_MS: u64 = design::UPDATE_FADE_HALF_MS as u64;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
@@ -65,12 +64,13 @@ const THEMES: &[Text] = &[
     design::THEME_LIGHT,
     design::THEME_DARK,
 ];
-const CHOICES: [u16; 4] = [THEME, DENSITY, POSITION, LANGUAGE];
-const CHOICE_LABELS: [Text; 4] = [
+const CHOICES: [u16; 5] = [THEME, DENSITY, POSITION, LANGUAGE, DISPLAY];
+const CHOICE_LABELS: [Text; 5] = [
     design::THEME_LABEL,
     design::DENSITY_LABEL,
     design::POSITION_LABEL,
     design::LANGUAGE_LABEL,
+    design::DISPLAY_LABEL,
 ];
 const LANGUAGES: &[Text] = &[design::CHINESE_LABEL, design::ENGLISH_LABEL];
 const DENSITIES: &[Text] = &[design::DOUBLE_LABEL, design::SINGLE_LABEL];
@@ -99,11 +99,12 @@ impl Page {
 }
 
 const SLIDER_ROWS: [i32; 3] = [design::WIDTH_ROW, design::DURATION_ROW, design::OPACITY_ROW];
-const CHOICE_ROWS: [i32; 4] = [
+const CHOICE_ROWS: [i32; 5] = [
     design::THEME_ROW,
     design::DENSITY_ROW,
     design::POSITION_ROW,
     design::LANGUAGE_ROW,
+    design::DISPLAY_ROW,
 ];
 const SLIDER_LABELS: [Text; 3] = [
     design::WIDTH_LABEL,
@@ -178,7 +179,7 @@ struct Panel {
     page: Cell<Page>,
     language: Cell<Language>,
     picker: Cell<HWND>,
-    custom_position: Cell<Option<Point>>,
+    custom_offset: Cell<Option<Point>>,
     tab_position: Cell<f32>,
     motion: Cell<Option<PageMotion>>,
     update_started: Cell<Option<u64>>,
@@ -186,7 +187,7 @@ struct Panel {
     access: Cell<Access>,
     startup: Cell<startup::State>,
     wechat_alerts: Cell<bool>,
-    display: Cell<Option<(HMONITOR, bool)>>,
+    display: Cell<u32>,
     config: Cell<Config>,
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
@@ -196,7 +197,8 @@ struct Panel {
 pub(super) struct Initial {
     pub controller: HWND,
     pub config: Config,
-    pub custom_position: Option<Point>,
+    pub display: u32,
+    pub custom_offset: Option<Point>,
     pub light: bool,
     pub language: Language,
     pub status: Text,
@@ -237,7 +239,8 @@ pub(super) unsafe fn export_media(
     let panel = show(Initial {
         controller: HWND::default(),
         config: defaults,
-        custom_position: None,
+        display: design::DEFAULT_DISPLAY as u32,
+        custom_offset: None,
         light: false,
         language: Language::Chinese,
         status: design::PREVIEW_STATUS,
@@ -462,7 +465,7 @@ pub unsafe extern "system" fn procedure(
             page: Cell::new(Page::General),
             language: Cell::new(initial.language),
             picker: Cell::new(HWND::default()),
-            custom_position: Cell::new(initial.custom_position),
+            custom_offset: Cell::new(initial.custom_offset),
             tab_position: Cell::new(0.0),
             motion: Cell::new(None),
             update_started: Cell::new(None),
@@ -470,7 +473,7 @@ pub unsafe extern "system" fn procedure(
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
             wechat_alerts: Cell::new(initial.wechat_alerts),
-            display: Cell::new(None),
+            display: Cell::new(initial.display),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
@@ -511,7 +514,7 @@ pub unsafe extern "system" fn procedure(
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
             let palette = panel.colors();
-            let color = if id == STATUS || id == DISPLAY {
+            let color = if id == STATUS {
                 palette.muted
             } else {
                 palette.text
@@ -533,14 +536,10 @@ pub unsafe extern "system" fn procedure(
             }
         }
         WM_TIMER if wparam.0 == MOTION_TIMER => panel.animate(hwnd),
-        WM_TIMER if wparam.0 == DISPLAY_TIMER => {
-            if !IsIconic(hwnd).as_bool() {
-                panel.update_display(hwnd);
-            }
-        }
         WM_DISPLAYCHANGE => {
-            panel.display.set(None);
-            panel.update_display(hwnd);
+            if let Ok(combo) = control(hwnd, DISPLAY as i32) {
+                panel.set_options(combo, DISPLAY, 0);
+            }
         }
         WM_DRAWITEM => {
             let drawing = &*(lparam.0 as *const DRAWITEMSTRUCT);
@@ -560,7 +559,7 @@ pub unsafe extern "system" fn procedure(
         }
         POSITION_PICKED => {
             if let Ok(combo) = control(hwnd, POSITION as i32) {
-                panel.custom_position.set(Some(Point {
+                panel.custom_offset.set(Some(Point {
                     x: wparam.0 as i32,
                     y: lparam.0 as i32,
                 }));
@@ -594,6 +593,15 @@ pub unsafe extern "system" fn procedure(
                     if selected >= 0 {
                         panel.change_language(hwnd, Language::from_setting(selected as usize));
                     }
+                }
+                DISPLAY if matches!(event, CBN_SELCHANGE | CBN_SELENDOK) => {
+                    let combo = HWND(lparam.0 as *mut _);
+                    if event == CBN_SELENDOK
+                        || SendMessageW(combo, CB_GETDROPPEDSTATE, WPARAM(0), LPARAM(0)).0 == 0
+                    {
+                        panel.change_display(combo);
+                    }
+                    let _ = InvalidateRect(combo, None, false);
                 }
                 THEME | DENSITY | POSITION => {
                     if let Ok(combo) = control(hwnd, id as i32) {
@@ -734,16 +742,52 @@ impl Panel {
 
     unsafe fn set_options(&self, combo: HWND, id: u16, selected: usize) {
         SendMessageW(combo, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+        if id == DISPLAY {
+            let displays = displays();
+            for display in &displays {
+                let index = add_option(combo, &self.display_label(display.number));
+                if index >= 0 {
+                    SendMessageW(
+                        combo,
+                        CB_SETITEMDATA,
+                        WPARAM(index as usize),
+                        LPARAM(display.number as isize),
+                    );
+                }
+            }
+            if let Some(index) = display_index(&displays, self.display.get()) {
+                SendMessageW(combo, CB_SETCURSEL, WPARAM(index), LPARAM(0));
+            }
+            return;
+        }
         for &option in options(id) {
-            let option = wide(self.label(option));
-            SendMessageW(
-                combo,
-                CB_ADDSTRING,
-                WPARAM(0),
-                LPARAM(option.as_ptr() as isize),
-            );
+            add_option(combo, self.label(option));
         }
         SendMessageW(combo, CB_SETCURSEL, WPARAM(selected), LPARAM(0));
+    }
+
+    fn display_label(&self, number: u32) -> String {
+        format!("{} {number}", self.label(design::DISPLAY_NAME))
+    }
+
+    unsafe fn change_display(&self, combo: HWND) {
+        let selected = SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+        if selected < 0 {
+            return;
+        }
+        let number = SendMessageW(combo, CB_GETITEMDATA, WPARAM(selected as usize), LPARAM(0)).0;
+        if number > 0 && number as u32 != self.display.get() {
+            if PostMessageW(
+                self.controller,
+                DISPLAY_CHANGED,
+                WPARAM(number as usize),
+                LPARAM(0),
+            )
+            .is_ok()
+            {
+                self.display.set(number as u32);
+            }
+        }
     }
 
     unsafe fn change_language(&self, hwnd: HWND, language: Language) {
@@ -771,8 +815,6 @@ impl Panel {
             set_text(wechat, &self.wechat_label());
         }
         self.set_item_text(hwnd, STATUS, self.status.get());
-        self.display.set(None);
-        self.update_display(hwnd);
         self.update_access_button(hwnd);
         self.values(hwnd, self.config.get(), None);
         let _ = RedrawWindow(hwnd, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -841,13 +883,6 @@ impl Panel {
             return Err(error);
         }
         self.page.set(page);
-        if page == Page::General {
-            self.display.set(None);
-            self.update_display(hwnd);
-            SetTimer(hwnd, DISPLAY_TIMER, 750, None);
-        } else {
-            let _ = KillTimer(hwnd, DISPLAY_TIMER);
-        }
         self.values(hwnd, self.config.get(), None);
         self.update_access_button(hwnd);
         self.update_reposition_button(hwnd);
@@ -872,13 +907,7 @@ impl Panel {
                 )?;
                 child(host, w!("BUTTON"), "", button, ACCESS)?;
                 self.create_button(host, SYSTEM_NOTIFICATIONS, button)?;
-                child(
-                    host,
-                    w!("STATIC"),
-                    "",
-                    WINDOW_STYLE(SS_RIGHT.0 | SS_CENTERIMAGE.0),
-                    DISPLAY,
-                )?;
+                self.create_choice(host, 4, 0)?;
             }
             Page::Appearance => {
                 self.create_slider(host, 0, design::MIN_WIDTH, design::MAX_WIDTH, config.width)?;
@@ -1180,32 +1209,6 @@ impl Panel {
         let _ = ShowWindow(button, SW_HIDE);
     }
 
-    unsafe fn update_display(&self, hwnd: HWND) {
-        let Ok(readout) = control(hwnd, DISPLAY as i32) else {
-            return;
-        };
-        let point = self
-            .custom_position
-            .get()
-            .filter(|_| self.config.get().anchor == Anchor::Custom);
-        let monitor = point.map_or_else(|| active_monitor(HWND::default()), monitor_at_point);
-        let fixed = point.is_some();
-        let state = Some((monitor, fixed));
-        if self.display.replace(state) == state {
-            return;
-        }
-        let mode = self.label(if fixed {
-            design::DISPLAY_FIXED
-        } else {
-            design::DISPLAY_AUTO
-        });
-        let label = display_number(monitor).map_or_else(
-            || mode.to_owned(),
-            |number| format!("{mode} · {} {number}", self.label(design::DISPLAY_NAME)),
-        );
-        set_text(readout, &label);
-    }
-
     unsafe fn update_reposition_button(&self, hwnd: HWND) {
         if let Ok(button) = control(hwnd, REPOSITION as i32) {
             let show = self.config.get().anchor == Anchor::Custom;
@@ -1232,7 +1235,8 @@ impl Panel {
         } else if let Ok(picker) = position_picker::show(
             hwnd,
             self.config.get(),
-            self.custom_position.get(),
+            notification_monitor(self.display.get()),
+            self.custom_offset.get(),
             self.light.get(),
             self.language.get(),
         ) {
@@ -1376,6 +1380,21 @@ impl Panel {
             );
             combo_bounds[3] = 224;
             place(combo, self.row_area(row, combo_bounds), fonts[0]);
+            if id == DISPLAY {
+                let mut frame = RECT::default();
+                if GetWindowRect(combo, &mut frame).is_ok() {
+                    // CB_SETITEMHEIGHT sets the selection height inside the native frame.
+                    let above = self.row_area(design::STATUS_ROW, design::ROW_CONTROL_RECT);
+                    let frame_padding = frame.bottom - frame.top - scale(item_height);
+                    let selection_height = (above.bottom - above.top - frame_padding).max(1);
+                    SendMessageW(
+                        combo,
+                        CB_SETITEMHEIGHT,
+                        WPARAM(usize::MAX),
+                        LPARAM(selection_height as isize),
+                    );
+                }
+            }
         }
         for (id, row) in [
             (WECHAT_ALERTS, design::WECHAT_ROW),
@@ -1383,7 +1402,6 @@ impl Panel {
             (ACCESS, design::ACCESS_ROW),
             (STARTUP, design::STARTUP_ROW),
             (SYSTEM_NOTIFICATIONS, design::STATUS_ROW),
-            (DISPLAY, design::DISPLAY_ROW),
             (UPDATES, design::UPDATES_ROW),
         ] {
             if let Ok(control) = GetDlgItem(host, id as i32) {
@@ -1494,7 +1512,6 @@ impl Panel {
             Page::General => &[
                 (design::STARTUP_ROW, design::STARTUP_LABEL),
                 (design::UPDATES_ROW, design::UPDATES_TITLE),
-                (design::DISPLAY_ROW, design::DISPLAY_LABEL),
             ],
             Page::Appearance if custom_position => {
                 &[(design::REPOSITION_ROW, design::REPOSITION_TITLE)]
@@ -1824,11 +1841,16 @@ impl Panel {
                 let label_color = mix(fill_color, label_color, update_opacity);
                 text(dc, self.fonts.get()[0], label, face, label_color, DT_CENTER);
             }
-            THEME | DENSITY | POSITION | LANGUAGE => {
-                let options = options(drawing.CtlID as u16);
-                let label = options
-                    .get(drawing.itemID as usize)
-                    .map_or("", |&label| self.label(label));
+            THEME | DENSITY | POSITION | LANGUAGE | DISPLAY => {
+                let display_label;
+                let label = if id == DISPLAY && drawing.itemData != 0 {
+                    display_label = self.display_label(drawing.itemData as u32);
+                    &display_label
+                } else {
+                    options(id)
+                        .get(drawing.itemID as usize)
+                        .map_or("", |&label| self.label(label))
+                };
                 fill(
                     dc,
                     bounds,
@@ -1844,13 +1866,13 @@ impl Panel {
                     self.fonts.get()[0],
                     label,
                     rect(
-                        bounds.left + px(10, dpi),
+                        bounds.left + if id == DISPLAY { 0 } else { px(10, dpi) },
                         bounds.top,
                         bounds.right,
                         bounds.bottom,
                     ),
                     palette.text,
-                    DT_LEFT,
+                    if id == DISPLAY { DT_CENTER } else { DT_LEFT },
                 );
             }
             _ => {}
@@ -1948,7 +1970,7 @@ unsafe fn control(panel: HWND, id: i32) -> windows::core::Result<HWND> {
 }
 
 fn choice_page(id: u16) -> Page {
-    if id == LANGUAGE {
+    if matches!(id, LANGUAGE | DISPLAY) {
         Page::General
     } else {
         Page::Appearance
@@ -2042,8 +2064,20 @@ fn options(id: u16) -> &'static [Text] {
         THEME => THEMES,
         DENSITY => DENSITIES,
         LANGUAGE => LANGUAGES,
-        _ => POSITIONS,
+        POSITION => POSITIONS,
+        _ => &[],
     }
+}
+
+unsafe fn add_option(combo: HWND, label: &str) -> isize {
+    let label = wide(label);
+    SendMessageW(
+        combo,
+        CB_ADDSTRING,
+        WPARAM(0),
+        LPARAM(label.as_ptr() as isize),
+    )
+    .0
 }
 
 unsafe fn set_text(hwnd: HWND, text: &str) {
@@ -2221,13 +2255,19 @@ unsafe extern "system" fn combo_proc(
             let mut selected = [0u16; 64];
             let length = GetWindowTextW(hwnd, &mut selected);
             if length > 0 {
+                let center = GetDlgCtrlID(hwnd) == DISPLAY as i32;
                 text(
                     dc,
                     font,
                     &String::from_utf16_lossy(&selected[..length as usize]),
-                    rect(scale(11), 0, bounds.right - scale(26), bounds.bottom),
+                    rect(
+                        scale(if center { 26 } else { 11 }),
+                        0,
+                        bounds.right - scale(26),
+                        bounds.bottom,
+                    ),
                     palette.text,
-                    DT_LEFT,
+                    if center { DT_CENTER } else { DT_LEFT },
                 );
             }
             let cx = bounds.right - scale(16);

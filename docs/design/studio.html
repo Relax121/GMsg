@@ -63,8 +63,8 @@
                   <button id="system" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="SYSTEM_NOTIFICATIONS_ACTION" data-part="system"></button>
                 </div>
                 <div class="setting-row" data-row="DISPLAY_ROW" data-part="display">
-                  <span data-bounds="ROW_LABEL_RECT" data-text="DISPLAY_LABEL"></span>
-                  <span class="display-readout" id="notification-display" data-bounds="ROW_CONTROL_RECT"></span>
+                  <label for="notification-display" data-bounds="ROW_LABEL_RECT" data-text="DISPLAY_LABEL"></label>
+                  <select class="choice" id="notification-display" data-bounds="ROW_CONTROL_RECT"></select>
                 </div>
                 <div class="setting-row" id="access-row" data-row="ACCESS_ROW" hidden>
                   <span data-bounds="ROW_LABEL_RECT" data-text="ACCESS_LABEL"></span>
@@ -144,8 +144,7 @@
           <label for="preview-display" data-copy="previewDisplay">模拟显示器</label>
           <select id="preview-display">
             <option value="single" data-copy="singleDisplay">单屏</option>
-            <option value="1" data-copy="firstDisplay">使用显示器 1</option>
-            <option value="2" data-copy="secondDisplay">使用显示器 2</option>
+            <option value="dual" data-copy="dualDisplay" selected>双屏</option>
           </select>
           <button type="button" id="send" data-copy="annotation" disabled>纯文字批注</button>
           <span id="annotation-status" role="status"></span>

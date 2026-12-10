@@ -119,6 +119,7 @@ design_values! {
         UPDATES_ROW = 2;
         STATUS_ROW = 3;
         DISPLAY_ROW = 4;
+        DEFAULT_DISPLAY = 1;
         ACCESS_ROW = 5;
         WIDTH_ROW = 0;
         OPACITY_ROW = 1;
@@ -215,8 +216,6 @@ design_values! {
         STARTUP_LABEL = ["开机自启", "Auto-start"];
         ACCESS_LABEL = ["通知权限", "Notification access"];
         DISPLAY_LABEL = ["通知显示器", "Notification display"];
-        DISPLAY_AUTO = ["自动", "Auto"];
-        DISPLAY_FIXED = ["固定", "Fixed"];
         DISPLAY_NAME = ["显示器", "Display"];
         SYSTEM_NOTIFICATIONS_ACTION = ["打开设置", "Open settings"];
         UPDATES_TITLE = ["软件更新", "Software updates"];

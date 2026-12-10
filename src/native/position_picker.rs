@@ -3,13 +3,13 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, E_FAIL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::*,
-        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::VK_ESCAPE, WindowsAndMessaging::*},
+        UI::{Input::KeyboardAndMouse::VK_ESCAPE, WindowsAndMessaging::*},
     },
 };
 
 use super::{
-    active_monitor, instance, listener::Notice, monitor_area, monitor_at_point, render, ui_font,
-    wide, POSITION_PICKED,
+    instance, listener::Notice, monitor_area, point_with_offset, render, ui_font, wide,
+    POSITION_PICKED,
 };
 use crate::core::{self, Anchor, Config, Point, Rect};
 use crate::design;
@@ -21,25 +21,23 @@ pub(super) const CLOSED: u32 = WM_APP + 20;
 pub(super) unsafe fn show(
     owner: HWND,
     config: Config,
-    saved_position: Option<Point>,
+    monitor: HMONITOR,
+    saved_offset: Option<Point>,
     light: bool,
     language: Language,
 ) -> Result<HWND> {
-    let mut cursor = POINT::default();
-    let opening_pointer = GetCursorPos(&mut cursor).ok().map(|()| Point {
-        x: cursor.x,
-        y: cursor.y,
-    });
+    let area = monitor_area(monitor).ok_or(E_FAIL)?;
+    let (work, _) = area;
     let title = wide(design::POSITION_PICK_TITLE.get(language));
     let window = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         CLASS,
         PCWSTR(title.as_ptr()),
         WS_POPUP,
-        GetSystemMetrics(SM_XVIRTUALSCREEN),
-        GetSystemMetrics(SM_YVIRTUALSCREEN),
-        GetSystemMetrics(SM_CXVIRTUALSCREEN),
-        GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        work.left,
+        work.top,
+        work.right - work.left,
+        work.bottom - work.top,
         owner,
         None,
         instance(),
@@ -47,10 +45,9 @@ pub(super) unsafe fn show(
     )?;
     let create_preview = || -> Result<Preview> {
         SetLayeredWindowAttributes(window, COLORREF(0), 155, LWA_ALPHA)?;
-        let mut preview = Preview::new(window, config, light, opening_pointer, language)?;
-        let position = saved_position.filter(|_| config.anchor == Anchor::Custom);
-        let monitor = position.map_or_else(|| active_monitor(owner), monitor_at_point);
-        preview.display(monitor, position)?;
+        let mut preview = Preview::new(window, config, light, area, language)?;
+        let offset = saved_offset.filter(|_| config.anchor == Anchor::Custom);
+        preview.display(offset)?;
         Ok(preview)
     };
     let preview = match create_preview() {
@@ -78,7 +75,8 @@ struct Preview {
     config: Config,
     style: render::CardStyle,
     language: Language,
-    area: Option<(HMONITOR, Rect, u32)>,
+    work: Rect,
+    dpi: u32,
     rendered: Option<(i32, i32, u32)>,
     last_pointer: Option<Point>,
 }
@@ -88,7 +86,7 @@ impl Preview {
         picker: HWND,
         config: Config,
         light: bool,
-        last_pointer: Option<Point>,
+        (work, dpi): (Rect, u32),
         language: Language,
     ) -> Result<Self> {
         let canvas = render::Canvas::new()?;
@@ -113,24 +111,19 @@ impl Preview {
             config,
             style: render::CardStyle::new(config, light),
             language,
-            area: None,
+            work,
+            dpi,
             rendered: None,
-            last_pointer,
+            last_pointer: None,
         })
     }
 
-    fn display(&mut self, monitor: HMONITOR, point: Option<Point>) -> Result<()> {
-        let (_, work, dpi) = match self.area {
-            Some(area) if area.0 == monitor => area,
-            _ => {
-                let (work, dpi) = monitor_area(monitor).ok_or(E_FAIL)?;
-                let area = (monitor, work, dpi);
-                self.area = Some(area);
-                area
+    fn display(&mut self, offset: Option<Point>) -> Result<()> {
+        let (work, dpi) = (self.work, self.dpi);
+        let place = match offset {
+            Some(offset) => {
+                core::custom_placement(self.config, work, dpi, 0, point_with_offset(work, offset))
             }
-        };
-        let place = match point {
-            Some(point) => core::custom_placement(self.config, work, dpi, 0, point),
             None => core::placement(self.config, work, dpi, 0),
         };
         let key = (place.width, place.height, dpi);
@@ -167,21 +160,21 @@ impl Drop for Preview {
     }
 }
 
-unsafe fn pointer_on_screen(hwnd: HWND, packed: LPARAM) -> Option<Point> {
-    let mut point = POINT {
+unsafe fn pointer_offset(hwnd: HWND, packed: LPARAM, work: Rect) -> Option<Point> {
+    let mut offset = POINT {
         x: i32::from(packed.0 as i16),
         y: i32::from((packed.0 >> 16) as i16),
     };
-    let large_desktop = GetSystemMetrics(SM_CXVIRTUALSCREEN) > i32::from(i16::MAX)
-        || GetSystemMetrics(SM_CYVIRTUALSCREEN) > i32::from(i16::MAX);
-    let located = if large_desktop {
-        GetCursorPos(&mut point).is_ok()
-    } else {
-        ClientToScreen(hwnd, &mut point).as_bool()
-    };
-    located.then_some(Point {
-        x: point.x,
-        y: point.y,
+    let width = work.right - work.left;
+    let height = work.bottom - work.top;
+    if (width > i32::from(i16::MAX) || height > i32::from(i16::MAX))
+        && (GetCursorPos(&mut offset).is_err() || !ScreenToClient(hwnd, &mut offset).as_bool())
+    {
+        return None;
+    }
+    (offset.x >= 0 && offset.x < width && offset.y >= 0 && offset.y < height).then_some(Point {
+        x: offset.x,
+        y: offset.y,
     })
 }
 
@@ -200,45 +193,29 @@ pub(super) unsafe extern "system" fn procedure(
         }
         WM_PAINT => {
             let preview = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Preview;
-            let language = preview
-                .as_ref()
-                .map_or(Language::default(), |preview| preview.language);
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
             let brush = HBRUSH(GetStockObject(BLACK_BRUSH).0);
             FillRect(dc, &paint.rcPaint, brush);
-            let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            let mut cursor = POINT::default();
-            let _ = GetCursorPos(&mut cursor);
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            if GetMonitorInfoW(
-                MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
-                &mut info,
-            )
-            .as_bool()
-            {
+            if let Some(preview) = preview.as_ref() {
                 let mut hint = RECT {
-                    left: info.rcWork.left - left,
-                    right: info.rcWork.right - left,
-                    top: info.rcWork.top - top + 30,
-                    bottom: info.rcWork.top - top + 70,
+                    left: 0,
+                    right: preview.work.right - preview.work.left,
+                    top: core::px(30, preview.dpi),
+                    bottom: core::px(70, preview.dpi),
                 };
                 let _ = SetBkMode(dc, TRANSPARENT);
                 let _ = SetTextColor(dc, COLORREF(0x00ffffff));
                 let font = ui_font(
                     design::SETTINGS_FONT,
-                    GetDpiForWindow(hwnd).max(96),
+                    preview.dpi,
                     400,
                     design::UI_TEXT_FACE,
                 );
                 let previous = SelectObject(dc, font);
                 DrawTextW(
                     dc,
-                    &mut wide(design::POSITION_PICK_HINT.get(language)),
+                    &mut wide(design::POSITION_PICK_HINT.get(preview.language)),
                     &mut hint,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
                 );
@@ -250,21 +227,22 @@ pub(super) unsafe extern "system" fn procedure(
         }
         WM_MOUSEMOVE => {
             let preview = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Preview;
-            if let (Some(preview), Some(point)) =
-                (preview.as_mut(), pointer_on_screen(hwnd, lparam))
-            {
-                if preview.last_pointer != Some(point)
-                    && preview
-                        .display(monitor_at_point(point), Some(point))
-                        .is_ok()
-                {
-                    preview.last_pointer = Some(point);
+            if let Some(preview) = preview.as_mut() {
+                if let Some(offset) = pointer_offset(hwnd, lparam, preview.work) {
+                    if preview.last_pointer != Some(offset) && preview.display(Some(offset)).is_ok()
+                    {
+                        preview.last_pointer = Some(offset);
+                    }
                 }
             }
             return LRESULT(0);
         }
         WM_LBUTTONUP => {
-            if let Some(point) = pointer_on_screen(hwnd, lparam) {
+            let preview = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Preview;
+            if let Some(point) = preview
+                .as_ref()
+                .and_then(|preview| pointer_offset(hwnd, lparam, preview.work))
+            {
                 if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
                     let _ = PostMessageW(
                         owner,

@@ -51,8 +51,7 @@ const previewCopy = {
   scenario: ['设置状态', 'Preview state'],
   previewDisplay: ['模拟显示器', 'Simulated display'],
   singleDisplay: ['单屏', 'Single display'],
-  firstDisplay: ['使用显示器 1', 'Using display 1'],
-  secondDisplay: ['使用显示器 2', 'Using display 2'],
+  dualDisplay: ['双屏', 'Dual displays'],
   portable: ['便携预览', 'Portable preview'],
   connected: ['已连接', 'Connected'],
   consent: ['等你授权', 'Access needed'],
@@ -100,6 +99,7 @@ let buildStatus = 'loading';
 let buildVersion = '';
 
 let selectedPart;
+let selectedDisplay;
 let selectedPosition = '0';
 let customPoint;
 let previewPoint;
@@ -247,22 +247,19 @@ function renderGeneral() {
   startup.setAttribute('aria-disabled', portable);
   startup.setAttribute('aria-checked', !portable && startupOn);
   startup.classList.toggle('on', !portable && startupOn);
-  renderDisplayStatus();
+  renderDisplayOptions();
 }
 
-function sampleDisplay(point) {
-  const selected = byId('preview-display').value;
-  if (selected === 'single') return '';
-  if (point) return point.x < .5 ? '1' : '2';
-  return selected;
+function dualDisplays() {
+  return byId('preview-display').value === 'dual';
 }
 
-function renderDisplayStatus() {
-  const readout = byId('notification-display');
-  if (!readout) return;
-  const fixed = selectedPosition === customPosition ? customPoint : undefined;
-  const mode = value(fixed ? 'DISPLAY_FIXED' : 'DISPLAY_AUTO');
-  readout.textContent = `${mode} · ${value('DISPLAY_NAME')} ${sampleDisplay(fixed) || '1'}`;
+function renderDisplayOptions() {
+  const select = byId('notification-display');
+  if (!select) return;
+  const displays = dualDisplays() ? ['1', '2'] : ['1'];
+  select.replaceChildren(...displays.map(number => new Option(`${value('DISPLAY_NAME')} ${number}`, number)));
+  select.value = dualDisplays() ? selectedDisplay : displays[0];
 }
 
 function renderWechatSwitch() {
@@ -297,7 +294,7 @@ function renderCard() {
 function placeCard() {
   const saved = selectedPosition === customPosition ? customPoint : undefined;
   const point = previewPoint ?? saved;
-  const display = sampleDisplay(point);
+  const display = dualDisplays() ? selectedDisplay : '';
   if (display) workspace.dataset.display = display;
   else delete workspace.dataset.display;
   desktop.classList.toggle('custom-position', Boolean(point));
@@ -306,17 +303,16 @@ function placeCard() {
   if (reposition) reposition.hidden = !saved;
   card.dataset.position = point ? customPosition : selectedPosition;
   if (point) {
-    const x = point.x * workspace.clientWidth - card.offsetWidth / 2;
-    const y = point.y * workspace.clientHeight - card.offsetHeight / 2;
     const width = display ? workspace.clientWidth / 2 : workspace.clientWidth;
     const left = display === '2' ? width : 0;
+    const x = left + point.x * width - card.offsetWidth / 2;
+    const y = point.y * workspace.clientHeight - card.offsetHeight / 2;
     card.style.left = `${Math.max(left, Math.min(x, left + width - card.offsetWidth))}px`;
     card.style.top = `${Math.max(0, Math.min(y, workspace.clientHeight - card.offsetHeight))}px`;
   } else {
     card.style.removeProperty('left');
     card.style.removeProperty('top');
   }
-  renderDisplayStatus();
 }
 
 function selectPart(target) {
@@ -419,6 +415,10 @@ settings.addEventListener('change', ({ target }) => {
     case 'language':
       setLanguage(target.value);
       break;
+    case 'notification-display':
+      if (dualDisplays()) selectedDisplay = target.value;
+      placeCard();
+      break;
     case 'position':
       if (target.value === customPosition) {
         target.value = selectedPosition;
@@ -454,7 +454,9 @@ function endPositionSelection() {
 
 function pointOnDesktop(x, y) {
   const bounds = desktop.getBoundingClientRect();
-  return { x: (x - bounds.left) / bounds.width, y: (y - bounds.top) / bounds.height };
+  const width = dualDisplays() ? bounds.width / 2 : bounds.width;
+  const left = dualDisplays() && selectedDisplay === '2' ? bounds.left + width : bounds.left;
+  return { x: (x - left) / width, y: (y - bounds.top) / bounds.height };
 }
 
 positionPicker.addEventListener('pointermove', event => {
@@ -485,7 +487,11 @@ byId('scenario').addEventListener('change', () => {
   renderGeneral();
   if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
-byId('preview-display').addEventListener('change', placeCard);
+byId('preview-display').addEventListener('change', () => {
+  if (!model) return;
+  renderDisplayOptions();
+  placeCard();
+});
 settings.addEventListener('click', ({ target }) => {
   const button = target.closest('button');
   switch (button?.id) {
@@ -546,8 +552,8 @@ function previewValue(part) {
       ? ` Preview: ${format(current)}. Default: ${defaultValue}.`
       : `当前预览 ${format(current)}，源码默认 ${defaultValue}。`;
   }
-  if (['language', 'theme', 'density', 'position'].includes(part)) {
-    const selected = byId(part).selectedOptions[0].textContent;
+  if (['language', 'theme', 'density', 'position', 'display'].includes(part)) {
+    const selected = byId(part === 'display' ? 'notification-display' : part).selectedOptions[0].textContent;
     return language === 'en' ? ` Selected: ${selected}.` : `当前选项为「${selected}」。`;
   }
   return '';
@@ -594,6 +600,7 @@ async function refreshSource() {
     const snapshot = await response.json();
     if (snapshot.values && snapshot.revision !== revision) {
       model = snapshot.values;
+      selectedDisplay ??= String(value('DEFAULT_DISPLAY') ?? 1);
       revision = snapshot.revision;
       studio.hidden = false;
       renderSettings();
