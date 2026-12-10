@@ -1283,26 +1283,12 @@ impl Panel {
                 );
                 place(
                     item(VALUE[index]),
-                    self.row_area(
-                        row,
-                        if index == 1 {
-                            design::DURATION_VALUE_RECT
-                        } else {
-                            design::ROW_VALUE_RECT
-                        },
-                    ),
+                    self.row_area(row, design::ROW_VALUE_RECT),
                     fonts[1],
                 );
                 place(
                     item(TRACK[index]),
-                    self.row_area(
-                        row,
-                        if index == 1 {
-                            design::DURATION_TRACK_RECT
-                        } else {
-                            design::ROW_CONTROL_RECT
-                        },
-                    ),
+                    self.row_area(row, design::ROW_CONTROL_RECT),
                     fonts[0],
                 );
             }
@@ -1488,15 +1474,7 @@ impl Panel {
                 DT_LEFT,
             );
         }
-        if self.page.get() == Page::Appearance {
-            outline(
-                dc,
-                self.row_area(design::DURATION_ROW, design::ROW_CONTROL_RECT),
-                dpi,
-                palette.control_edge,
-                palette.field,
-            );
-        } else if self.page.get() == Page::General {
+        if self.page.get() == Page::General {
             if last_row == design::ACCESS_ROW {
                 text(
                     dc,
@@ -1677,16 +1655,7 @@ impl Panel {
         }
         let id = drawing.CtlID as u16;
         if let Some(index) = VALUE.iter().position(|&value| value == id) {
-            fill(
-                dc,
-                bounds,
-                0,
-                if index == 1 {
-                    palette.field
-                } else {
-                    palette.background
-                },
-            );
+            fill(dc, bounds, 0, palette.background);
             tabular_text(
                 dc,
                 self.fonts.get()[1],
@@ -2093,12 +2062,7 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
     let palette = control_colors(slider);
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    let background = if GetDlgCtrlID(slider) == TRACK[1] as i32 {
-        palette.field
-    } else {
-        palette.background
-    };
-    fill(dc, bounds, 0, background);
+    fill(dc, bounds, 0, palette.background);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(

@@ -172,8 +172,6 @@ design_values! {
         ROW_LABEL_RECT = [0, 0, 270, ROW_RECT[3]];
         ROW_VALUE_RECT = [272, 0, 60, ROW_RECT[3]];
         ROW_CONTROL_RECT = [340, 5, 172, 33];
-        DURATION_VALUE_RECT = [349, 6, 47, 31];
-        DURATION_TRACK_RECT = [402, 6, 106, 31];
         STATUS_TITLE_RECT = [0, 3, 332, 20];
         STATUS_DOT_RECT = [0, 28, 7, 7];
         STATUS_RECT = [12, 23, 320, 17];
