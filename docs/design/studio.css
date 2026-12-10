@@ -142,7 +142,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
   transform: translateY(-76%) rotate(45deg);
   pointer-events: none;
 }
-#notification-display { padding-inline: 4.65cqw; text-align: center; text-align-last: center; }
+:is(#language, #notification-display) { padding-inline: 4.65cqw; text-align: center; text-align-last: center; }
 .status-dot { background: var(--muted); border-radius: 50%; }
 .settings[data-status="connected"] .status-dot { background: var(--success); }
 .settings:is([data-status="consent"], [data-status="waiting"]) .status-dot { background: var(--warning); }

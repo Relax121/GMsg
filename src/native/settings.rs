@@ -2068,6 +2068,7 @@ impl Panel {
                 text(dc, self.fonts.get()[0], label, face, label_color, DT_CENTER);
             }
             THEME | DENSITY | POSITION | LANGUAGE | DISPLAY => {
+                let center = matches!(id, LANGUAGE | DISPLAY);
                 let display_label;
                 let label = if id == DISPLAY && drawing.itemData != 0 {
                     display_label = self.display_label(drawing.itemData as u32);
@@ -2092,13 +2093,13 @@ impl Panel {
                     self.fonts.get()[0],
                     label,
                     rect(
-                        bounds.left + if id == DISPLAY { 0 } else { px(10, dpi) },
+                        bounds.left + if center { 0 } else { px(10, dpi) },
                         bounds.top,
                         bounds.right,
                         bounds.bottom,
                     ),
                     palette.control_text,
-                    if id == DISPLAY { DT_CENTER } else { DT_LEFT },
+                    if center { DT_CENTER } else { DT_LEFT },
                 );
             }
             _ => {}
@@ -2492,7 +2493,7 @@ unsafe extern "system" fn combo_proc(
             let mut selected = [0u16; 64];
             let length = GetWindowTextW(hwnd, &mut selected);
             if length > 0 {
-                let center = GetDlgCtrlID(hwnd) == DISPLAY as i32;
+                let center = matches!(GetDlgCtrlID(hwnd) as u16, LANGUAGE | DISPLAY);
                 text(
                     dc,
                     font,
