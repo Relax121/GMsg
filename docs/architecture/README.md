@@ -4,6 +4,7 @@
 | --- | --- |
 | `src/core.rs` | 纯 Rust。尺寸、坐标、DPI 换算、配置编码、卡片计时及交互阈值 |
 | `src/native/listener.rs` | WinRT 访问授权、新增通知快照、来源应用激活 |
+| `src/native/listener/wechat.rs` | 用户开启后监听可访问的微信会话预览 |
 | `src/native/icon.rs` | 读取来源图标和生成填充更充分的托盘图标 |
 | `src/native/render.rs` | 直接绘制直写文字和边框到 BGRA DIB，交由 Win32 layered window 合成 |
 | `src/native/mod.rs` | 控制窗消息循环、托盘、最高三条卡片的生命周期、工作区、空闲资源释放 |
@@ -16,4 +17,4 @@
 
 Per-Monitor V2 在创建任何窗口前启用。主显示器使用 `SPI_GETWORKAREA`，副屏使用 `GetMonitorInfoW` 的工作区。应用进一步为自动隐藏的任务栏预留空间。所有卡片使用 `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`。
 
-MSIX 身份提供通知读取授权和 Windows 管理的登录自启动任务。自启动默认关闭，由安装版设置按钮启用。界面偏好保存在一个 DWORD 中，新增的时长小数位向后兼容原整数秒。滑块的预览合并在短时间窗口内的中间值，尺寸不变时复用卡片位图。应用的更新入口仅在点击后要求默认浏览器访问私有 GitHub Releases，应用本身没有自动请求和消息日志。
+MSIX 身份提供通知读取授权和 Windows 管理的登录自启动任务。自启动默认关闭，由安装版设置按钮启用。卡片样式保存在 `Preferences`（DWORD），时长小数位兼容原整数秒。语言、通知显示器和微信开关分别写入 DWORD，自定义位置相对所选显示器工作区的偏移写入 `CustomPositionOffset`（QWORD）。滑块预览合并短时间内的变化，尺寸一致时复用卡片位图。用户点击「检查更新」后，默认浏览器打开 GitHub Releases。应用无消息日志。
