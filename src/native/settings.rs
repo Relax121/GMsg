@@ -95,7 +95,6 @@ impl Page {
     ];
 }
 
-const SLIDER_PAGES: [Page; 3] = [Page::Appearance, Page::General, Page::Appearance];
 const SLIDER_ROWS: [i32; 3] = [design::WIDTH_ROW, design::DURATION_ROW, design::OPACITY_ROW];
 const CHOICE_ROWS: [i32; 4] = [
     design::THEME_ROW,
@@ -838,13 +837,6 @@ impl Panel {
         match page {
             Page::General => {
                 self.create_choice(host, 3, self.language.get() as usize)?;
-                self.create_slider(
-                    host,
-                    1,
-                    design::MIN_DURATION,
-                    design::MAX_DURATION,
-                    config.duration_tenths,
-                )?;
                 let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
                 let _ = EnableWindow(startup, startup_available(self.startup.get()));
                 self.create_button(host, UPDATES, button)?;
@@ -866,6 +858,13 @@ impl Panel {
                     design::MIN_OPACITY,
                     design::MAX_OPACITY,
                     config.opacity,
+                )?;
+                self.create_slider(
+                    host,
+                    1,
+                    design::MIN_DURATION,
+                    design::MAX_DURATION,
+                    config.duration_tenths,
                 )?;
                 self.create_choice(host, 0, config.theme as usize)?;
                 self.create_choice(host, 1, usize::from(config.single))?;
@@ -1275,39 +1274,38 @@ impl Panel {
             bounds.bottom -= page_bounds.top;
             place_control(control, bounds, font);
         };
-        for (index, row) in SLIDER_ROWS.into_iter().enumerate() {
-            if SLIDER_PAGES[index] != self.page.get() {
-                continue;
+        if self.page.get() == Page::Appearance {
+            for (index, row) in SLIDER_ROWS.into_iter().enumerate() {
+                place(
+                    item(SLIDER_LABEL_IDS[index]),
+                    self.row_area(row, design::ROW_LABEL_RECT),
+                    fonts[0],
+                );
+                place(
+                    item(VALUE[index]),
+                    self.row_area(
+                        row,
+                        if index == 1 {
+                            design::DURATION_VALUE_RECT
+                        } else {
+                            design::ROW_VALUE_RECT
+                        },
+                    ),
+                    fonts[1],
+                );
+                place(
+                    item(TRACK[index]),
+                    self.row_area(
+                        row,
+                        if index == 1 {
+                            design::DURATION_TRACK_RECT
+                        } else {
+                            design::ROW_CONTROL_RECT
+                        },
+                    ),
+                    fonts[0],
+                );
             }
-            place(
-                item(SLIDER_LABEL_IDS[index]),
-                self.row_area(row, design::ROW_LABEL_RECT),
-                fonts[0],
-            );
-            place(
-                item(VALUE[index]),
-                self.row_area(
-                    row,
-                    if index == 1 {
-                        design::DURATION_VALUE_RECT
-                    } else {
-                        design::ROW_VALUE_RECT
-                    },
-                ),
-                fonts[1],
-            );
-            place(
-                item(TRACK[index]),
-                self.row_area(
-                    row,
-                    if index == 1 {
-                        design::DURATION_TRACK_RECT
-                    } else {
-                        design::ROW_CONTROL_RECT
-                    },
-                ),
-                fonts[0],
-            );
         }
         for (index, id) in CHOICES.into_iter().enumerate() {
             if choice_page(id) != self.page.get() {
@@ -1488,7 +1486,7 @@ impl Panel {
                 DT_LEFT,
             );
         }
-        if self.page.get() == Page::General {
+        if self.page.get() == Page::Appearance {
             outline(
                 dc,
                 self.row_area(design::DURATION_ROW, design::ROW_CONTROL_RECT),
@@ -1496,6 +1494,7 @@ impl Panel {
                 palette.control_edge,
                 palette.field,
             );
+        } else if self.page.get() == Page::General {
             if last_row == design::ACCESS_ROW {
                 text(
                     dc,

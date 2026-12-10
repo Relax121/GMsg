@@ -103,7 +103,7 @@ design_values! {
         CARD_MARGIN = 14;
         CARD_GAP = 7;
         WINDOW_WIDTH = 560;
-        WINDOW_HEIGHT = 429;
+        WINDOW_HEIGHT = 472;
         SETTINGS_FONT = 14;
         VALUE_FONT = 14;
         HEADING_FONT = 22;
@@ -115,17 +115,17 @@ design_values! {
         HEADING_BAND_HEIGHT = 72;
         LANGUAGE_ROW = 0;
         STARTUP_ROW = 1;
-        DURATION_ROW = 2;
         GENERAL_GROUP_GAP = 8;
-        UPDATES_ROW = 3;
-        STATUS_ROW = 4;
-        ACCESS_ROW = 5;
+        UPDATES_ROW = 2;
+        STATUS_ROW = 3;
+        ACCESS_ROW = 4;
         WIDTH_ROW = 0;
         OPACITY_ROW = 1;
-        THEME_ROW = 2;
-        DENSITY_ROW = 3;
-        POSITION_ROW = 4;
-        REPOSITION_ROW = 5;
+        DURATION_ROW = 2;
+        THEME_ROW = 3;
+        DENSITY_ROW = 4;
+        POSITION_ROW = 5;
+        REPOSITION_ROW = 6;
         WECHAT_ROW = 0;
     }
     decimals {
@@ -178,8 +178,8 @@ design_values! {
         STATUS_DOT_RECT = [0, 28, 7, 7];
         STATUS_RECT = [12, 23, 320, 17];
         ROW_DETAIL_RECT = [0, 23, 332, 17];
-        DIVIDER_RECT = [24, 393, 512, 1];
-        VERSION_RECT = [458, 397, 78, 24];
+        DIVIDER_RECT = [24, WINDOW_HEIGHT - 36, 512, 1];
+        VERSION_RECT = [458, WINDOW_HEIGHT - 32, 78, 24];
     }
     labels {
         HEADING = ["通知设置", "Notification settings"];

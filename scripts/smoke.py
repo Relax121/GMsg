@@ -163,8 +163,7 @@ def exercise(binary):
         panel = wait_for(lambda: windows(process.pid, PANEL, visible=True), "settings window")[0]
         access = get_control(panel, 120)
         assert access and not is_visible(access), "Portable preview should hide notification access"
-        duration = get_control(panel, 101)
-        assert duration and is_visible(duration), "General should show the duration slider"
+        assert not get_control(panel, 101), "General should not mount the duration slider"
         demo = get_control(panel, 121)
         assert demo and is_visible(demo), "The sample button should be visible above the tabs"
         assert post(demo, 0x00F5, 0, 0), "Could not click the sample button"
@@ -178,7 +177,9 @@ def exercise(binary):
         assert not get_control(panel, 101) and not get_control(panel, 100)
         assert post(panel, 0x0111, 131, 0), "Could not open Appearance"
         wait_for(lambda: (width := get_control(panel, 100)) and is_visible(width), "Appearance page")
-        assert not get_control(panel, 101) and not get_control(panel, 126)
+        duration = get_control(panel, 101)
+        assert duration and is_visible(duration), "Appearance should show the duration slider"
+        assert not get_control(panel, 126)
         assert get_control(panel, 121) == demo and is_visible(demo)
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)
