@@ -1,7 +1,11 @@
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
-    sync::mpsc::{self, Receiver, Sender, TryRecvError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender, TryRecvError},
+        Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +32,7 @@ const MAX_ROWS: i32 = 64;
 pub(in crate::native) struct Watch {
     _stop: Sender<()>,
     pending: Receiver<Vec<Message>>,
+    ready: Arc<AtomicBool>,
 }
 
 impl Watch {
@@ -35,11 +40,13 @@ impl Watch {
         let (stop, stopped) = mpsc::channel();
         let (output, pending) = mpsc::sync_channel(1);
         let controller = controller.0 as usize;
+        let ready = Arc::new(AtomicBool::new(false));
+        let worker_ready = Arc::clone(&ready);
         thread::Builder::new()
             .name("GMsg WeChat".into())
             .spawn(move || unsafe {
                 if RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
-                    let _ = scan(HWND(controller as *mut _), &stopped, &output);
+                    let _ = scan(HWND(controller as *mut _), &stopped, &output, &worker_ready);
                     RoUninitialize();
                 }
             })
@@ -47,7 +54,12 @@ impl Watch {
         Some(Self {
             _stop: stop,
             pending,
+            ready,
         })
+    }
+
+    pub(in crate::native) fn preview_ready(&self) -> bool {
+        self.ready.load(Ordering::Relaxed)
     }
 
     pub(in crate::native) fn take(&self, language: Language) -> Vec<Notice> {
@@ -63,11 +75,13 @@ unsafe fn scan(
     controller: HWND,
     stop: &Receiver<()>,
     output: &mpsc::SyncSender<Vec<Message>>,
+    ready: &AtomicBool,
 ) -> Result<()> {
     let reader = Reader::new()?;
     let mut tracked = Tracker::default();
     loop {
         let rows = if crate::native::dnd::active() {
+            tracked = Tracker::default();
             None
         } else {
             reader.read()
@@ -75,16 +89,16 @@ unsafe fn scan(
         if stop.try_recv() != Err(TryRecvError::Empty) {
             return Ok(());
         }
-        let interval = if let Some((hwnd, rows)) = rows {
+        let available = rows.is_some();
+        let changed = ready.swap(available, Ordering::Relaxed) != available;
+        let queued = rows.is_some_and(|(hwnd, rows)| {
             let messages = tracked.update(hwnd.0 as usize, rows);
-            if !messages.is_empty() && output.try_send(messages).is_ok() {
-                let _ = PostMessageW(controller, NEW_WECHAT_NOTICE, WPARAM(0), LPARAM(0));
-            }
-            POLL
-        } else {
-            tracked = Tracker::default();
-            IDLE
-        };
+            !messages.is_empty() && output.try_send(messages).is_ok()
+        });
+        if queued || changed {
+            let _ = PostMessageW(controller, NEW_WECHAT_NOTICE, WPARAM(0), LPARAM(0));
+        }
+        let interval = if available { POLL } else { IDLE };
         if !matches!(
             stop.recv_timeout(interval),
             Err(mpsc::RecvTimeoutError::Timeout)
@@ -141,13 +155,19 @@ impl Reader {
             Some(wechat_window),
             LPARAM((&mut windows as *mut Vec<HWND>) as isize),
         );
-        windows.into_iter().find_map(|hwnd| {
-            let rows = self.read_window(hwnd).ok()?;
-            (!rows.is_empty()).then_some((hwnd, rows))
-        })
+        let mut empty_list = None;
+        for hwnd in windows {
+            if let Ok(Some(rows)) = self.read_window(hwnd) {
+                if !rows.is_empty() {
+                    return Some((hwnd, rows));
+                }
+                empty_list.get_or_insert(hwnd);
+            }
+        }
+        empty_list.map(|hwnd| (hwnd, Vec::new()))
     }
 
-    unsafe fn read_window(&self, hwnd: HWND) -> Result<Vec<Session>> {
+    unsafe fn read_window(&self, hwnd: HWND) -> Result<Option<Vec<Session>>> {
         let root = self.automation.ElementFromHandle(hwnd)?;
         let cells = root.FindAllBuildCache(TreeScope_Descendants, &self.cell, &self.cache)?;
         let cells = if cells.Length()? == 0 {
@@ -156,16 +176,18 @@ impl Reader {
         } else {
             cells
         };
+        let count = cells.Length()?;
         let time = GetLocalTime();
         let minute = time.wHour * 60 + time.wMinute;
-        Ok((0..cells.Length()?.min(MAX_ROWS))
+        let rows: Vec<_> = (0..count.min(MAX_ROWS))
             .filter_map(|index| {
                 let element = cells.GetElement(index).ok()?;
                 let name = String::from_utf16_lossy(element.CachedName().ok()?.as_wide());
                 let id = String::from_utf16_lossy(element.CachedAutomationId().ok()?.as_wide());
                 Session::parse(&name, &id, minute)
             })
-            .collect())
+            .collect();
+        Ok((count == 0 || !rows.is_empty()).then_some(rows))
     }
 }
 
@@ -330,6 +352,7 @@ fn fingerprint(value: &(impl Hash + ?Sized)) -> u64 {
 #[derive(Default)]
 struct Tracker {
     window: Option<usize>,
+    empty_snapshot: bool,
     // Only the unread count and fingerprint survive a poll.
     seen: HashMap<u64, (u32, Option<u64>, Instant)>,
 }
@@ -337,6 +360,7 @@ struct Tracker {
 impl Tracker {
     fn update(&mut self, window: usize, rows: Vec<Session>) -> Vec<Message> {
         let comparing = self.window.replace(window) == Some(window);
+        let was_empty = std::mem::replace(&mut self.empty_snapshot, rows.is_empty());
         if !comparing {
             self.seen.clear();
         }
@@ -349,7 +373,7 @@ impl Tracker {
             let old = self
                 .seen
                 .insert(session.key, (session.unread, signature, now));
-            let changed = old.map_or(session.recent, |(unread, previous, _)| {
+            let changed = old.map_or(was_empty || session.recent, |(unread, previous, _)| {
                 session.unread > unread
                     || (session.unread == unread && previous.is_some() && previous != signature)
             });
@@ -407,5 +431,17 @@ mod tests {
         assert!(tracker.update(1, row(2, "新的草图已发出")).is_empty());
         assert!(tracker.update(1, row(1, "新的草图已发出")).is_empty());
         assert!(tracker.update(2, row(2, "另一个窗口的旧消息")).is_empty());
+    }
+
+    #[test]
+    fn detects_the_first_unread_after_an_accessible_empty_list() {
+        let mut tracker = Tracker::default();
+        assert!(tracker.update(1, Vec::new()).is_empty());
+        let first_message =
+            || vec![Session::parse("小林\n[1条]\n测试消息", "session_item_lin", 601).unwrap()];
+        let batch = tracker.update(1, first_message());
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].body, "测试消息");
+        assert!(tracker.update(1, first_message()).is_empty());
     }
 }

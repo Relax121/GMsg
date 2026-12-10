@@ -112,7 +112,6 @@ design_values! {
         TAB_INSET = 3;
         PAGE_ANIMATION_MS = 150;
         HOVER_MS = 150;
-        PAGE_SLIDE = 8;
         UPDATE_FEEDBACK_MS = 950;
         UPDATE_FADE_HALF_MS = 60;
         ROW_GAP = 3;
@@ -199,6 +198,7 @@ design_values! {
         NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
         SAMPLE_TEST_LABEL = ["样张测试", "Test sample"];
         WECHAT_ALERTS_LABEL = ["微信消息提醒", "WeChat alerts"];
+        WECHAT_WAITING = ["等待会话列表", "Waiting for chats"];
         WECHAT_NAME = ["微信", "WeChat"];
         WECHAT_SAMPLE_SENDER = ["小林", "Lin"];
         WECHAT_SAMPLE_BODY = ["我把新的设计稿发给你了，有空看一下。", "I sent the new design. Take a look when you can."];

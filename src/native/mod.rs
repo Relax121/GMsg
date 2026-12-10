@@ -707,6 +707,7 @@ impl App {
                 access: self.access_state,
                 startup: self.startup,
                 wechat_alerts: self.wechat_alerts,
+                wechat_preview_ready: self.wechat_preview_ready(),
             })
             .unwrap_or_default();
         }
@@ -788,6 +789,13 @@ impl App {
         } else {
             self.wechat_watch.take();
         }
+        settings::set_wechat_preview_ready(self.panel, self.wechat_preview_ready());
+    }
+
+    fn wechat_preview_ready(&self) -> bool {
+        self.wechat_watch
+            .as_ref()
+            .is_some_and(WechatWatch::preview_ready)
     }
 
     fn request_startup(&mut self, toggle: bool) {
@@ -877,6 +885,7 @@ impl App {
     }
 
     fn notifications(&mut self) {
+        settings::set_wechat_preview_ready(self.panel, self.wechat_preview_ready());
         let system = self.listener.as_ref().map(Listener::take_new);
         let wechat = self
             .wechat_watch

@@ -169,8 +169,6 @@ impl Access {
 struct PageMotion {
     started: u64,
     tab_start: f32,
-    direction: f32,
-    fade: bool,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -237,6 +235,7 @@ struct Panel {
     access: Cell<Access>,
     startup: Cell<startup::State>,
     wechat_alerts: Cell<bool>,
+    wechat_preview_ready: Cell<bool>,
     display: Cell<u32>,
     config: Cell<Config>,
     dragging: Cell<bool>,
@@ -255,6 +254,7 @@ pub(super) struct Initial {
     pub access: Access,
     pub startup: startup::State,
     pub wechat_alerts: bool,
+    pub wechat_preview_ready: bool,
 }
 
 pub(super) fn show(initial: Initial) -> windows::core::Result<HWND> {
@@ -297,6 +297,7 @@ pub(super) unsafe fn export_media(
         access: Access::Preview,
         startup: startup::State::Unavailable,
         wechat_alerts: false,
+        wechat_preview_ready: false,
     })?;
     let export = || -> Result<(), Box<dyn std::error::Error>> {
         let mut frames = std::fs::File::create(directory.join("settings.csv"))?;
@@ -465,6 +466,20 @@ fn startup_available(state: startup::State) -> bool {
     )
 }
 
+pub(super) fn set_wechat_preview_ready(window: HWND, ready: bool) {
+    if window.is_invalid() {
+        return;
+    }
+    unsafe {
+        let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *const Panel;
+        if let Some(panel) = panel.as_ref() {
+            if panel.wechat_preview_ready.replace(ready) != ready {
+                panel.update_wechat_label(window);
+            }
+        }
+    }
+}
+
 pub fn set_status(window: HWND, status: Text, access: Access) {
     unsafe {
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
@@ -531,6 +546,7 @@ pub unsafe extern "system" fn procedure(
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
             wechat_alerts: Cell::new(initial.wechat_alerts),
+            wechat_preview_ready: Cell::new(initial.wechat_preview_ready),
             display: Cell::new(initial.display),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
@@ -685,7 +701,7 @@ pub unsafe extern "system" fn procedure(
                     let _ = PostMessageW(panel.controller, SEND_DEMO, WPARAM(0), LPARAM(0));
                 }
                 WECHAT_ALERTS if event == BN_CLICKED => {
-                    if let Ok(button) = control(hwnd, WECHAT_ALERTS as i32) {
+                    if control(hwnd, WECHAT_ALERTS as i32).is_ok() {
                         let enabled = !panel.wechat_alerts.get();
                         if PostMessageW(
                             panel.controller,
@@ -696,8 +712,7 @@ pub unsafe extern "system" fn procedure(
                         .is_ok()
                         {
                             panel.wechat_alerts.set(enabled);
-                            set_text(button, &panel.wechat_label());
-                            let _ = InvalidateRect(button, None, false);
+                            panel.update_wechat_label(hwnd);
                         }
                     }
                 }
@@ -938,10 +953,23 @@ impl Panel {
     }
 
     fn wechat_label(&self) -> String {
-        self.switch_label(
-            design::WECHAT_ALERTS_LABEL,
-            switch_state(self.wechat_alerts.get()),
-        )
+        self.switch_label(design::WECHAT_ALERTS_LABEL, self.wechat_state())
+    }
+
+    fn wechat_state(&self) -> Text {
+        let enabled = self.wechat_alerts.get();
+        if enabled && !self.wechat_preview_ready.get() {
+            design::WECHAT_WAITING
+        } else {
+            switch_state(enabled)
+        }
+    }
+
+    unsafe fn update_wechat_label(&self, hwnd: HWND) {
+        if let Ok(button) = control(hwnd, WECHAT_ALERTS as i32) {
+            set_text(button, &self.wechat_label());
+            let _ = InvalidateRect(button, None, false);
+        }
     }
 
     fn switch_label(&self, title: Text, state: Text) -> String {
@@ -1074,10 +1102,12 @@ impl Panel {
         for (id, label) in TABS.into_iter().zip(Page::LABELS) {
             child(hwnd, w!("BUTTON"), self.label(label), button, id)?;
         }
-        self.create_page(hwnd, Page::General)
+        let host = self.create_page(hwnd, Page::General)?;
+        self.attach_page(hwnd, host, Page::General);
+        Ok(())
     }
 
-    unsafe fn create_page(&self, hwnd: HWND, page: Page) -> windows::core::Result<()> {
+    unsafe fn create_page(&self, hwnd: HWND, page: Page) -> windows::core::Result<HWND> {
         let host = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             PAGE_CLASS,
@@ -1088,7 +1118,7 @@ impl Panel {
             0,
             0,
             hwnd,
-            HMENU(PAGE_HOST as usize as *mut _),
+            None,
             instance(),
             None,
         )?;
@@ -1096,11 +1126,15 @@ impl Panel {
             let _ = DestroyWindow(host);
             return Err(error);
         }
+        Ok(host)
+    }
+
+    unsafe fn attach_page(&self, hwnd: HWND, host: HWND, page: Page) {
+        SetWindowLongPtrW(host, GWLP_ID, PAGE_HOST as isize);
         self.page.set(page);
         self.values(hwnd, self.config.get(), None);
         self.update_access_button(hwnd);
         self.update_reposition_button(hwnd);
-        Ok(())
     }
 
     unsafe fn populate_page(&self, host: HWND, page: Page) -> windows::core::Result<()> {
@@ -1243,6 +1277,9 @@ impl Panel {
         let Ok(old_host) = GetDlgItem(hwnd, PAGE_HOST) else {
             return;
         };
+        let Ok(host) = self.create_page(hwnd, page) else {
+            return;
+        };
         if IsChild(old_host, GetFocus()).as_bool() {
             if let Ok(tab) = control(hwnd, TABS[page as usize] as i32) {
                 let _ = SetFocus(tab);
@@ -1256,69 +1293,53 @@ impl Panel {
         }
         self.update_started.set(None);
         self.set_hover(hwnd, HoverTarget::None);
-        let _ = DestroyWindow(old_host);
-        if self.create_page(hwnd, page).is_err() {
-            self.motion.set(None);
-            let _ = DestroyWindow(hwnd);
-            return;
-        }
+        SetWindowLongPtrW(old_host, GWLP_ID, 0);
         let mut fonts = self.fonts.get();
-        let old_page_font = std::mem::replace(&mut fonts[1], self.page_font());
+        let old_page_font = std::mem::replace(&mut fonts[1], self.page_font(page));
         self.fonts.set(fonts);
-        let _ = DeleteObject(old_page_font);
+        self.attach_page(hwnd, host, page);
         self.layout_page(hwnd);
-        let host = GetDlgItem(hwnd, PAGE_HOST).unwrap_or_default();
-        let target = page as usize as f32;
+        // Keep the old page visible until its replacement is ready to paint.
+        if SetWindowPos(
+            host,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+        .is_err()
+        {
+            let _ = ShowWindow(host, SW_SHOWNA);
+        }
+        let _ = RedrawWindow(
+            host,
+            None,
+            None,
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        let _ = DestroyWindow(old_host);
+        let _ = DeleteObject(old_page_font);
         if !self.controller.is_invalid()
             && IsWindowVisible(hwnd).as_bool()
             && super::animations_enabled()
         {
-            let fade = enable_page_fade(host);
             self.motion.set(Some(PageMotion {
                 started: super::tick(),
                 tab_start: self.tab_position.get(),
-                direction: (target - old_page as usize as f32).signum(),
-                fade,
             }));
-            self.position_page(
-                host,
-                if target > old_page as usize as f32 {
-                    design::PAGE_SLIDE
-                } else {
-                    -design::PAGE_SLIDE
-                },
-            );
             if SetTimer(hwnd, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) == 0 {
-                self.finish_motion(host);
+                self.finish_motion();
             }
         } else {
-            self.motion.set(None);
-            self.tab_position.set(target);
+            self.finish_motion();
         }
-        let _ = ShowWindow(host, SW_SHOWNA);
         self.invalidate_tabs(hwnd);
     }
 
-    unsafe fn position_page(&self, host: HWND, offset: i32) {
-        let _ = SetWindowPos(
-            host,
-            None,
-            px(offset, self.dpi.get()),
-            px(PAGE_TOP, self.dpi.get()),
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
-
-    unsafe fn finish_motion(&self, host: HWND) {
-        if let Some(motion) = self.motion.take() {
-            if motion.fade {
-                let _ = SetLayeredWindowAttributes(host, COLORREF(0), 255, LWA_ALPHA);
-                disable_page_fade(host);
-            }
-            self.position_page(host, 0);
-        }
+    fn finish_motion(&self) {
+        self.motion.set(None);
         self.tab_position.set(self.page.get() as usize as f32);
     }
 
@@ -1371,31 +1392,17 @@ impl Panel {
     unsafe fn animate(&self, hwnd: HWND) {
         let now = super::tick();
         if let Some(motion) = self.motion.get() {
-            if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
-                let elapsed = now.saturating_sub(motion.started);
-                if elapsed >= design::PAGE_ANIMATION_MS as u64 || !super::animations_enabled() {
-                    self.finish_motion(host);
-                } else {
-                    let progress = elapsed as f32 / design::PAGE_ANIMATION_MS as f32;
-                    let remaining = (1.0 - progress).powi(2);
-                    let target = self.page.get() as usize as f32;
-                    self.tab_position
-                        .set(target + (motion.tab_start - target) * remaining);
-                    self.position_page(
-                        host,
-                        (motion.direction * design::PAGE_SLIDE as f32 * remaining).round() as i32,
-                    );
-                    if motion.fade {
-                        let _ = SetLayeredWindowAttributes(
-                            host,
-                            COLORREF(0),
-                            (255.0 * (1.0 - remaining)).round() as u8,
-                            LWA_ALPHA,
-                        );
-                    }
-                }
-                self.invalidate_tabs(hwnd);
+            let elapsed = now.saturating_sub(motion.started);
+            if elapsed >= design::PAGE_ANIMATION_MS as u64 || !super::animations_enabled() {
+                self.finish_motion();
+            } else {
+                let progress = elapsed as f32 / design::PAGE_ANIMATION_MS as f32;
+                let remaining = (1.0 - progress).powi(2);
+                let target = self.page.get() as usize as f32;
+                self.tab_position
+                    .set(target + (motion.tab_start - target) * remaining);
             }
+            self.invalidate_tabs(hwnd);
         }
         if let Some(started) = self.update_started.get() {
             if now.saturating_sub(started) >= design::UPDATE_FEEDBACK_MS as u64 + LABEL_FADE_MS {
@@ -1487,9 +1494,9 @@ impl Panel {
         self.area(x, y, width, height)
     }
 
-    unsafe fn page_font(&self) -> HFONT {
+    unsafe fn page_font(&self, page: Page) -> HFONT {
         let dpi = self.dpi.get();
-        match self.page.get() {
+        match page {
             Page::General => HFONT::default(),
             Page::Appearance => ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
             Page::Special => ui_font(design::WECHAT_LABEL_FONT, dpi, 400, design::UI_TEXT_FACE),
@@ -1500,7 +1507,7 @@ impl Panel {
         let dpi = self.dpi.get();
         let fonts = [
             ui_font(design::SETTINGS_FONT, dpi, 400, design::UI_TEXT_FACE),
-            self.page_font(),
+            self.page_font(self.page.get()),
             ui_font(design::HEADING_FONT, dpi, 600, design::UI_DISPLAY_FACE),
         ];
         let old_fonts = self.fonts.replace(fonts);
@@ -1509,6 +1516,7 @@ impl Panel {
             item(DEMO),
             self.design_area(design::SAMPLE_TEST_RECT),
             fonts[0],
+            true,
         );
         let [x, y, width, height] = design::TAB_RECT;
         for (index, id) in TABS.into_iter().enumerate() {
@@ -1516,10 +1524,11 @@ impl Panel {
                 item(id),
                 self.area(x + index as i32 * design::TAB_STEP, y, width, height),
                 fonts[0],
+                true,
             );
         }
         if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
-            self.finish_motion(host);
+            self.finish_motion();
             self.layout_page(hwnd);
             let _ = ShowWindow(host, SW_SHOWNA);
         }
@@ -1556,6 +1565,7 @@ impl Panel {
         let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) else {
             return;
         };
+        let repaint = IsWindowVisible(host).as_bool();
         let fonts = self.fonts.get();
         let scale = |value| px(value, self.dpi.get());
         let page_bounds = self.area(0, PAGE_TOP, design::WINDOW_WIDTH, PAGE_HEIGHT);
@@ -1565,13 +1575,13 @@ impl Panel {
             page_bounds.top,
             page_bounds.right - page_bounds.left,
             page_bounds.bottom - page_bounds.top,
-            true,
+            repaint,
         );
         let item = |id| GetDlgItem(host, id as i32).unwrap_or_default();
         let place = |control, mut bounds: RECT, font| {
             bounds.top -= page_bounds.top;
             bounds.bottom -= page_bounds.top;
-            place_control(control, bounds, font);
+            place_control(control, bounds, font, repaint);
         };
         if self.page.get() == Page::Appearance {
             for (index, row) in SLIDER_ROWS.into_iter().enumerate() {
@@ -1999,7 +2009,7 @@ impl Panel {
             }
             WECHAT_ALERTS => {
                 let enabled = self.wechat_alerts.get();
-                self.draw_switch(drawing, focused, enabled, switch_state(enabled));
+                self.draw_switch(drawing, focused, enabled, self.wechat_state());
             }
             DEMO => {
                 let scale = |value| px(value, dpi);
@@ -2221,7 +2231,7 @@ fn switch_state(enabled: bool) -> Text {
     }
 }
 
-unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT) {
+unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT, repaint: bool) {
     SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0));
     let _ = MoveWindow(
         control,
@@ -2229,28 +2239,7 @@ unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT) {
         bounds.top,
         bounds.right - bounds.left,
         bounds.bottom - bounds.top,
-        true,
-    );
-}
-
-unsafe fn enable_page_fade(host: HWND) -> bool {
-    let style = GetWindowLongW(host, GWL_EXSTYLE) as u32;
-    SetWindowLongW(host, GWL_EXSTYLE, (style | WS_EX_LAYERED.0) as i32);
-    if SetLayeredWindowAttributes(host, COLORREF(0), 0, LWA_ALPHA).is_ok() {
-        return true;
-    }
-    SetWindowLongW(host, GWL_EXSTYLE, style as i32);
-    false
-}
-
-unsafe fn disable_page_fade(host: HWND) {
-    let style = GetWindowLongW(host, GWL_EXSTYLE) as u32;
-    SetWindowLongW(host, GWL_EXSTYLE, (style & !WS_EX_LAYERED.0) as i32);
-    let _ = RedrawWindow(
-        host,
-        None,
-        None,
-        RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+        repaint,
     );
 }
 

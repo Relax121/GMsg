@@ -350,19 +350,18 @@ function selectPart(target) {
 }
 
 function mountPage(tab) {
-  const previous = tabs.indexOf(activeTab);
   const next = tabs.indexOf(tab);
-  if (activePage && next === previous) return;
-  const animate = activePage && !reducedMotion.matches;
+  if (activePage && tab === activeTab) return;
   if (activePage?.contains(selectedPart)) selectPart(null);
   if (positionTrigger) endPositionSelection();
   clearTimeout(updateTimer);
   updateTimer = undefined;
-  activePage?.remove();
   activeTab = tab;
   const page = tab.getAttribute('aria-controls');
-  activePage = byId(page.replace('page-', 'template-')).content.firstElementChild.cloneNode(true);
-  settings.insertBefore(activePage, settings.querySelector('.version'));
+  const nextPage = byId(page.replace('page-', 'template-')).content.firstElementChild.cloneNode(true);
+  if (activePage) activePage.replaceWith(nextPage);
+  else settings.insertBefore(nextPage, settings.querySelector('.version'));
+  activePage = nextPage;
   for (const item of tabs) {
     const selected = item === tab;
     item.setAttribute('aria-selected', selected);
@@ -371,13 +370,6 @@ function mountPage(tab) {
   const position = next * value('TAB_STEP') * 100 / value('WINDOW_WIDTH');
   tabsHighlight.style.transform = `translateX(${position}cqw)`;
   renderPageControls();
-  if (animate) {
-    const distance = Math.sign(next - previous) * value('PAGE_SLIDE');
-    activePage.animate(
-      [{ transform: `translateX(${distance}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }],
-      { duration: value('PAGE_ANIMATION_MS'), easing: 'ease-out' },
-    );
-  }
 }
 
 tabs.forEach((tab, index) => {
