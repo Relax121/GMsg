@@ -84,8 +84,9 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .heading-icon span::after { top: 60%; width: 36%; }
 .heading, .native-status { padding: 0; border: 0; background: transparent; text-align: left; }
 .heading { font-family: var(--display-font); font-size: var(--heading-font); font-weight: 600; }
-.settings .sample-test { padding: 0 3.93cqw 0 0; border: 0; border-radius: 6px; background: transparent; color: var(--blue); text-align: right; white-space: nowrap; }
+.settings .sample-test { padding: 0 3.93cqw 0 0; border: 1px solid var(--control-edge); border-radius: 6px; background: var(--field); color: var(--blue); text-align: right; white-space: nowrap; }
 .sample-test svg { position: absolute; top: 1.07cqw; right: .71cqw; width: 2.14cqw; height: 2.14cqw; pointer-events: none; }
+.settings .sample-test:focus-visible { border-color: var(--blue); }
 .settings .sample-test:active { background: var(--selection); }
 .setting-row :is(label, output, span), .native-status, .version { align-content: center; }
 .settings .native-status, .setting-detail, .version { color: var(--muted); }

@@ -1646,9 +1646,21 @@ impl Panel {
             DEMO => {
                 let scale = |value| px(value, dpi);
                 fill(dc, bounds, 0, palette.banner);
-                if pressed {
-                    fill(dc, bounds, scale(12), palette.selection);
-                }
+                outline(
+                    dc,
+                    bounds,
+                    dpi,
+                    if focused {
+                        palette.blue
+                    } else {
+                        palette.control_edge
+                    },
+                    if pressed {
+                        palette.selection
+                    } else {
+                        palette.field
+                    },
+                );
                 let mut label = bounds;
                 label.right -= scale(22);
                 text(
