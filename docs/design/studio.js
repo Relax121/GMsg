@@ -191,13 +191,21 @@ function renderSettings() {
   else mountPage(activeTab);
 }
 
-function renderPageControls() {
+function layoutPageRows() {
   const rowBounds = value('ROW_RECT');
+  const general = activeTab === tabs[0];
+  const access = general && scenarios[byId('scenario').value][1];
   for (const row of activePage.querySelectorAll('[data-row]')) {
     const index = value(row.dataset.row);
-    const gap = activeTab === tabs[0] && index >= value('UPDATES_ROW') ? value('GENERAL_GROUP_GAP') : 0;
-    setBounds(row, offset(rowBounds, 0, index * rowBounds[3] + gap));
+    const afterAccess = general && index >= value('STARTUP_ROW');
+    const position = afterAccess && !access ? index - 1 : index;
+    const gap = afterAccess ? value('GENERAL_GROUP_GAP') : 0;
+    setBounds(row, offset(rowBounds, 0, position * rowBounds[3] + gap));
   }
+}
+
+function renderPageControls() {
+  layoutPageRows();
   for (const control of activePage.querySelectorAll('[data-bounds]')) {
     setBounds(control, value(control.dataset.bounds));
   }
@@ -483,8 +491,12 @@ new ResizeObserver(() => {
   if (model && (previewPoint || selectedPosition === customPosition)) placeCard();
 }).observe(desktop);
 byId('scenario').addEventListener('change', () => {
-  mountPage(tabs[0]);
-  renderGeneral();
+  if (activeTab === tabs[0]) {
+    layoutPageRows();
+    renderGeneral();
+  } else {
+    mountPage(tabs[0]);
+  }
   if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
 byId('preview-display').addEventListener('change', () => {

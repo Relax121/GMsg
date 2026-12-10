@@ -415,8 +415,14 @@ pub fn set_status(window: HWND, status: Text, access: Access) {
         if let Some(panel) = panel.as_ref() {
             panel.status.set(status);
             panel.set_item_text(window, STATUS, status);
-            if panel.access.replace(access) != access {
+            let previous_access = panel.access.replace(access);
+            if previous_access != access {
                 panel.update_access_button(window);
+                if panel.page.get() == Page::General
+                    && previous_access.button().is_some() != access.button().is_some()
+                {
+                    panel.layout_page(window);
+                }
             }
             if let Ok(host) = GetDlgItem(window, PAGE_HOST) {
                 let _ = InvalidateRect(host, None, false);
@@ -895,9 +901,7 @@ impl Panel {
         match page {
             Page::General => {
                 self.create_choice(host, 3, self.language.get() as usize)?;
-                let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
-                let _ = EnableWindow(startup, startup_available(self.startup.get()));
-                self.create_button(host, UPDATES, button)?;
+                self.create_choice(host, 4, 0)?;
                 child(
                     host,
                     w!("STATIC"),
@@ -905,9 +909,11 @@ impl Panel {
                     WINDOW_STYLE(SS_CENTERIMAGE.0),
                     STATUS,
                 )?;
-                child(host, w!("BUTTON"), "", button, ACCESS)?;
                 self.create_button(host, SYSTEM_NOTIFICATIONS, button)?;
-                self.create_choice(host, 4, 0)?;
+                child(host, w!("BUTTON"), "", button, ACCESS)?;
+                let startup = child(host, w!("BUTTON"), &self.startup_label(), button, STARTUP)?;
+                let _ = EnableWindow(startup, startup_available(self.startup.get()));
+                self.create_button(host, UPDATES, button)?;
             }
             Page::Appearance => {
                 self.create_slider(host, 0, design::MIN_WIDTH, design::MAX_WIDTH, config.width)?;
@@ -1384,9 +1390,9 @@ impl Panel {
                 let mut frame = RECT::default();
                 if GetWindowRect(combo, &mut frame).is_ok() {
                     // CB_SETITEMHEIGHT sets the selection height inside the native frame.
-                    let above = self.row_area(design::STATUS_ROW, design::ROW_CONTROL_RECT);
+                    let button = self.row_area(design::STATUS_ROW, design::ROW_CONTROL_RECT);
                     let frame_padding = frame.bottom - frame.top - scale(item_height);
-                    let selection_height = (above.bottom - above.top - frame_padding).max(1);
+                    let selection_height = (button.bottom - button.top - frame_padding).max(1);
                     SendMessageW(
                         combo,
                         CB_SETITEMHEIGHT,
@@ -1423,8 +1429,8 @@ impl Panel {
 
     fn row_area(&self, row: i32, [x, y, width, height]: [i32; 4]) -> RECT {
         let [left, top, _, row_height] = design::ROW_RECT;
-        let gap = if self.page.get() == Page::General && row >= design::UPDATES_ROW {
-            design::GENERAL_GROUP_GAP
+        let gap = if self.page.get() == Page::General && row >= design::STARTUP_ROW {
+            design::GENERAL_GROUP_GAP - i32::from(self.access.get().button().is_none()) * row_height
         } else {
             0
         };
@@ -1518,15 +1524,18 @@ impl Panel {
             }
             Page::Appearance | Page::Special => &[],
         };
+        let show_access = self.access.get().button().is_some();
         let last_row = match self.page.get() {
-            Page::General if self.access.get().button().is_some() => design::ACCESS_ROW,
-            Page::General => design::DISPLAY_ROW,
+            Page::General => design::UPDATES_ROW,
             Page::Appearance if custom_position => design::REPOSITION_ROW,
             Page::Appearance => design::POSITION_ROW,
             Page::Special => design::WECHAT_ROW,
         };
         for row in 1..=last_row {
-            let offset = if self.page.get() == Page::General && row == design::UPDATES_ROW {
+            if self.page.get() == Page::General && row == design::ACCESS_ROW && !show_access {
+                continue;
+            }
+            let offset = if self.page.get() == Page::General && row == design::STARTUP_ROW {
                 -design::GENERAL_GROUP_GAP / 2
             } else {
                 0
@@ -1550,7 +1559,7 @@ impl Panel {
             );
         }
         if self.page.get() == Page::General {
-            if last_row == design::ACCESS_ROW {
+            if show_access {
                 text(
                     dc,
                     font,
