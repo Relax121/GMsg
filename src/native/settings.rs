@@ -1,4 +1,4 @@
-use std::{cell::Cell, io::Write, mem::size_of, num::NonZeroU32, path::Path};
+use std::{cell::Cell, io::Write, mem::size_of, num::NonZeroU32, path::Path, time::Instant};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -167,8 +167,33 @@ impl Access {
 
 #[derive(Clone, Copy)]
 struct PageMotion {
-    started: u64,
+    started: Instant,
     tab_start: f32,
+}
+
+impl PageMotion {
+    fn position(self, now: Instant, target: f32) -> Option<f32> {
+        let elapsed = now.duration_since(self.started).as_secs_f32() * 1000.0;
+        let progress = elapsed / design::PAGE_ANIMATION_MS as f32;
+        if progress >= 1.0 {
+            return None;
+        }
+
+        // Invert the x coordinate of CSS ease-out: cubic-bezier(0, 0, .58, 1).
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..12 {
+            let t = (low + high) * 0.5;
+            let x = t * t * (1.74 - 0.74 * t);
+            if x < progress {
+                low = t;
+            } else {
+                high = t;
+            }
+        }
+        let t = (low + high) * 0.5;
+        let eased = t * t * (3.0 - 2.0 * t);
+        Some(self.tab_start + (target - self.tab_start) * eased)
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -1274,6 +1299,11 @@ impl Panel {
         if old_page == page {
             return;
         }
+        let now = Instant::now();
+        let old_target = old_page as usize as f32;
+        let tab_start = self.motion.get().map_or(self.tab_position.get(), |motion| {
+            motion.position(now, old_target).unwrap_or(old_target)
+        });
         let Ok(old_host) = GetDlgItem(hwnd, PAGE_HOST) else {
             return;
         };
@@ -1299,26 +1329,11 @@ impl Panel {
         self.fonts.set(fonts);
         self.attach_page(hwnd, host, page);
         self.layout_page(hwnd);
-        // Keep the old page visible until its replacement is ready to paint.
-        if SetWindowPos(
-            host,
-            HWND_TOP,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        )
-        .is_err()
-        {
+        // Swap the prepared pages in one layout operation and let Win32 dispatch paint normally.
+        if swap_pages(old_host, host).is_err() {
             let _ = ShowWindow(host, SW_SHOWNA);
+            let _ = ShowWindow(old_host, SW_HIDE);
         }
-        let _ = RedrawWindow(
-            host,
-            None,
-            None,
-            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
-        );
         let _ = DestroyWindow(old_host);
         let _ = DeleteObject(old_page_font);
         if !self.controller.is_invalid()
@@ -1326,10 +1341,11 @@ impl Panel {
             && super::animations_enabled()
         {
             self.motion.set(Some(PageMotion {
-                started: super::tick(),
-                tab_start: self.tab_position.get(),
+                started: now,
+                tab_start,
             }));
-            if SetTimer(hwnd, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) == 0 {
+            self.tab_position.set(tab_start);
+            if SetTimer(hwnd, MOTION_TIMER, USER_TIMER_MINIMUM, None) == 0 {
                 self.finish_motion();
             }
         } else {
@@ -1392,15 +1408,11 @@ impl Panel {
     unsafe fn animate(&self, hwnd: HWND) {
         let now = super::tick();
         if let Some(motion) = self.motion.get() {
-            let elapsed = now.saturating_sub(motion.started);
-            if elapsed >= design::PAGE_ANIMATION_MS as u64 || !super::animations_enabled() {
-                self.finish_motion();
+            let target = self.page.get() as usize as f32;
+            if let Some(position) = motion.position(Instant::now(), target) {
+                self.tab_position.set(position);
             } else {
-                let progress = elapsed as f32 / design::PAGE_ANIMATION_MS as f32;
-                let remaining = (1.0 - progress).powi(2);
-                let target = self.page.get() as usize as f32;
-                self.tab_position
-                    .set(target + (motion.tab_start - target) * remaining);
+                self.finish_motion();
             }
             self.invalidate_tabs(hwnd);
         }
@@ -1764,15 +1776,14 @@ impl Panel {
             px(2 * design::ROW_RADIUS, dpi),
             palette.tab_track,
         );
-        let left = x + (self.tab_position.get() * design::TAB_STEP as f32).round() as i32;
+        let mut pill = self.area(x + inset, y + inset, width - 2 * inset, height - 2 * inset);
+        let left_dip = (x + inset) as f32 + self.tab_position.get() * design::TAB_STEP as f32;
+        let left = (left_dip * dpi as f32 / 96.0).round() as i32;
+        let offset = left - pill.left;
+        let _ = OffsetRect(&mut pill, offset, 0);
         fill(
             dc,
-            self.area(
-                left + inset,
-                y + inset,
-                width - 2 * inset,
-                height - 2 * inset,
-            ),
+            pill,
             px(2 * (design::ROW_RADIUS - inset), dpi),
             palette.selection,
         );
@@ -2209,6 +2220,23 @@ impl Panel {
 
 unsafe fn control(panel: HWND, id: i32) -> windows::core::Result<HWND> {
     GetDlgItem(panel, id).or_else(|_| GetDlgItem(GetDlgItem(panel, PAGE_HOST)?, id))
+}
+
+unsafe fn swap_pages(old: HWND, new: HWND) -> windows::core::Result<()> {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let batch = BeginDeferWindowPos(2)?;
+    let batch = DeferWindowPos(
+        batch,
+        old,
+        None,
+        0,
+        0,
+        0,
+        0,
+        flags | SWP_HIDEWINDOW | SWP_NOZORDER,
+    )?;
+    let batch = DeferWindowPos(batch, new, HWND_TOP, 0, 0, 0, 0, flags | SWP_SHOWWINDOW)?;
+    EndDeferWindowPos(batch)
 }
 
 fn choice_page(id: u16) -> Page {
