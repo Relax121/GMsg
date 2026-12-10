@@ -103,7 +103,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .sample-test svg { position: absolute; top: 1.07cqw; right: .71cqw; width: 2.14cqw; height: 2.14cqw; pointer-events: none; }
 .settings .sample-test:is(:hover, :active) { background: var(--brand-hover); }
 .setting-row :is(label, output, span), .native-status, .version { align-content: center; }
-.settings .native-status, .setting-detail { color: var(--row-detail); }
+.settings .native-status { color: var(--row-detail); }
+.wechat-label { font-size: var(--wechat-label-font); }
 .version { color: var(--tertiary); text-align: right; }
 .setting-row output { text-align: right; font-size: var(--value-font); font-weight: 600; font-family: var(--display-font); font-variant-numeric: tabular-nums; }
 .setting-row input { appearance: none; margin: 0; padding: 0; background: transparent; }
@@ -169,7 +170,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .setting-row:hover, .setting-row:hover :is(.native-status, .setting-detail, .choice, .native-button),
+  .setting-row:hover, .setting-row:hover :is(.native-status, .choice, .native-button),
   .settings .sample-test:hover {
     transition: background-color var(--hover-duration) linear, color var(--hover-duration) linear;
   }

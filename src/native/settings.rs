@@ -1262,6 +1262,10 @@ impl Panel {
             let _ = DestroyWindow(hwnd);
             return;
         }
+        let mut fonts = self.fonts.get();
+        let old_page_font = std::mem::replace(&mut fonts[1], self.page_font());
+        self.fonts.set(fonts);
+        let _ = DeleteObject(old_page_font);
         self.layout_page(hwnd);
         let host = GetDlgItem(hwnd, PAGE_HOST).unwrap_or_default();
         let target = page as usize as f32;
@@ -1483,11 +1487,20 @@ impl Panel {
         self.area(x, y, width, height)
     }
 
+    unsafe fn page_font(&self) -> HFONT {
+        let dpi = self.dpi.get();
+        match self.page.get() {
+            Page::General => HFONT::default(),
+            Page::Appearance => ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
+            Page::Special => ui_font(design::WECHAT_LABEL_FONT, dpi, 400, design::UI_TEXT_FACE),
+        }
+    }
+
     unsafe fn layout(&self, hwnd: HWND, suggested: Option<&RECT>) {
         let dpi = self.dpi.get();
         let fonts = [
             ui_font(design::SETTINGS_FONT, dpi, 400, design::UI_TEXT_FACE),
-            ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
+            self.page_font(),
             ui_font(design::HEADING_FONT, dpi, 600, design::UI_DISPLAY_FACE),
         ];
         let old_fonts = self.fonts.replace(fonts);
@@ -1842,18 +1855,10 @@ impl Panel {
             let row = design::WECHAT_ROW;
             text(
                 dc,
-                font,
+                self.fonts.get()[1],
                 self.label(design::WECHAT_ALERTS_LABEL),
-                self.row_area(row, design::STATUS_TITLE_RECT),
+                self.row_area(row, design::ROW_LABEL_RECT),
                 self.row_colors(row).text,
-                DT_LEFT,
-            );
-            text(
-                dc,
-                font,
-                self.label(design::WECHAT_ALERTS_HINT),
-                self.row_area(row, design::ROW_DETAIL_RECT),
-                self.row_colors(row).detail,
                 DT_LEFT,
             );
         }

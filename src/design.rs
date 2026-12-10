@@ -105,6 +105,7 @@ design_values! {
         WINDOW_WIDTH = 560;
         WINDOW_HEIGHT = 472;
         SETTINGS_FONT = 14;
+        WECHAT_LABEL_FONT = 16;
         VALUE_FONT = 14;
         HEADING_FONT = 22;
         TAB_STEP = 174;
@@ -188,7 +189,6 @@ design_values! {
         STATUS_TITLE_RECT = [10, 2, 314, 20];
         STATUS_DOT_RECT = [10, 26, 7, 7];
         STATUS_RECT = [22, 21, 302, 17];
-        ROW_DETAIL_RECT = [10, 21, 314, 17];
         VERSION_RECT = [458, WINDOW_HEIGHT - 32, 78, 24];
     }
     labels {
@@ -199,7 +199,6 @@ design_values! {
         NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
         SAMPLE_TEST_LABEL = ["样张测试", "Test sample"];
         WECHAT_ALERTS_LABEL = ["微信消息提醒", "WeChat alerts"];
-        WECHAT_ALERTS_HINT = ["显示发件人和消息预览", "Shows the sender and message preview"];
         WECHAT_NAME = ["微信", "WeChat"];
         WECHAT_SAMPLE_SENDER = ["小林", "Lin"];
         WECHAT_SAMPLE_BODY = ["我把新的设计稿发给你了，有空看一下。", "I sent the new design. Take a look when you can."];

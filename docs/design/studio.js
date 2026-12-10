@@ -163,7 +163,7 @@ function renderSettings() {
   studio.style.setProperty('--windows-display-face', JSON.stringify(value('UI_DISPLAY_FACE')));
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
-  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING']) {
+  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'WECHAT_LABEL_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING']) {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
   studio.style.setProperty('--hover-duration', `${value('HOVER_MS')}ms`);
