@@ -167,6 +167,9 @@ unsafe fn desktop(command: &str) -> Result<()> {
             break;
         }
         let panel = APP.with_borrow(|app| app.as_ref().map(|app| app.panel).unwrap_or_default());
+        if !panel.is_invalid() && matches!(message.message, WM_MOUSEMOVE | WM_MOUSELEAVE) {
+            settings::pointer_message(panel, &message);
+        }
         if panel.is_invalid() || !IsDialogMessageW(panel, &mut message).as_bool() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);

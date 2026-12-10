@@ -163,9 +163,10 @@ function renderSettings() {
   studio.style.setProperty('--windows-display-face', JSON.stringify(value('UI_DISPLAY_FACE')));
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
-  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'HEADING_BAND_HEIGHT', 'GENERAL_GROUP_GAP']) {
+  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING']) {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
+  studio.style.setProperty('--hover-duration', `${value('HOVER_MS')}ms`);
   setBounds(settings.querySelector('.heading-icon'), value('HEADING_ICON_RECT'));
   setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
@@ -175,7 +176,7 @@ function renderSettings() {
   const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
   const [x, y, tabWidth, tabHeight] = value('TAB_RECT');
   setBounds(tabsStrip, [x, y, 2 * value('TAB_STEP') + tabWidth, tabHeight]);
-  tabsHighlight.style.width = `${tabWidth * 100 / width}cqw`;
+  tabsHighlight.style.width = `${(tabWidth - 2 * value('TAB_INSET')) * 100 / width}cqw`;
   tabsHighlight.style.setProperty('--page-duration', `${value('PAGE_ANIMATION_MS')}ms`);
   tabs.forEach((tab, index) => {
     setBounds(tab, [index * value('TAB_STEP'), 0, tabWidth, tabHeight]);
@@ -183,7 +184,6 @@ function renderSettings() {
   });
   positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
   const version = settings.querySelector('.version');
-  setBounds(settings.querySelector('.divider'), value('DIVIDER_RECT'));
   setBounds(version, value('VERSION_RECT'));
   version.textContent = `v${model.version}`;
   renderTheme();
@@ -195,12 +195,25 @@ function layoutPageRows() {
   const rowBounds = value('ROW_RECT');
   const general = activeTab === tabs[0];
   const access = general && scenarios[byId('scenario').value][1];
+  const custom = selectedPosition === customPosition;
+  const pitch = rowBounds[3] + value('ROW_GAP');
+  let last = 0;
   for (const row of activePage.querySelectorAll('[data-row]')) {
     const index = value(row.dataset.row);
-    const afterAccess = general && index >= value('STARTUP_ROW');
-    const position = afterAccess && !access ? index - 1 : index;
-    const gap = afterAccess ? value('GENERAL_GROUP_GAP') : 0;
-    setBounds(row, offset(rowBounds, 0, position * rowBounds[3] + gap));
+    const position = general && !access && index >= value('STARTUP_ROW') ? index - 1 : index;
+    setBounds(row, offset(rowBounds, 0, position * pitch));
+    if (row.id !== 'reposition-row' || custom) last = Math.max(last, position);
+  }
+  const padding = value('LIST_PADDING');
+  const width = value('WINDOW_WIDTH');
+  const [left, top, rowWidth, rowHeight] = rowBounds;
+  for (const [key, size] of Object.entries({
+    left: left - padding,
+    top: top - padding,
+    width: rowWidth + 2 * padding,
+    height: last * pitch + rowHeight + 2 * padding,
+  })) {
+    activePage.style.setProperty(`--list-${key}`, `${100 * size / width}cqw`);
   }
 }
 
@@ -308,7 +321,10 @@ function placeCard() {
   desktop.classList.toggle('custom-position', Boolean(point));
   desktop.classList.toggle('picking-position', Boolean(previewPoint));
   const reposition = byId('reposition-row');
-  if (reposition) reposition.hidden = !saved;
+  if (reposition && reposition.hidden === Boolean(saved)) {
+    reposition.hidden = !saved;
+    layoutPageRows();
+  }
   card.dataset.position = point ? customPosition : selectedPosition;
   if (point) {
     const width = display ? workspace.clientWidth / 2 : workspace.clientWidth;
@@ -346,7 +362,7 @@ function mountPage(tab) {
   activeTab = tab;
   const page = tab.getAttribute('aria-controls');
   activePage = byId(page.replace('page-', 'template-')).content.firstElementChild.cloneNode(true);
-  settings.insertBefore(activePage, settings.querySelector('.divider'));
+  settings.insertBefore(activePage, settings.querySelector('.version'));
   for (const item of tabs) {
     const selected = item === tab;
     item.setAttribute('aria-selected', selected);

@@ -1,4 +1,4 @@
-use std::{cell::Cell, io::Write, mem::size_of, path::Path};
+use std::{cell::Cell, io::Write, mem::size_of, num::NonZeroU32, path::Path};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -14,7 +14,10 @@ use windows::{
         UI::{
             Controls::*,
             HiDpi::*,
-            Input::KeyboardAndMouse::{EnableWindow, GetCapture, GetFocus, SetFocus},
+            Input::KeyboardAndMouse::{
+                EnableWindow, GetCapture, GetFocus, SetFocus, TrackMouseEvent, TME_LEAVE,
+                TRACKMOUSEEVENT,
+            },
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
@@ -33,8 +36,8 @@ use crate::design::{self, Language, Palette, Text};
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub(super) const PAGE_CLASS: PCWSTR = w!("GMsg.SettingsPage");
 const PAGE_HOST: i32 = 140;
-const PAGE_TOP: i32 = 122;
-const PAGE_HEIGHT: i32 = design::DIVIDER_RECT[1] - PAGE_TOP;
+const PAGE_TOP: i32 = design::ROW_RECT[1] - design::LIST_PADDING;
+const PAGE_HEIGHT: i32 = design::VERSION_RECT[1] - PAGE_TOP;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
@@ -170,11 +173,58 @@ struct PageMotion {
     fade: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum HoverTarget {
+    #[default]
+    None,
+    Row(u8),
+    Sample,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Hover {
+    started: Option<NonZeroU32>,
+    target: HoverTarget,
+}
+
+struct RowColors {
+    background: u32,
+    text: u32,
+    detail: u32,
+    field: u32,
+    control_text: u32,
+}
+
+impl RowColors {
+    fn new(palette: &Palette, progress: f32, available: bool) -> Self {
+        let fade = |from, to| match progress {
+            0.0 => from,
+            1.0 => to,
+            amount => mix(from, to, amount),
+        };
+        Self {
+            background: fade(palette.list, palette.hover_row),
+            text: fade(
+                if available {
+                    palette.text
+                } else {
+                    palette.muted
+                },
+                palette.hover_text,
+            ),
+            detail: fade(palette.muted, palette.hover_muted),
+            field: fade(palette.field, palette.hover_field),
+            control_text: fade(palette.control_text, palette.hover_text),
+        }
+    }
+}
+
 struct Panel {
     controller: HWND,
     dpi: Cell<u32>,
     fonts: Cell<[HFONT; 3]>,
-    control_brushes: Cell<[HBRUSH; 2]>,
+    hover: Cell<Hover>,
+    tracked_mouse: Cell<HWND>,
     light: Cell<bool>,
     page: Cell<Page>,
     language: Cell<Language>,
@@ -397,6 +447,12 @@ pub fn set_startup(window: HWND, state: startup::State) {
             panel.startup.set(state);
             set_text(button, &panel.startup_label());
             let _ = EnableWindow(button, startup_available(state));
+            if !startup_available(state)
+                && panel.hover.get().target == HoverTarget::Row(design::STARTUP_ROW as u8)
+            {
+                panel.set_hover(window, HoverTarget::None);
+            }
+            panel.invalidate_hover(window, HoverTarget::Row(design::STARTUP_ROW as u8));
             let _ = InvalidateRect(button, None, false);
         }
     }
@@ -421,6 +477,7 @@ pub fn set_status(window: HWND, status: Text, access: Access) {
                 if panel.page.get() == Page::General
                     && previous_access.button().is_some() != access.button().is_some()
                 {
+                    panel.set_hover(window, HoverTarget::None);
                     panel.layout_page(window);
                 }
             }
@@ -441,12 +498,6 @@ pub fn set_appearance(window: HWND, light: bool) {
             if panel.light.replace(light) == light {
                 return;
             }
-            for brush in panel
-                .control_brushes
-                .replace(control_brushes(panel.colors()))
-            {
-                let _ = DeleteObject(brush);
-            }
             panel.set_title_bar(window);
             let _ = RedrawWindow(window, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
@@ -466,7 +517,8 @@ pub unsafe extern "system" fn procedure(
             controller: initial.controller,
             dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
             fonts: Cell::new([HFONT::default(); 3]),
-            control_brushes: Cell::new(control_brushes(design::palette(initial.light))),
+            hover: Cell::new(Hover::default()),
+            tracked_mouse: Cell::new(HWND::default()),
             light: Cell::new(initial.light),
             page: Cell::new(Page::General),
             language: Cell::new(initial.language),
@@ -519,20 +571,20 @@ pub unsafe extern "system" fn procedure(
             let child = HWND(lparam.0 as *mut _);
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
-            let palette = panel.colors();
-            let color = if id == STATUS {
-                palette.muted
+            let (background, color) = if msg == WM_CTLCOLORLISTBOX {
+                let palette = panel.colors();
+                (palette.list, palette.control_text)
             } else {
-                palette.text
-            };
-            let (background, brush_index) = if msg == WM_CTLCOLORLISTBOX {
-                (palette.field, 1)
-            } else {
-                (palette.background, 0)
+                let row = panel.control_row_colors(id);
+                (
+                    row.background,
+                    if id == STATUS { row.detail } else { row.text },
+                )
             };
             let _ = SetTextColor(dc, rgb(color));
             let _ = SetBkColor(dc, rgb(background));
-            return LRESULT(panel.control_brushes.get()[brush_index].0 as isize);
+            let _ = SetDCBrushColor(dc, rgb(background));
+            return LRESULT(GetStockObject(DC_BRUSH).0 as isize);
         }
         WM_TIMER if wparam.0 == PREVIEW_TIMER => {
             let _ = KillTimer(hwnd, PREVIEW_TIMER);
@@ -720,7 +772,163 @@ pub(super) unsafe extern "system" fn page_procedure(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+pub(super) unsafe fn pointer_message(window: HWND, message: &MSG) {
+    let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *const Panel;
+    let Some(panel) = panel.as_ref() else {
+        return;
+    };
+    let (source, origin, point) = if message.message == WM_MOUSELEAVE {
+        if message.hwnd != panel.tracked_mouse.get() {
+            return;
+        }
+        panel.tracked_mouse.set(HWND::default());
+        let mut point = POINT::default();
+        if GetCursorPos(&mut point).is_err() {
+            panel.set_hover(window, HoverTarget::None);
+            return;
+        }
+        (WindowFromPoint(point), HWND::default(), point)
+    } else {
+        let point = POINT {
+            x: i32::from(message.lParam.0 as i16),
+            y: i32::from((message.lParam.0 >> 16) as i16),
+        };
+        (message.hwnd, message.hwnd, point)
+    };
+    let target = panel.hover_target(window, source, origin, point);
+    if target != HoverTarget::None && source != panel.tracked_mouse.get() {
+        let mut tracking = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: source,
+            dwHoverTime: 0,
+        };
+        if TrackMouseEvent(&mut tracking).is_ok() {
+            panel.tracked_mouse.set(source);
+        }
+    }
+    panel.set_hover(window, target);
+}
+
 impl Panel {
+    unsafe fn hover_target(
+        &self,
+        window: HWND,
+        source: HWND,
+        origin: HWND,
+        mut point: POINT,
+    ) -> HoverTarget {
+        if source.is_invalid() {
+            return HoverTarget::None;
+        }
+        if GetDlgCtrlID(source) == DEMO as i32
+            && GetParent(source).is_ok_and(|parent| parent == window)
+        {
+            if origin != source {
+                MapWindowPoints(origin, source, std::slice::from_mut(&mut point));
+            }
+            let mut button = RECT::default();
+            if GetClientRect(source, &mut button).is_ok() && PtInRect(&button, point).as_bool() {
+                return HoverTarget::Sample;
+            }
+            return HoverTarget::None;
+        }
+        let Ok(host) = GetDlgItem(window, PAGE_HOST) else {
+            return HoverTarget::None;
+        };
+        if source != host && !IsChild(host, source).as_bool() {
+            return HoverTarget::None;
+        }
+        if origin != host {
+            MapWindowPoints(origin, host, std::slice::from_mut(&mut point));
+        }
+        point.y += px(PAGE_TOP, self.dpi.get());
+        if let HoverTarget::Row(row) = self.hover.get().target {
+            let current = i32::from(row);
+            if current <= self.last_row()
+                && self.row_visible(current)
+                && self.row_available(current)
+                && PtInRect(&self.row_frame(current), point).as_bool()
+            {
+                return HoverTarget::Row(row);
+            }
+        }
+        for row in 0..=self.last_row() {
+            if self.row_visible(row) && PtInRect(&self.row_frame(row), point).as_bool() {
+                return if self.row_available(row) {
+                    HoverTarget::Row(row as u8)
+                } else {
+                    HoverTarget::None
+                };
+            }
+        }
+        HoverTarget::None
+    }
+
+    unsafe fn set_hover(&self, window: HWND, target: HoverTarget) {
+        let previous = self.hover.get().target;
+        if target == previous {
+            return;
+        }
+        let mut hover = Hover {
+            target,
+            started: None,
+        };
+        if target != HoverTarget::None
+            && super::animations_enabled()
+            && SetTimer(window, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) != 0
+        {
+            hover.started = NonZeroU32::new((super::tick() as u32).max(1));
+        }
+        self.hover.set(hover);
+        self.invalidate_hover(window, previous);
+        self.invalidate_hover(window, target);
+    }
+
+    unsafe fn invalidate_hover(&self, window: HWND, target: HoverTarget) {
+        match target {
+            HoverTarget::Row(row) => {
+                if let Ok(host) = GetDlgItem(window, PAGE_HOST) {
+                    let mut bounds = self.row_frame(i32::from(row));
+                    let _ = OffsetRect(&mut bounds, 0, -px(PAGE_TOP, self.dpi.get()));
+                    let _ =
+                        RedrawWindow(host, Some(&bounds), None, RDW_INVALIDATE | RDW_ALLCHILDREN);
+                }
+            }
+            HoverTarget::Sample => {
+                if let Ok(button) = GetDlgItem(window, DEMO as i32) {
+                    let _ = InvalidateRect(button, None, false);
+                }
+            }
+            HoverTarget::None => {}
+        }
+    }
+
+    fn hover_progress(&self, target: HoverTarget) -> f32 {
+        let hover = self.hover.get();
+        if target == HoverTarget::None || hover.target != target {
+            return 0.0;
+        }
+        hover.started.map_or(1.0, |started| {
+            let elapsed = (super::tick() as u32).wrapping_sub(started.get());
+            elapsed.min(design::HOVER_MS as u32) as f32 / design::HOVER_MS as f32
+        })
+    }
+
+    fn row_colors(&self, row: i32) -> RowColors {
+        let palette = self.colors();
+        let row_available = self.row_available(row);
+        let progress = if row_available && row >= 0 {
+            self.hover_progress(HoverTarget::Row(row as u8))
+        } else {
+            0.0
+        };
+        RowColors::new(palette, progress, row_available)
+    }
+
+    fn control_row_colors(&self, id: u16) -> RowColors {
+        self.row_colors(control_row(id).unwrap_or(-1))
+    }
     fn label(&self, text: Text) -> &'static str {
         text.get(self.language.get())
     }
@@ -846,9 +1054,9 @@ impl Panel {
             size_of::<i32>() as u32,
         );
         for (attribute, color) in [
-            (DWMWA_CAPTION_COLOR, palette.banner),
-            (DWMWA_TEXT_COLOR, palette.text),
-            (DWMWA_BORDER_COLOR, palette.edge),
+            (DWMWA_CAPTION_COLOR, palette.background),
+            (DWMWA_TEXT_COLOR, palette.tab_text),
+            (DWMWA_BORDER_COLOR, palette.background),
         ] {
             let value = rgb(color);
             let _ = DwmSetWindowAttribute(
@@ -1047,6 +1255,7 @@ impl Panel {
             self.send_change(self.config.get(), 2);
         }
         self.update_started.set(None);
+        self.set_hover(hwnd, HoverTarget::None);
         let _ = DestroyWindow(old_host);
         if self.create_page(hwnd, page).is_err() {
             self.motion.set(None);
@@ -1190,7 +1399,18 @@ impl Panel {
             }
             self.invalidate_updates(hwnd);
         }
-        if self.motion.get().is_none() && self.update_started.get().is_none() {
+        let mut hover = self.hover.get();
+        if hover.started.is_some() {
+            if self.hover_progress(hover.target) >= 1.0 {
+                hover.started = None;
+                self.hover.set(hover);
+            }
+            self.invalidate_hover(hwnd, hover.target);
+        }
+        if self.motion.get().is_none()
+            && self.update_started.get().is_none()
+            && hover.started.is_none()
+        {
             let _ = KillTimer(hwnd, MOTION_TIMER);
         }
     }
@@ -1386,20 +1606,18 @@ impl Panel {
             );
             combo_bounds[3] = 224;
             place(combo, self.row_area(row, combo_bounds), fonts[0]);
-            if id == DISPLAY {
-                let mut frame = RECT::default();
-                if GetWindowRect(combo, &mut frame).is_ok() {
-                    // CB_SETITEMHEIGHT sets the selection height inside the native frame.
-                    let button = self.row_area(design::STATUS_ROW, design::ROW_CONTROL_RECT);
-                    let frame_padding = frame.bottom - frame.top - scale(item_height);
-                    let selection_height = (button.bottom - button.top - frame_padding).max(1);
-                    SendMessageW(
-                        combo,
-                        CB_SETITEMHEIGHT,
-                        WPARAM(usize::MAX),
-                        LPARAM(selection_height as isize),
-                    );
-                }
+            let mut frame = RECT::default();
+            if GetWindowRect(combo, &mut frame).is_ok() {
+                // CB_SETITEMHEIGHT sets the selection height inside the native frame.
+                let button = self.row_area(row, design::ROW_CONTROL_RECT);
+                let frame_padding = frame.bottom - frame.top - scale(item_height);
+                let selection_height = (button.bottom - button.top - frame_padding).max(1);
+                SendMessageW(
+                    combo,
+                    CB_SETITEMHEIGHT,
+                    WPARAM(usize::MAX),
+                    LPARAM(selection_height as isize),
+                );
             }
         }
         for (id, row) in [
@@ -1429,12 +1647,44 @@ impl Panel {
 
     fn row_area(&self, row: i32, [x, y, width, height]: [i32; 4]) -> RECT {
         let [left, top, _, row_height] = design::ROW_RECT;
-        let gap = if self.page.get() == Page::General && row >= design::STARTUP_ROW {
-            design::GENERAL_GROUP_GAP - i32::from(self.access.get().button().is_none()) * row_height
-        } else {
-            0
-        };
-        self.area(left + x, top + row * row_height + gap + y, width, height)
+        let skip_access = self.page.get() == Page::General
+            && row >= design::STARTUP_ROW
+            && self.access.get().button().is_none();
+        let position = row - i32::from(skip_access);
+        self.area(
+            left + x,
+            top + position * (row_height + design::ROW_GAP) + y,
+            width,
+            height,
+        )
+    }
+
+    fn row_frame(&self, row: i32) -> RECT {
+        let [_, _, width, height] = design::ROW_RECT;
+        self.row_area(row, [0, 0, width, height])
+    }
+
+    fn last_row(&self) -> i32 {
+        match self.page.get() {
+            Page::General => design::UPDATES_ROW,
+            Page::Appearance if self.config.get().anchor == Anchor::Custom => {
+                design::REPOSITION_ROW
+            }
+            Page::Appearance => design::POSITION_ROW,
+            Page::Special => design::WECHAT_ROW,
+        }
+    }
+
+    fn row_visible(&self, row: i32) -> bool {
+        self.page.get() != Page::General
+            || row != design::ACCESS_ROW
+            || self.access.get().button().is_some()
+    }
+
+    fn row_available(&self, row: i32) -> bool {
+        self.page.get() != Page::General
+            || row != design::STARTUP_ROW
+            || startup_available(self.startup.get())
     }
 
     unsafe fn paint(&self, dc: HDC) {
@@ -1448,35 +1698,28 @@ impl Panel {
         );
         fill(
             dc,
-            self.area(0, 0, design::WINDOW_WIDTH, design::HEADING_BAND_HEIGHT),
-            0,
-            palette.banner,
-        );
-        fill(
-            dc,
             self.design_area(design::HEADING_ICON_RECT),
             scale(25),
-            palette.selection,
+            palette.brand_fill,
         );
         fill(dc, self.area(34, 35, 22, 17), scale(5), palette.blue);
-        fill(dc, self.area(39, 39, 12, 2), scale(2), palette.primary_text);
-        fill(dc, self.area(39, 45, 8, 2), scale(2), palette.primary_text);
+        fill(dc, self.area(39, 39, 12, 2), scale(2), 0xffffff);
+        fill(dc, self.area(39, 45, 8, 2), scale(2), 0xffffff);
         text(
             dc,
             self.fonts.get()[2],
             self.label(design::HEADING),
             self.design_area(design::HEADING_RECT),
-            palette.text,
+            palette.tab_text,
             DT_LEFT,
         );
         self.paint_tabs(dc);
-        fill(dc, self.design_area(design::DIVIDER_RECT), 0, palette.edge);
         text(
             dc,
             self.fonts.get()[0],
             concat!("v", env!("CARGO_PKG_VERSION")),
             self.design_area(design::VERSION_RECT),
-            palette.muted,
+            palette.tertiary,
             DT_RIGHT,
         );
     }
@@ -1489,14 +1732,25 @@ impl Panel {
     unsafe fn paint_tabs(&self, dc: HDC) {
         let palette = self.colors();
         let [x, y, width, height] = design::TAB_RECT;
-        let radius = px(height, self.dpi.get());
+        let dpi = self.dpi.get();
+        let inset = design::TAB_INSET;
         fill(dc, self.tabs_bounds(), 0, palette.background);
-        fill(dc, self.tabs_bounds(), radius, palette.field);
+        fill(
+            dc,
+            self.tabs_bounds(),
+            px(2 * design::ROW_RADIUS, dpi),
+            palette.tab_track,
+        );
         let left = x + (self.tab_position.get() * design::TAB_STEP as f32).round() as i32;
         fill(
             dc,
-            self.area(left, y, width, height),
-            radius,
+            self.area(
+                left + inset,
+                y + inset,
+                width - 2 * inset,
+                height - 2 * inset,
+            ),
+            px(2 * (design::ROW_RADIUS - inset), dpi),
             palette.selection,
         );
     }
@@ -1513,6 +1767,27 @@ impl Panel {
             0,
             palette.background,
         );
+        let mut list = self.row_frame(0);
+        list.bottom = self.row_frame(self.last_row()).bottom;
+        let padding = scale(design::LIST_PADDING);
+        let _ = InflateRect(&mut list, padding, padding);
+        fill(
+            dc,
+            list,
+            scale(2 * (design::ROW_RADIUS + design::LIST_PADDING)),
+            palette.list,
+        );
+        if let HoverTarget::Row(row) = self.hover.get().target {
+            let row = i32::from(row);
+            if row <= self.last_row() && self.row_visible(row) {
+                fill(
+                    dc,
+                    self.row_frame(row),
+                    scale(2 * design::ROW_RADIUS),
+                    self.row_colors(row).background,
+                );
+            }
+        }
         let custom_position = self.config.get().anchor == Anchor::Custom;
         let labels: &[(i32, Text)] = match self.page.get() {
             Page::General => &[
@@ -1524,29 +1799,6 @@ impl Panel {
             }
             Page::Appearance | Page::Special => &[],
         };
-        let show_access = self.access.get().button().is_some();
-        let last_row = match self.page.get() {
-            Page::General => design::UPDATES_ROW,
-            Page::Appearance if custom_position => design::REPOSITION_ROW,
-            Page::Appearance => design::POSITION_ROW,
-            Page::Special => design::WECHAT_ROW,
-        };
-        for row in 1..=last_row {
-            if self.page.get() == Page::General && row == design::ACCESS_ROW && !show_access {
-                continue;
-            }
-            let offset = if self.page.get() == Page::General && row == design::STARTUP_ROW {
-                -design::GENERAL_GROUP_GAP / 2
-            } else {
-                0
-            };
-            fill(
-                dc,
-                self.row_area(row, [0, offset, design::ROW_RECT[2], 1]),
-                0,
-                palette.edge,
-            );
-        }
         let font = self.fonts.get()[0];
         for &(row, label) in labels {
             text(
@@ -1554,18 +1806,18 @@ impl Panel {
                 font,
                 self.label(label),
                 self.row_area(row, design::ROW_LABEL_RECT),
-                palette.text,
+                self.row_colors(row).text,
                 DT_LEFT,
             );
         }
         if self.page.get() == Page::General {
-            if show_access {
+            if self.row_visible(design::ACCESS_ROW) {
                 text(
                     dc,
                     font,
                     self.label(design::ACCESS_LABEL),
                     self.row_area(design::ACCESS_ROW, design::ROW_LABEL_RECT),
-                    palette.text,
+                    self.row_colors(design::ACCESS_ROW).text,
                     DT_LEFT,
                 );
             }
@@ -1575,7 +1827,7 @@ impl Panel {
                 font,
                 self.label(design::NOTIFICATION_SECTION_LABEL),
                 self.row_area(row, design::STATUS_TITLE_RECT),
-                palette.text,
+                self.row_colors(row).text,
                 DT_LEFT,
             );
             fill(
@@ -1593,7 +1845,7 @@ impl Panel {
                 font,
                 self.label(design::WECHAT_ALERTS_LABEL),
                 self.row_area(row, design::STATUS_TITLE_RECT),
-                palette.text,
+                self.row_colors(row).text,
                 DT_LEFT,
             );
             text(
@@ -1601,7 +1853,7 @@ impl Panel {
                 font,
                 self.label(design::WECHAT_ALERTS_HINT),
                 self.row_area(row, design::ROW_DETAIL_RECT),
-                palette.muted,
+                self.row_colors(row).detail,
                 DT_LEFT,
             );
         }
@@ -1622,23 +1874,22 @@ impl Panel {
         let sx = |value| px(value, dpi);
         let middle = bounds.bottom / 2;
         let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
-        let edge = if focused {
-            palette.blue
-        } else {
-            palette.control_edge
-        };
-        fill(dc, bounds, 0, palette.background);
-        outline(
-            dc,
-            bounds,
-            dpi,
-            edge,
-            if pressed {
-                palette.pressed
+        let row = self.control_row_colors(drawing.CtlID as u16);
+        let disabled = drawing.itemState.0 & ODS_DISABLED.0 != 0;
+        let opacity = if disabled { 0.58 } else { 1.0 };
+        let face = if pressed { palette.pressed } else { row.field };
+        let color = |foreground| {
+            if disabled {
+                mix(row.background, foreground, opacity)
             } else {
-                palette.field
-            },
-        );
+                foreground
+            }
+        };
+        fill(dc, bounds, 0, row.background);
+        fill(dc, bounds, sx(16), color(face));
+        if focused {
+            draw_focus(dc, bounds, dpi);
+        }
         let font = self.fonts.get()[0];
         let label = self.label(status);
         let caption = wide(label);
@@ -1646,16 +1897,10 @@ impl Panel {
         let previous = SelectObject(dc, font);
         let _ = GetTextExtentPoint32W(dc, &caption[..caption.len() - 1], &mut extent);
         SelectObject(dc, previous);
-        let disabled = drawing.itemState.0 & ODS_DISABLED.0 != 0;
         let track = if enabled {
-            palette.blue
+            palette.switch_on
         } else {
-            palette.control_edge
-        };
-        let thumb = if enabled {
-            palette.primary_text
-        } else {
-            palette.surface
+            palette.switch_off
         };
         let left = (bounds.left + bounds.right - sx(40) - extent.cx) / 2;
         let right = left + sx(32);
@@ -1665,21 +1910,13 @@ impl Panel {
             dc,
             rect(left, middle - sx(8), right, middle + sx(8)),
             sx(16),
-            if disabled {
-                mix(palette.field, track, 0.55)
-            } else {
-                track
-            },
+            color(track),
         );
         fill(
             dc,
             rect(center - knob, middle - knob, center + knob, middle + knob),
             knob * 2,
-            if disabled {
-                mix(palette.field, thumb, 0.55)
-            } else {
-                thumb
-            },
+            color(0xffffff),
         );
         let mut status_bounds = bounds;
         status_bounds.left = right + sx(8);
@@ -1689,9 +1926,9 @@ impl Panel {
             label,
             status_bounds,
             if disabled {
-                palette.muted
+                color(palette.muted)
             } else {
-                palette.text
+                row.control_text
             },
             DT_LEFT,
         );
@@ -1723,9 +1960,9 @@ impl Panel {
                 self.label(Page::LABELS[index]),
                 bounds,
                 if selected {
-                    palette.blue
+                    palette.tab_text
                 } else {
-                    palette.muted
+                    palette.tab_muted
                 },
                 DT_CENTER,
             );
@@ -1738,14 +1975,15 @@ impl Panel {
             return;
         }
         let id = drawing.CtlID as u16;
+        let row = self.control_row_colors(id);
         if let Some(index) = VALUE.iter().position(|&value| value == id) {
-            fill(dc, bounds, 0, palette.background);
+            fill(dc, bounds, 0, row.background);
             tabular_text(
                 dc,
                 self.fonts.get()[1],
                 &self.format_value(index, slider_values(self.config.get())[index]),
                 bounds,
-                palette.text,
+                row.text,
             );
             return;
         }
@@ -1760,20 +1998,19 @@ impl Panel {
             }
             DEMO => {
                 let scale = |value| px(value, dpi);
-                fill(dc, bounds, 0, palette.banner);
-                outline(
+                fill(dc, bounds, 0, palette.background);
+                fill(
                     dc,
                     bounds,
-                    dpi,
-                    if focused {
-                        palette.blue
-                    } else {
-                        palette.control_edge
-                    },
+                    scale(2 * design::ROW_RADIUS),
                     if pressed {
-                        palette.selection
+                        palette.brand_hover
                     } else {
-                        palette.field
+                        mix(
+                            palette.brand_fill,
+                            palette.brand_hover,
+                            self.hover_progress(HoverTarget::Sample),
+                        )
                     },
                 );
                 let mut label = bounds;
@@ -1799,14 +2036,11 @@ impl Panel {
                 SelectObject(dc, old_pen);
                 let _ = SetDCPenColor(dc, old_color);
                 if focused {
-                    let mut focus = bounds;
-                    let _ = InflateRect(&mut focus, -scale(2), -scale(2));
-                    let _ = DrawFocusRect(dc, &focus);
+                    draw_focus(dc, bounds, dpi);
                 }
             }
             ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
-                fill(dc, bounds, 0, palette.background);
-                let primary = id == ACCESS;
+                fill(dc, bounds, 0, row.background);
                 let (update_label, update_opacity) = if id == UPDATES {
                     self.update_feedback()
                 } else {
@@ -1819,35 +2053,18 @@ impl Panel {
                     _ => self.access.get().button(),
                 }
                 .map_or("", |label| self.label(label));
-                let (fill_color, label_color) = match (primary, pressed) {
-                    (true, true) => (palette.primary_pressed, palette.primary_text),
-                    (true, false) => (palette.primary_fill, palette.primary_text),
-                    (false, true) => (palette.pressed, palette.text),
-                    _ if drawing.itemState.0 & ODS_DISABLED.0 != 0 => {
-                        (palette.field, palette.muted)
-                    }
-                    _ => (palette.field, palette.text),
-                };
+                let fill_color = if pressed { palette.pressed } else { row.field };
                 let mut face = bounds;
                 if id == UPDATES && pressed {
                     let inset_x = ((bounds.right - bounds.left) as f32 * 0.02).round() as i32;
                     let inset_y = ((bounds.bottom - bounds.top) as f32 * 0.02).round() as i32;
                     let _ = InflateRect(&mut face, -inset_x, -inset_y);
                 }
-                outline(
-                    dc,
-                    face,
-                    dpi,
-                    if focused {
-                        palette.blue
-                    } else if primary {
-                        fill_color
-                    } else {
-                        palette.control_edge
-                    },
-                    fill_color,
-                );
-                let label_color = mix(fill_color, label_color, update_opacity);
+                fill(dc, face, px(16, dpi), fill_color);
+                if focused {
+                    draw_focus(dc, face, dpi);
+                }
+                let label_color = mix(fill_color, row.control_text, update_opacity);
                 text(dc, self.fonts.get()[0], label, face, label_color, DT_CENTER);
             }
             THEME | DENSITY | POSITION | LANGUAGE | DISPLAY => {
@@ -1867,7 +2084,7 @@ impl Panel {
                     if pressed {
                         palette.selection
                     } else {
-                        palette.field
+                        palette.list
                     },
                 );
                 text(
@@ -1880,7 +2097,7 @@ impl Panel {
                         bounds.right,
                         bounds.bottom,
                     ),
-                    palette.text,
+                    palette.control_text,
                     if id == DISPLAY { DT_CENTER } else { DT_LEFT },
                 );
             }
@@ -2037,9 +2254,6 @@ impl Drop for Panel {
             for font in self.fonts.get() {
                 let _ = DeleteObject(font);
             }
-            for brush in self.control_brushes.get() {
-                let _ = DeleteObject(brush);
-            }
         }
     }
 }
@@ -2094,16 +2308,44 @@ unsafe fn set_text(hwnd: HWND, text: &str) {
     let _ = SetWindowTextW(hwnd, PCWSTR(text.as_ptr()));
 }
 
-unsafe fn control_brushes(palette: &Palette) -> [HBRUSH; 2] {
-    [palette.background, palette.field].map(|color| CreateSolidBrush(rgb(color)))
+fn control_row(id: u16) -> Option<i32> {
+    let row = match id {
+        STARTUP => design::STARTUP_ROW,
+        UPDATES => design::UPDATES_ROW,
+        ACCESS => design::ACCESS_ROW,
+        STATUS | SYSTEM_NOTIFICATIONS => design::STATUS_ROW,
+        WECHAT_ALERTS => design::WECHAT_ROW,
+        REPOSITION => design::REPOSITION_ROW,
+        _ => {
+            return [
+                (&CHOICES[..], &CHOICE_ROWS[..]),
+                (&CHOICE_LABEL_IDS[..], &CHOICE_ROWS[..]),
+                (&TRACK[..], &SLIDER_ROWS[..]),
+                (&VALUE[..], &SLIDER_ROWS[..]),
+                (&SLIDER_LABEL_IDS[..], &SLIDER_ROWS[..]),
+            ]
+            .into_iter()
+            .find_map(|(ids, rows)| {
+                ids.iter()
+                    .position(|&control| control == id)
+                    .map(|index| rows[index])
+            });
+        }
+    };
+    Some(row)
 }
 
-unsafe fn control_colors(hwnd: HWND) -> &'static Palette {
-    let Ok(parent) = GetParent(hwnd).and_then(|page| GetParent(page)) else {
-        return &design::DARK;
-    };
-    let pointer = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
-    pointer.as_ref().map_or(&design::DARK, Panel::colors)
+unsafe fn control_style(hwnd: HWND) -> (&'static Palette, RowColors) {
+    if let Ok(parent) = GetParent(hwnd).and_then(|page| GetParent(page)) {
+        let pointer = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
+        if let Some(panel) = pointer.as_ref() {
+            return (
+                panel.colors(),
+                panel.control_row_colors(GetDlgCtrlID(hwnd) as u16),
+            );
+        }
+    }
+    (&design::DARK, RowColors::new(&design::DARK, 0.0, true))
 }
 
 unsafe extern "system" fn slider_proc(
@@ -2160,10 +2402,10 @@ unsafe extern "system" fn slider_proc(
 }
 
 unsafe fn paint_slider(slider: HWND, dc: HDC) {
-    let palette = control_colors(slider);
+    let (palette, row) = control_style(slider);
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, palette.background);
+    fill(dc, bounds, 0, row.background);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(
@@ -2192,14 +2434,14 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
         dc,
         rect(channel.left, y - half_track, channel.right, y + half_track),
         scale(6),
-        palette.control_edge,
+        palette.switch_off,
     );
     if x > channel.left {
         fill(
             dc,
             rect(channel.left, y - half_track, x, y + half_track),
             scale(6),
-            palette.text,
+            row.text,
         );
     }
     if GetFocus() == slider {
@@ -2208,20 +2450,13 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
             dc,
             rect(x - halo, y - halo, x + halo, y + halo),
             halo * 2,
-            palette.control_edge,
+            palette.focus,
         );
     }
     fill(
         dc,
         rect(x - radius, y - radius, x + radius, y + radius),
         radius * 2,
-        palette.control_edge,
-    );
-    let inner = (radius - px(1, dpi)).max(1);
-    fill(
-        dc,
-        rect(x - inner, y - inner, x + inner, y + inner),
-        inner * 2,
         0xffffff,
     );
 }
@@ -2236,7 +2471,7 @@ unsafe extern "system" fn combo_proc(
 ) -> LRESULT {
     match msg {
         WM_PAINT | WM_PRINTCLIENT => {
-            let palette = control_colors(hwnd);
+            let (_, row) = control_style(hwnd);
             let mut paint = PAINTSTRUCT::default();
             let dc = if msg == WM_PAINT {
                 BeginPaint(hwnd, &mut paint)
@@ -2249,18 +2484,11 @@ unsafe extern "system" fn combo_proc(
             let scale = |value| px(value, dpi);
             let font = HFONT(SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)).0 as *mut _);
             let is_focused = GetFocus() == hwnd;
-            fill(dc, bounds, 0, palette.background);
-            outline(
-                dc,
-                bounds,
-                dpi,
-                if is_focused {
-                    palette.blue
-                } else {
-                    palette.control_edge
-                },
-                palette.field,
-            );
+            fill(dc, bounds, 0, row.background);
+            fill(dc, bounds, scale(16), row.field);
+            if is_focused {
+                draw_focus(dc, bounds, dpi);
+            }
             let mut selected = [0u16; 64];
             let length = GetWindowTextW(hwnd, &mut selected);
             if length > 0 {
@@ -2275,18 +2503,19 @@ unsafe extern "system" fn combo_proc(
                         bounds.right - scale(26),
                         bounds.bottom,
                     ),
-                    palette.text,
+                    row.control_text,
                     if center { DT_CENTER } else { DT_LEFT },
                 );
             }
             let cx = bounds.right - scale(16);
             let cy = bounds.bottom / 2;
-            let _ = SetDCPenColor(dc, rgb(palette.muted));
+            let old_color = SetDCPenColor(dc, rgb(row.detail));
             let previous = SelectObject(dc, GetStockObject(DC_PEN));
             let _ = MoveToEx(dc, cx - scale(4), cy - scale(2), None);
             let _ = LineTo(dc, cx, cy + scale(2));
             let _ = LineTo(dc, cx + scale(5), cy - scale(3));
             SelectObject(dc, previous);
+            let _ = SetDCPenColor(dc, old_color);
             if msg == WM_PAINT {
                 let _ = EndPaint(hwnd, &paint);
             }
@@ -2384,20 +2613,10 @@ unsafe fn fill(dc: HDC, bounds: RECT, diameter: i32, color: u32) {
     let _ = SetDCBrushColor(dc, previous_color);
 }
 
-unsafe fn outline(dc: HDC, bounds: RECT, dpi: u32, edge: u32, interior: u32) {
-    let inset = px(1, dpi);
-    fill(dc, bounds, px(12, dpi), edge);
-    fill(
-        dc,
-        rect(
-            bounds.left + inset,
-            bounds.top + inset,
-            bounds.right - inset,
-            bounds.bottom - inset,
-        ),
-        px(10, dpi),
-        interior,
-    );
+unsafe fn draw_focus(dc: HDC, mut bounds: RECT, dpi: u32) {
+    let inset = px(3, dpi);
+    let _ = InflateRect(&mut bounds, -inset, -inset);
+    let _ = DrawFocusRect(dc, &bounds);
 }
 
 unsafe fn text(
