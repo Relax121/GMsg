@@ -30,6 +30,10 @@
             <div class="settings" id="settings" data-part="settings">
               <span class="heading-icon" aria-hidden="true"><span></span></span>
               <button class="heading" id="heading" type="button" data-part="heading"></button>
+              <button class="sample-test" id="demo" type="button" data-bounds="SAMPLE_TEST_RECT" data-part="demo">
+                <span></span>
+                <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10l8-8M5 2h5v5"/></svg>
+              </button>
               <div class="settings-tabs" role="tablist" aria-label="设置分类" data-copy-label="tabs">
                 <span class="tabs-highlight" aria-hidden="true"></span>
                 <button type="button" id="tab-general" role="tab" aria-controls="page-general" aria-selected="true"></button>
@@ -101,10 +105,6 @@
               </template>
               <template id="template-special">
               <div id="page-special" class="settings-page" role="tabpanel" aria-labelledby="tab-special">
-                <div class="setting-row" data-row="DEMO_ROW" data-part="demo">
-                  <span data-bounds="ROW_LABEL_RECT" data-text="SAMPLE_SECTION_LABEL"></span>
-                  <button id="demo" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="DEMO_LABEL"></button>
-                </div>
                 <div class="setting-row" data-row="WECHAT_ROW" data-part="wechat">
                   <span data-bounds="STATUS_TITLE_RECT" data-text="WECHAT_ALERTS_LABEL"></span>
                   <span class="setting-detail" data-bounds="ROW_DETAIL_RECT" data-text="WECHAT_ALERTS_HINT"></span>

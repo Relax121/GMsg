@@ -125,8 +125,7 @@ design_values! {
         DENSITY_ROW = 3;
         POSITION_ROW = 4;
         REPOSITION_ROW = 5;
-        DEMO_ROW = 0;
-        WECHAT_ROW = 1;
+        WECHAT_ROW = 0;
     }
     decimals {
         DOUBLE_RADIUS = 10.0;
@@ -166,6 +165,7 @@ design_values! {
     bounds {
         HEADING_RECT = [80, 23, 350, 42];
         HEADING_ICON_RECT = [24, 23, 42, 42];
+        SAMPLE_TEST_RECT = [430, 28, 106, 32];
         TAB_RECT = [24, 80, 164, 36];
         ROW_RECT = [24, 126, 512, 43];
         ROW_LABEL_RECT = [0, 0, 270, ROW_RECT[3]];
@@ -184,7 +184,7 @@ design_values! {
         APPEARANCE_LABEL = ["外观", "Appearance"];
         GMSG_LABEL = ["GMsg 专属", "GMsg"];
         NOTIFICATION_SECTION_LABEL = ["Windows 通知", "Windows notifications"];
-        SAMPLE_SECTION_LABEL = ["通知样张", "Sample notification"];
+        SAMPLE_TEST_LABEL = ["样张测试", "Test sample"];
         WECHAT_ALERTS_LABEL = ["微信消息提醒", "WeChat alerts"];
         WECHAT_ALERTS_HINT = ["来自 Windows 通知", "From Windows notifications"];
         WECHAT_SAMPLE_TITLE = ["微信 · 示例消息", "WeChat · Sample message"];

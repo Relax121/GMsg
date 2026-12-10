@@ -28,7 +28,7 @@ const partNames = {
   density: ['排版下拉框', 'Layout menu'],
   position: ['位置下拉框', 'Position menu'],
   status: ['通知状态提示', 'Notification status'],
-  demo: ['发送样张按钮', 'Send sample button'],
+  demo: ['样张测试', 'Test sample'],
   wechat: ['微信消息提醒', 'WeChat alerts'],
   access: ['通知访问按钮', 'Notification access button'],
   startup: ['开机自启按钮', 'Auto-start button'],
@@ -164,6 +164,9 @@ function renderSettings() {
   setBounds(settings.querySelector('.heading-icon'), value('HEADING_ICON_RECT'));
   setBounds(byId('heading'), value('HEADING_RECT'));
   byId('heading').textContent = value('HEADING');
+  const sampleTest = byId('demo');
+  setBounds(sampleTest, value(sampleTest.dataset.bounds));
+  sampleTest.firstElementChild.textContent = value('SAMPLE_TEST_LABEL');
   const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
   const [x, y, tabWidth, tabHeight] = value('TAB_RECT');
   setBounds(tabsStrip, [x, y, 2 * value('TAB_STEP') + tabWidth, tabHeight]);

@@ -110,7 +110,7 @@ const SLIDER_LABELS: [Text; 3] = [
     design::OPACITY_LABEL,
 ];
 const BUTTON_LABELS: [(u16, Text); 4] = [
-    (DEMO, design::DEMO_LABEL),
+    (DEMO, design::SAMPLE_TEST_LABEL),
     (REPOSITION, design::REPOSITION_LABEL),
     (SYSTEM_NOTIFICATIONS, design::SYSTEM_NOTIFICATIONS_ACTION),
     (UPDATES, design::UPDATES_LABEL),
@@ -800,6 +800,7 @@ impl Panel {
 
     unsafe fn populate(&self, hwnd: HWND) -> windows::core::Result<()> {
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
+        self.create_button(hwnd, DEMO, button)?;
         for (id, label) in TABS.into_iter().zip(Page::LABELS) {
             child(hwnd, w!("BUTTON"), self.label(label), button, id)?;
         }
@@ -873,7 +874,6 @@ impl Panel {
                 self.create_button(host, REPOSITION, button)?;
             }
             Page::Special => {
-                self.create_button(host, DEMO, button)?;
                 child(
                     host,
                     w!("BUTTON"),
@@ -893,7 +893,7 @@ impl Panel {
         style: WINDOW_STYLE,
     ) -> windows::core::Result<()> {
         let label = match id {
-            DEMO => design::DEMO_LABEL,
+            DEMO => design::SAMPLE_TEST_LABEL,
             REPOSITION => design::REPOSITION_LABEL,
             SYSTEM_NOTIFICATIONS => design::SYSTEM_NOTIFICATIONS_ACTION,
             _ => design::UPDATES_LABEL,
@@ -1208,6 +1208,11 @@ impl Panel {
         ];
         let old_fonts = self.fonts.replace(fonts);
         let item = |id| control(hwnd, id as i32).unwrap_or_default();
+        place_control(
+            item(DEMO),
+            self.design_area(design::SAMPLE_TEST_RECT),
+            fonts[0],
+        );
         let [x, y, width, height] = design::TAB_RECT;
         for (index, id) in TABS.into_iter().enumerate() {
             place_control(
@@ -1320,7 +1325,6 @@ impl Panel {
             place(combo, self.row_area(row, combo_bounds), fonts[0]);
         }
         for (id, row) in [
-            (DEMO, design::DEMO_ROW),
             (WECHAT_ALERTS, design::WECHAT_ROW),
             (REPOSITION, design::REPOSITION_ROW),
             (ACCESS, design::STATUS_ROW),
@@ -1436,8 +1440,7 @@ impl Panel {
             Page::Appearance if custom_position => {
                 &[(design::REPOSITION_ROW, design::REPOSITION_TITLE)]
             }
-            Page::Appearance => &[],
-            Page::Special => &[(design::DEMO_ROW, design::SAMPLE_SECTION_LABEL)],
+            Page::Appearance | Page::Special => &[],
         };
         let last_row = match self.page.get() {
             Page::General => design::SYSTEM_ROW,
@@ -1640,7 +1643,41 @@ impl Panel {
                 let enabled = self.wechat_alerts.get();
                 self.draw_switch(drawing, focused, Some(enabled), switch_state(enabled));
             }
-            DEMO | ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
+            DEMO => {
+                let scale = |value| px(value, dpi);
+                fill(dc, bounds, 0, palette.banner);
+                if pressed {
+                    fill(dc, bounds, scale(12), palette.selection);
+                }
+                let mut label = bounds;
+                label.right -= scale(22);
+                text(
+                    dc,
+                    self.fonts.get()[0],
+                    self.label(design::SAMPLE_TEST_LABEL),
+                    label,
+                    palette.blue,
+                    DT_RIGHT,
+                );
+                let x = bounds.right - scale(16);
+                let y = bounds.top + scale(6);
+                let point = |dx, dy| POINT {
+                    x: x + scale(dx),
+                    y: y + scale(dy),
+                };
+                let old_color = SetDCPenColor(dc, rgb(palette.blue));
+                let old_pen = SelectObject(dc, GetStockObject(DC_PEN));
+                let _ = Polyline(dc, &[point(2, 10), point(10, 2)]);
+                let _ = Polyline(dc, &[point(5, 2), point(10, 2), point(10, 7)]);
+                SelectObject(dc, old_pen);
+                let _ = SetDCPenColor(dc, old_color);
+                if focused {
+                    let mut focus = bounds;
+                    let _ = InflateRect(&mut focus, -scale(2), -scale(2));
+                    let _ = DrawFocusRect(dc, &focus);
+                }
+            }
+            ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION => {
                 fill(dc, bounds, 0, palette.background);
                 let primary = id == ACCESS;
                 let (update_label, update_opacity) = if id == UPDATES {
@@ -1649,7 +1686,6 @@ impl Panel {
                     (design::UPDATES_LABEL, 1.0)
                 };
                 let label = match id {
-                    DEMO => Some(design::DEMO_LABEL),
                     REPOSITION => Some(design::REPOSITION_LABEL),
                     SYSTEM_NOTIFICATIONS => Some(design::SYSTEM_NOTIFICATIONS_ACTION),
                     UPDATES => Some(update_label),
