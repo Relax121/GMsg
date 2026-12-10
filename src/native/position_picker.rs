@@ -8,8 +8,8 @@ use windows::{
 };
 
 use super::{
-    active_monitor, instance, listener::Notice, monitor_area, render, ui_font, wide,
-    POSITION_PICKED,
+    active_monitor, instance, listener::Notice, monitor_area, monitor_at_point, render, ui_font,
+    wide, POSITION_PICKED,
 };
 use crate::core::{self, Anchor, Config, Point, Rect};
 use crate::design;
@@ -49,7 +49,7 @@ pub(super) unsafe fn show(
         SetLayeredWindowAttributes(window, COLORREF(0), 155, LWA_ALPHA)?;
         let mut preview = Preview::new(window, config, light, opening_pointer, language)?;
         let position = saved_position.filter(|_| config.anchor == Anchor::Custom);
-        let monitor = position.map_or_else(|| active_monitor(owner), monitor_at);
+        let monitor = position.map_or_else(|| active_monitor(owner), monitor_at_point);
         preview.display(monitor, position)?;
         Ok(preview)
     };
@@ -167,18 +167,6 @@ impl Drop for Preview {
     }
 }
 
-fn monitor_at(point: Point) -> HMONITOR {
-    unsafe {
-        MonitorFromPoint(
-            POINT {
-                x: point.x,
-                y: point.y,
-            },
-            MONITOR_DEFAULTTONEAREST,
-        )
-    }
-}
-
 unsafe fn pointer_on_screen(hwnd: HWND, packed: LPARAM) -> Option<Point> {
     let mut point = POINT {
         x: i32::from(packed.0 as i16),
@@ -266,7 +254,9 @@ pub(super) unsafe extern "system" fn procedure(
                 (preview.as_mut(), pointer_on_screen(hwnd, lparam))
             {
                 if preview.last_pointer != Some(point)
-                    && preview.display(monitor_at(point), Some(point)).is_ok()
+                    && preview
+                        .display(monitor_at_point(point), Some(point))
+                        .is_ok()
                 {
                     preview.last_pointer = Some(point);
                 }

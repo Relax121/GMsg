@@ -62,6 +62,10 @@
                   <button id="native-status" class="native-status" type="button" data-bounds="STATUS_RECT"></button>
                   <button id="system" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="SYSTEM_NOTIFICATIONS_ACTION" data-part="system"></button>
                 </div>
+                <div class="setting-row" data-row="DISPLAY_ROW" data-part="display">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="DISPLAY_LABEL"></span>
+                  <span class="display-readout" id="notification-display" data-bounds="ROW_CONTROL_RECT"></span>
+                </div>
                 <div class="setting-row" id="access-row" data-row="ACCESS_ROW" hidden>
                   <span data-bounds="ROW_LABEL_RECT" data-text="ACCESS_LABEL"></span>
                   <button id="access" class="native-button primary" type="button" data-bounds="ROW_CONTROL_RECT" data-part="access" hidden></button>
@@ -136,6 +140,12 @@
             <option value="portable" data-copy="portable">便携预览</option><option value="connected" data-copy="connected">已连接</option>
             <option value="consent" data-copy="consent">等你授权</option><option value="waiting" data-copy="waiting">等待 Windows</option>
             <option value="denied" data-copy="denied">权限被拒</option><option value="retry" data-copy="retry">连接失败</option>
+          </select>
+          <label for="preview-display" data-copy="previewDisplay">模拟显示器</label>
+          <select id="preview-display">
+            <option value="single" data-copy="singleDisplay">单屏</option>
+            <option value="1" data-copy="firstDisplay">使用显示器 1</option>
+            <option value="2" data-copy="secondDisplay">使用显示器 2</option>
           </select>
           <button type="button" id="send" data-copy="annotation" disabled>纯文字批注</button>
           <span id="annotation-status" role="status"></span>

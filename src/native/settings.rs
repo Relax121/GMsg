@@ -10,7 +10,7 @@ use windows::{
             },
             Gdi::*,
         },
-        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW},
+        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW, SS_RIGHT},
         UI::{
             Controls::*,
             HiDpi::*,
@@ -22,9 +22,10 @@ use windows::{
 };
 
 use super::{
-    instance, listener::Notice, position_picker, render, startup, ui_font, wide, CHANGED,
-    CHECK_UPDATES, CLOSED_SETTINGS, LANGUAGE_CHANGED, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED,
-    REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP, WECHAT_ALERTS_CHANGED,
+    active_monitor, display_number, instance, listener::Notice, monitor_at_point, position_picker,
+    render, startup, ui_font, wide, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, LANGUAGE_CHANGED,
+    OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP,
+    WECHAT_ALERTS_CHANGED,
 };
 use crate::core::{px, Anchor, Config, Placement, Point, Theme};
 use crate::design::{self, Language, Palette, Text};
@@ -50,10 +51,12 @@ const STARTUP: u16 = 123;
 const UPDATES: u16 = 124;
 const SYSTEM_NOTIFICATIONS: u16 = 125;
 const WECHAT_ALERTS: u16 = 126;
+const DISPLAY: u16 = 127;
 const TABS: [u16; 3] = [130, 131, 132];
 const TBM_GETPOS: u32 = WM_USER;
 const PREVIEW_TIMER: usize = 1;
 const MOTION_TIMER: usize = 2;
+const DISPLAY_TIMER: usize = 3;
 const LABEL_FADE_MS: u64 = design::UPDATE_FADE_HALF_MS as u64;
 const PREVIEW_INTERVAL_MS: u32 = 16;
 
@@ -183,6 +186,7 @@ struct Panel {
     access: Cell<Access>,
     startup: Cell<startup::State>,
     wechat_alerts: Cell<bool>,
+    display: Cell<Option<(HMONITOR, bool)>>,
     config: Cell<Config>,
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
@@ -466,6 +470,7 @@ pub unsafe extern "system" fn procedure(
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
             wechat_alerts: Cell::new(initial.wechat_alerts),
+            display: Cell::new(None),
             config: Cell::new(initial.config),
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
@@ -506,7 +511,7 @@ pub unsafe extern "system" fn procedure(
             let dc = HDC(wparam.0 as *mut _);
             let id = GetDlgCtrlID(child) as u16;
             let palette = panel.colors();
-            let color = if id == STATUS {
+            let color = if id == STATUS || id == DISPLAY {
                 palette.muted
             } else {
                 palette.text
@@ -528,6 +533,15 @@ pub unsafe extern "system" fn procedure(
             }
         }
         WM_TIMER if wparam.0 == MOTION_TIMER => panel.animate(hwnd),
+        WM_TIMER if wparam.0 == DISPLAY_TIMER => {
+            if !IsIconic(hwnd).as_bool() {
+                panel.update_display(hwnd);
+            }
+        }
+        WM_DISPLAYCHANGE => {
+            panel.display.set(None);
+            panel.update_display(hwnd);
+        }
         WM_DRAWITEM => {
             let drawing = &*(lparam.0 as *const DRAWITEMSTRUCT);
             panel.draw_item(drawing);
@@ -757,6 +771,8 @@ impl Panel {
             set_text(wechat, &self.wechat_label());
         }
         self.set_item_text(hwnd, STATUS, self.status.get());
+        self.display.set(None);
+        self.update_display(hwnd);
         self.update_access_button(hwnd);
         self.values(hwnd, self.config.get(), None);
         let _ = RedrawWindow(hwnd, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -825,6 +841,13 @@ impl Panel {
             return Err(error);
         }
         self.page.set(page);
+        if page == Page::General {
+            self.display.set(None);
+            self.update_display(hwnd);
+            SetTimer(hwnd, DISPLAY_TIMER, 750, None);
+        } else {
+            let _ = KillTimer(hwnd, DISPLAY_TIMER);
+        }
         self.values(hwnd, self.config.get(), None);
         self.update_access_button(hwnd);
         self.update_reposition_button(hwnd);
@@ -849,6 +872,13 @@ impl Panel {
                 )?;
                 child(host, w!("BUTTON"), "", button, ACCESS)?;
                 self.create_button(host, SYSTEM_NOTIFICATIONS, button)?;
+                child(
+                    host,
+                    w!("STATIC"),
+                    "",
+                    WINDOW_STYLE(SS_RIGHT.0 | SS_CENTERIMAGE.0),
+                    DISPLAY,
+                )?;
             }
             Page::Appearance => {
                 self.create_slider(host, 0, design::MIN_WIDTH, design::MAX_WIDTH, config.width)?;
@@ -1150,6 +1180,32 @@ impl Panel {
         let _ = ShowWindow(button, SW_HIDE);
     }
 
+    unsafe fn update_display(&self, hwnd: HWND) {
+        let Ok(readout) = control(hwnd, DISPLAY as i32) else {
+            return;
+        };
+        let point = self
+            .custom_position
+            .get()
+            .filter(|_| self.config.get().anchor == Anchor::Custom);
+        let monitor = point.map_or_else(|| active_monitor(HWND::default()), monitor_at_point);
+        let fixed = point.is_some();
+        let state = Some((monitor, fixed));
+        if self.display.replace(state) == state {
+            return;
+        }
+        let mode = self.label(if fixed {
+            design::DISPLAY_FIXED
+        } else {
+            design::DISPLAY_AUTO
+        });
+        let label = display_number(monitor).map_or_else(
+            || mode.to_owned(),
+            |number| format!("{mode} · {} {number}", self.label(design::DISPLAY_NAME)),
+        );
+        set_text(readout, &label);
+    }
+
     unsafe fn update_reposition_button(&self, hwnd: HWND) {
         if let Ok(button) = control(hwnd, REPOSITION as i32) {
             let show = self.config.get().anchor == Anchor::Custom;
@@ -1327,6 +1383,7 @@ impl Panel {
             (ACCESS, design::ACCESS_ROW),
             (STARTUP, design::STARTUP_ROW),
             (SYSTEM_NOTIFICATIONS, design::STATUS_ROW),
+            (DISPLAY, design::DISPLAY_ROW),
             (UPDATES, design::UPDATES_ROW),
         ] {
             if let Ok(control) = GetDlgItem(host, id as i32) {
@@ -1437,6 +1494,7 @@ impl Panel {
             Page::General => &[
                 (design::STARTUP_ROW, design::STARTUP_LABEL),
                 (design::UPDATES_ROW, design::UPDATES_TITLE),
+                (design::DISPLAY_ROW, design::DISPLAY_LABEL),
             ],
             Page::Appearance if custom_position => {
                 &[(design::REPOSITION_ROW, design::REPOSITION_TITLE)]
@@ -1445,7 +1503,7 @@ impl Panel {
         };
         let last_row = match self.page.get() {
             Page::General if self.access.get().button().is_some() => design::ACCESS_ROW,
-            Page::General => design::STATUS_ROW,
+            Page::General => design::DISPLAY_ROW,
             Page::Appearance if custom_position => design::REPOSITION_ROW,
             Page::Appearance => design::POSITION_ROW,
             Page::Special => design::WECHAT_ROW,

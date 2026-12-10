@@ -133,6 +133,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .setting-switch[aria-disabled="true"] { color: var(--muted); }
 .setting-switch[aria-disabled="true"] .switch-track { opacity: .55; }
 .version { text-align: right; }
+.display-readout { color: var(--muted); text-align: right; }
 
 .card-workspace { position: relative; height: 116px; }
 .desktop.custom-position { padding-bottom: 116px; }
@@ -156,6 +157,10 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .card[data-position="1"] { left: var(--card-margin); bottom: var(--card-margin); }
 .card[data-position="2"] { right: var(--card-margin); top: var(--card-margin); }
 .card[data-position="3"] { left: var(--card-margin); top: var(--card-margin); }
+.card-workspace[data-display]::before { content: ''; position: absolute; inset: 0 50% 0 auto; border-right: 1px solid var(--control-edge); pointer-events: none; }
+.card-workspace[data-display] .card { max-width: calc(50% - 2 * var(--card-margin)); }
+.card-workspace[data-display="1"] .card:is([data-position="0"], [data-position="2"]) { right: calc(50% + var(--card-margin)); }
+.card-workspace[data-display="2"] .card:is([data-position="1"], [data-position="3"]) { left: calc(50% + var(--card-margin)); }
 .card button { text-align: left; border: 0; padding: 0; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-title { flex: 0 0 auto; max-width: 52%; color: var(--card-title); }
 .card-body { flex: 1; min-width: 0; color: var(--card-body); }

@@ -33,6 +33,7 @@ const partNames = {
   access: ['通知访问按钮', 'Notification access button'],
   startup: ['开机自启按钮', 'Auto-start button'],
   system: ['系统通知设置按钮', 'Windows settings button'],
+  display: ['通知显示器', 'Notification display'],
   updates: ['检查更新按钮', 'Check for updates button'],
   card: ['通知卡片', 'Notification card'],
   'card-title': ['通知卡片标题', 'Card title'],
@@ -48,6 +49,10 @@ const previewCopy = {
   sampleArea: ['通知样张区域', 'Sample notification area'],
   card: partNames.card,
   scenario: ['设置状态', 'Preview state'],
+  previewDisplay: ['模拟显示器', 'Simulated display'],
+  singleDisplay: ['单屏', 'Single display'],
+  firstDisplay: ['使用显示器 1', 'Using display 1'],
+  secondDisplay: ['使用显示器 2', 'Using display 2'],
   portable: ['便携预览', 'Portable preview'],
   connected: ['已连接', 'Connected'],
   consent: ['等你授权', 'Access needed'],
@@ -242,6 +247,22 @@ function renderGeneral() {
   startup.setAttribute('aria-disabled', portable);
   startup.setAttribute('aria-checked', !portable && startupOn);
   startup.classList.toggle('on', !portable && startupOn);
+  renderDisplayStatus();
+}
+
+function sampleDisplay(point) {
+  const selected = byId('preview-display').value;
+  if (selected === 'single') return '';
+  if (point) return point.x < .5 ? '1' : '2';
+  return selected;
+}
+
+function renderDisplayStatus() {
+  const readout = byId('notification-display');
+  if (!readout) return;
+  const fixed = selectedPosition === customPosition ? customPoint : undefined;
+  const mode = value(fixed ? 'DISPLAY_FIXED' : 'DISPLAY_AUTO');
+  readout.textContent = `${mode} · ${value('DISPLAY_NAME')} ${sampleDisplay(fixed) || '1'}`;
 }
 
 function renderWechatSwitch() {
@@ -276,6 +297,9 @@ function renderCard() {
 function placeCard() {
   const saved = selectedPosition === customPosition ? customPoint : undefined;
   const point = previewPoint ?? saved;
+  const display = sampleDisplay(point);
+  if (display) workspace.dataset.display = display;
+  else delete workspace.dataset.display;
   desktop.classList.toggle('custom-position', Boolean(point));
   desktop.classList.toggle('picking-position', Boolean(previewPoint));
   const reposition = byId('reposition-row');
@@ -284,12 +308,15 @@ function placeCard() {
   if (point) {
     const x = point.x * workspace.clientWidth - card.offsetWidth / 2;
     const y = point.y * workspace.clientHeight - card.offsetHeight / 2;
-    card.style.left = `${Math.max(0, Math.min(x, workspace.clientWidth - card.offsetWidth))}px`;
+    const width = display ? workspace.clientWidth / 2 : workspace.clientWidth;
+    const left = display === '2' ? width : 0;
+    card.style.left = `${Math.max(left, Math.min(x, left + width - card.offsetWidth))}px`;
     card.style.top = `${Math.max(0, Math.min(y, workspace.clientHeight - card.offsetHeight))}px`;
   } else {
     card.style.removeProperty('left');
     card.style.removeProperty('top');
   }
+  renderDisplayStatus();
 }
 
 function selectPart(target) {
@@ -458,6 +485,7 @@ byId('scenario').addEventListener('change', () => {
   renderGeneral();
   if (selectedPart?.hidden) selectPart(byId('native-status'));
 });
+byId('preview-display').addEventListener('change', placeCard);
 settings.addEventListener('click', ({ target }) => {
   const button = target.closest('button');
   switch (button?.id) {

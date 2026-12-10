@@ -118,7 +118,8 @@ design_values! {
         GENERAL_GROUP_GAP = 8;
         UPDATES_ROW = 2;
         STATUS_ROW = 3;
-        ACCESS_ROW = 4;
+        DISPLAY_ROW = 4;
+        ACCESS_ROW = 5;
         WIDTH_ROW = 0;
         OPACITY_ROW = 1;
         DURATION_ROW = 2;
@@ -213,6 +214,10 @@ design_values! {
         DEMO_LABEL = ["发送样张", "Send sample"];
         STARTUP_LABEL = ["开机自启", "Auto-start"];
         ACCESS_LABEL = ["通知权限", "Notification access"];
+        DISPLAY_LABEL = ["通知显示器", "Notification display"];
+        DISPLAY_AUTO = ["自动", "Auto"];
+        DISPLAY_FIXED = ["固定", "Fixed"];
+        DISPLAY_NAME = ["显示器", "Display"];
         SYSTEM_NOTIFICATIONS_ACTION = ["打开设置", "Open settings"];
         UPDATES_TITLE = ["软件更新", "Software updates"];
         UPDATES_LABEL = ["检查更新", "Check for updates"];

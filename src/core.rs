@@ -224,6 +224,28 @@ pub fn stack_slots(hovered: Option<(usize, usize)>) -> [usize; LIMIT] {
     slots
 }
 
+pub fn display_stack_slots<T: Copy + Eq>(
+    displays: [Option<T>; LIMIT],
+    hovered: Option<(usize, usize)>,
+) -> [usize; LIMIT] {
+    let position = |index| {
+        displays[..index]
+            .iter()
+            .filter(|display| **display == displays[index])
+            .count()
+    };
+    let hovered_stack =
+        hovered.map(|(index, slot)| (displays[index], stack_slots(Some((position(index), slot)))));
+    std::array::from_fn(|index| {
+        let slot = position(index);
+        if let Some((_, stack)) = hovered_stack.filter(|(other, _)| *other == displays[index]) {
+            stack[slot]
+        } else {
+            slot
+        }
+    })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Lifetime {
     pub born: u64,
@@ -486,6 +508,14 @@ mod tests {
         assert_eq!(stack_slots(Some((2, 0))), [1, 2, 0]);
         assert_eq!(stack_slots(Some((0, 2))), [2, 0, 1]);
         assert_eq!(stack_slots(Some((1, 1))), [0, 1, 2]);
+    }
+
+    #[test]
+    fn displays_have_independent_notification_stacks() {
+        let displays = [Some(1), Some(2), Some(1)];
+        assert_eq!(display_stack_slots(displays, None), [0, 0, 1]);
+        assert_eq!(display_stack_slots(displays, Some((2, 0))), [1, 0, 0]);
+        assert_eq!(display_stack_slots([Some(1); LIMIT], None), [0, 1, 2]);
     }
 
     #[test]

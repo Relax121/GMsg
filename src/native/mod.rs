@@ -9,6 +9,7 @@ mod startup;
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     mem::size_of,
     path::Path,
     ptr,
@@ -349,6 +350,7 @@ unsafe fn track_hover(hwnd: HWND) -> bool {
 
 struct Card {
     hwnd: HWND,
+    monitor: HMONITOR,
     notice: Notice,
     life: Lifetime,
     surface: Option<(i32, i32, u32, render::CardStyle, render::Bitmap)>,
@@ -359,7 +361,14 @@ struct Card {
 }
 
 impl Card {
-    fn new(owner: HWND, config: Config, notice: Notice, now: u64, preview: bool) -> Result<Self> {
+    fn new(
+        owner: HWND,
+        config: Config,
+        notice: Notice,
+        now: u64,
+        monitor: HMONITOR,
+        preview: bool,
+    ) -> Result<Self> {
         let mut extended = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         if preview {
             extended |= WS_EX_TRANSPARENT;
@@ -382,6 +391,7 @@ impl Card {
         };
         Ok(Self {
             hwnd,
+            monitor,
             notice,
             life: Lifetime::new(now, config.duration_ms()),
             surface: None,
@@ -459,6 +469,11 @@ struct IconJob {
     reply: mpsc::Receiver<Option<Arc<AppIcon>>>,
 }
 
+struct PendingNotice {
+    notice: Notice,
+    monitor: HMONITOR,
+}
+
 struct App {
     hwnd: HWND,
     panel: HWND,
@@ -482,11 +497,10 @@ struct App {
     cards: [Option<Card>; LIMIT],
     icon_job: Option<IconJob>,
     navigation: Option<std::thread::JoinHandle<()>>,
-    pending: Option<Notice>,
+    pending: Option<PendingNotice>,
     preview: Option<Card>,
     preview_end: Option<u64>,
-    monitor: HMONITOR,
-    area: Option<(Rect, u32)>,
+    areas: HashMap<usize, (Rect, u32)>,
     motion: bool,
     hooked: HWINEVENTHOOK,
     tray: NOTIFYICONDATAW,
@@ -530,8 +544,7 @@ impl App {
             pending: None,
             preview: None,
             preview_end: None,
-            monitor: HMONITOR::default(),
-            area: None,
+            areas: HashMap::new(),
             motion: animations_enabled(),
             hooked: HWINEVENTHOOK::default(),
             tray: NOTIFYICONDATAW::default(),
@@ -559,7 +572,7 @@ impl App {
                     self.update_appearance();
                 }
                 self.motion = animations_enabled();
-                self.area = None;
+                self.areas.clear();
                 self.suppress_existing();
             }
             TRAY => match lparam.0 as u16 as u32 {
@@ -610,10 +623,6 @@ impl App {
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
                     let theme_changed = self.config.theme != config.theme;
-                    if self.config.anchor != config.anchor {
-                        self.monitor = active_monitor(self.panel);
-                        self.area = None;
-                    }
                     self.config = config;
                     if theme_changed {
                         self.update_appearance();
@@ -632,7 +641,6 @@ impl App {
                     y: lparam.0 as i32,
                 });
                 self.config.anchor = Anchor::Custom;
-                self.area = None;
                 self.persist();
                 self.live_preview(false);
             }
@@ -709,8 +717,8 @@ impl App {
                 card.surface = None;
             }
         }
-        if let Some(notice) = self.pending.as_mut() {
-            notice.localize_sample(language);
+        if let Some(pending) = self.pending.as_mut() {
+            pending.notice.localize_sample(language);
         }
         self.persist();
         self.refresh();
@@ -737,7 +745,11 @@ impl App {
             listener.set_wechat_alerts(enabled);
         }
         if !enabled {
-            if self.pending.as_ref().is_some_and(Notice::is_wechat) {
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.notice.is_wechat())
+            {
                 self.pending = None;
             }
             for card in &mut self.cards {
@@ -869,7 +881,10 @@ impl App {
                 .iter()
                 .flatten()
                 .any(|card| matches(&card.notice))
-                || self.pending.as_ref().is_some_and(matches);
+                || self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| matches(&pending.notice));
             if !duplicate {
                 self.push(notice);
             }
@@ -878,17 +893,23 @@ impl App {
 
     fn push(&mut self, notice: Notice) {
         self.sync_hover(tick());
-        if self.cards[0].is_none() && self.preview.is_none() {
-            self.monitor = active_monitor(HWND::default());
-            self.area = None;
-        }
         self.preview = None;
         self.preview_end = None;
-        self.pending = Some(notice);
+        self.pending = Some(PendingNotice {
+            notice,
+            monitor: active_monitor(HWND::default()),
+        });
         self.refresh();
     }
 
-    fn insert(&mut self, mut notice: Notice, now: u64) {
+    fn insert(
+        &mut self,
+        PendingNotice {
+            mut notice,
+            monitor,
+        }: PendingNotice,
+        now: u64,
+    ) {
         if !notice.app_id.is_empty() {
             for card in self
                 .cards
@@ -902,7 +923,7 @@ impl App {
                 }
             }
         }
-        if let Ok(card) = Card::new(self.hwnd, self.config, notice, now, false) {
+        if let Ok(card) = Card::new(self.hwnd, self.config, notice, now, monitor, false) {
             self.cards.rotate_right(1);
             self.cards[0] = Some(card);
         }
@@ -988,16 +1009,15 @@ impl App {
         }
         let now = tick();
         let monitor = active_monitor(self.panel);
-        if self.monitor != monitor {
-            self.monitor = monitor;
-            self.area = None;
-        }
-        if self.preview.is_none() {
+        if let Some(card) = self.preview.as_mut() {
+            card.monitor = monitor;
+        } else {
             self.preview = Card::new(
                 self.hwnd,
                 self.config,
                 Notice::sample(0, self.language),
                 now,
+                monitor,
                 true,
             )
             .ok();
@@ -1075,7 +1095,11 @@ impl App {
                     *card = None;
                 }
             }
-            if self.pending.as_ref().is_some_and(Notice::is_live) {
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.notice.is_live())
+            {
                 self.pending = None;
             }
         }
@@ -1137,53 +1161,66 @@ impl App {
         let custom = self
             .custom_position
             .filter(|_| self.config.anchor == Anchor::Custom);
-        if self.area.is_none() {
-            let monitor = custom.map_or(self.monitor, |point| unsafe {
-                MonitorFromPoint(
-                    POINT {
-                        x: point.x,
-                        y: point.y,
-                    },
-                    MONITOR_DEFAULTTONEAREST,
-                )
-            });
-            let selected = monitor_area(monitor);
-            self.area = selected.or_else(|| monitor_area(active_monitor(HWND::default())));
-        }
+        let fixed = custom.map(monitor_at_point);
+        let displays = self.cards.each_mut().map(|card| {
+            card.as_mut()
+                .and_then(|card| card_display(&mut self.areas, card, fixed))
+        });
+        let preview_display = self
+            .preview
+            .as_mut()
+            .and_then(|card| card_display(&mut self.areas, card, fixed));
         if self.canvas.is_none() {
             self.canvas = render::Canvas::new().ok();
         }
-        let (Some((work, dpi)), Some(canvas)) = (self.area, self.canvas.as_ref()) else {
+        let Some(canvas) = self.canvas.as_ref() else {
             self.clear();
             return;
         };
         let hovered = self.cards.iter().enumerate().find_map(|(index, card)| {
             let card = card.as_ref()?;
+            let display = displays[index]?;
             card.life
                 .is_hovered()
-                .then_some((index, card.slot, card.slide))
+                .then_some((index, card.slot, card.slide, display.monitor))
         });
-        let slots = core::stack_slots(hovered.map(|(index, slot, _)| (index, slot)));
+        let slots = core::display_stack_slots(
+            displays.map(|display| display.map(|display| display.monitor)),
+            hovered.map(|(index, slot, _, _)| (index, slot)),
+        );
         let config = self.config;
         let style = render::CardStyle::new(config, self.light);
-        let placement = |slot| match custom {
-            Some(point) => core::custom_placement(config, work, dpi, slot, point),
-            None => core::placement(config, work, dpi, slot),
+        let placement = |display: DisplayGeometry, slot| match custom {
+            Some(point) => core::custom_placement(config, display.work, display.dpi, slot, point),
+            None => core::placement(config, display.work, display.dpi, slot),
         };
         let mut animating = false;
-        for (card, slot) in self.cards.iter_mut().zip(slots) {
+        for ((card, display), slot) in self.cards.iter_mut().zip(displays).zip(slots) {
             let Some(value) = card.as_mut() else {
                 break;
             };
+            let Some(display) = display else {
+                *card = None;
+                continue;
+            };
             let frame = value.life.frame(now, self.motion);
-            let place = placement(slot);
+            let place = placement(display, slot);
             let slide = if custom.is_some() {
                 0.0
             } else {
-                hovered.map_or(frame.slide, |(_, _, slide)| slide)
+                hovered
+                    .filter(|(_, _, _, monitor)| *monitor == display.monitor)
+                    .map_or(frame.slide, |(_, _, slide, _)| slide)
             };
             if value
-                .present(canvas, place, dpi, config, style, (frame.alpha, slide))
+                .present(
+                    canvas,
+                    place,
+                    display.dpi,
+                    config,
+                    style,
+                    (frame.alpha, slide),
+                )
                 .is_err()
             {
                 *card = None;
@@ -1197,11 +1234,18 @@ impl App {
             let life = self.preview_end.map_or(255, |end| {
                 (end.saturating_sub(now).min(core::FADE_MS) * 255 / core::FADE_MS) as u8
             });
-            let place = placement(0);
-            if card
-                .present(canvas, place, dpi, config, style, (life, 0.0))
-                .is_err()
-            {
+            let shown = preview_display.is_some_and(|display| {
+                card.present(
+                    canvas,
+                    placement(display, 0),
+                    display.dpi,
+                    config,
+                    style,
+                    (life, 0.0),
+                )
+                .is_ok()
+            });
+            if !shown {
                 self.preview = None;
                 self.preview_end = None;
             } else if life < 255 {
@@ -1254,7 +1298,7 @@ impl App {
 
     fn release(&mut self) {
         self.watch_foreground(false);
-        self.area = None;
+        self.areas.clear();
         self.animated = false;
         if self.canvas.take().is_some() && self.panel.is_invalid() {
             trim();
@@ -1550,13 +1594,71 @@ fn active_monitor(window: HWND) -> HMONITOR {
         } else {
             window
         };
-        if !window.is_invalid() {
+        if !window.is_invalid()
+            && window != GetShellWindow()
+            && window != GetDesktopWindow()
+            && !IsIconic(window).as_bool()
+        {
             return MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
         }
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
         MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY)
     }
+}
+
+fn monitor_at_point(point: Point) -> HMONITOR {
+    unsafe {
+        MonitorFromPoint(
+            POINT {
+                x: point.x,
+                y: point.y,
+            },
+            MONITOR_DEFAULTTONEAREST,
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DisplayGeometry {
+    monitor: HMONITOR,
+    work: Rect,
+    dpi: u32,
+}
+
+fn card_display(
+    areas: &mut HashMap<usize, (Rect, u32)>,
+    card: &mut Card,
+    fixed: Option<HMONITOR>,
+) -> Option<DisplayGeometry> {
+    let mut geometry = |monitor: HMONITOR| {
+        let (work, dpi) = match areas.entry(monitor.0 as usize) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                *entry.insert(monitor_area(monitor)?)
+            }
+        };
+        Some(DisplayGeometry { monitor, work, dpi })
+    };
+    let display = geometry(fixed.unwrap_or(card.monitor))
+        .or_else(|| geometry(active_monitor(HWND::default())))?;
+    if fixed.is_none() {
+        card.monitor = display.monitor;
+    }
+    Some(display)
+}
+
+fn display_number(monitor: HMONITOR) -> Option<u32> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    if !unsafe { GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool() } {
+        return None;
+    }
+    let name = String::from_utf16_lossy(&info.szDevice);
+    name.trim_end_matches('\0')
+        .strip_prefix(r"\\.\DISPLAY")?
+        .parse()
+        .ok()
 }
 
 fn monitor_area(monitor: HMONITOR) -> Option<(Rect, u32)> {
