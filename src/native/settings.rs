@@ -1465,12 +1465,14 @@ impl Panel {
             Page::Special => design::WECHAT_ROW,
         };
         for row in 1..=last_row {
-            if self.page.get() == Page::General && row == design::UPDATES_ROW {
-                continue;
-            }
+            let offset = if self.page.get() == Page::General && row == design::UPDATES_ROW {
+                -design::GENERAL_GROUP_GAP / 2
+            } else {
+                0
+            };
             fill(
                 dc,
-                self.row_area(row, [0, 0, design::ROW_RECT[2], 1]),
+                self.row_area(row, [0, offset, design::ROW_RECT[2], 1]),
                 0,
                 palette.edge,
             );

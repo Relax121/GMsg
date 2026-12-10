@@ -76,7 +76,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .settings-tabs button[aria-selected="true"] { color: var(--blue); }
 .settings-page { position: absolute; inset: 0; pointer-events: none; }
 .setting-row { pointer-events: auto; }
-.setting-row + .setting-row:not(.group-start)::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--edge); pointer-events: none; }
+.setting-row + .setting-row::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--edge); pointer-events: none; }
+.setting-row.group-start::before { top: calc(var(--general-group-gap) / -2); }
 .heading-icon { display: grid; place-items: center; border-radius: 30%; background: var(--selection); }
 .heading-icon span { position: relative; width: 52%; height: 40%; border-radius: 28%; background: var(--blue); }
 .heading-icon span::before, .heading-icon span::after { content: ""; position: absolute; left: 23%; height: 12%; border-radius: 10px; background: var(--primary-text); }
