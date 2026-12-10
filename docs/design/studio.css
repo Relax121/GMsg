@@ -76,7 +76,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .settings-tabs button[aria-selected="true"] { color: var(--blue); }
 .settings-page { position: absolute; inset: 0; pointer-events: none; }
 .setting-row { pointer-events: auto; }
-.setting-row + .setting-row::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--edge); pointer-events: none; }
+.setting-row + .setting-row:not(.group-start)::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--edge); pointer-events: none; }
 .heading-icon { display: grid; place-items: center; border-radius: 30%; background: var(--selection); }
 .heading-icon span { position: relative; width: 52%; height: 40%; border-radius: 28%; background: var(--blue); }
 .heading-icon span::before, .heading-icon span::after { content: ""; position: absolute; left: 23%; height: 12%; border-radius: 10px; background: var(--primary-text); }
@@ -112,7 +112,8 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .setting-row input::-moz-range-thumb { width: 2.16cqw; height: 2.16cqw; border: 1px solid var(--control-edge); border-radius: 50%; background: #fff; transition: transform 100ms ease-out; }
 .setting-row input:active::-webkit-slider-thumb { transform: scale(1.15); }
 .setting-row input:active::-moz-range-thumb { transform: scale(1.15); }
-.choice, .native-button { background: var(--field); color: var(--text); border: 1px solid var(--control-edge); border-radius: 6px; padding: 0 8px; }
+.choice, .native-button, .duration-control { background: var(--field); color: var(--text); border: 1px solid var(--control-edge); border-radius: 6px; padding: 0 8px; }
+#duration-slider { padding-inline: .7cqw; }
 .divider { background: var(--edge); }
 .status-dot { background: var(--muted); border-radius: 50%; }
 .settings[data-status="connected"] .status-dot { background: var(--success); }
@@ -130,7 +131,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .setting-switch.on .switch-track { background: var(--blue); }
 .setting-switch.on .switch-track::before { left: 3.02cqw; background: var(--primary-text); }
 .setting-switch[aria-disabled="true"] { color: var(--muted); }
-.setting-switch[aria-disabled="true"] .switch-track { display: none; }
+.setting-switch[aria-disabled="true"] .switch-track { opacity: .55; }
 .version { text-align: right; }
 
 .card-workspace { position: relative; height: 116px; }

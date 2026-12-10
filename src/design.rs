@@ -114,11 +114,12 @@ design_values! {
         UPDATE_FADE_HALF_MS = 60;
         HEADING_BAND_HEIGHT = 72;
         LANGUAGE_ROW = 0;
-        DURATION_ROW = 1;
-        STARTUP_ROW = 2;
+        STARTUP_ROW = 1;
+        DURATION_ROW = 2;
+        GENERAL_GROUP_GAP = 8;
         UPDATES_ROW = 3;
         STATUS_ROW = 4;
-        SYSTEM_ROW = 5;
+        ACCESS_ROW = 5;
         WIDTH_ROW = 0;
         OPACITY_ROW = 1;
         THEME_ROW = 2;
@@ -171,6 +172,8 @@ design_values! {
         ROW_LABEL_RECT = [0, 0, 270, ROW_RECT[3]];
         ROW_VALUE_RECT = [272, 0, 60, ROW_RECT[3]];
         ROW_CONTROL_RECT = [340, 5, 172, 33];
+        DURATION_VALUE_RECT = [349, 6, 47, 31];
+        DURATION_TRACK_RECT = [402, 6, 106, 31];
         STATUS_TITLE_RECT = [0, 3, 332, 20];
         STATUS_DOT_RECT = [0, 28, 7, 7];
         STATUS_RECT = [12, 23, 320, 17];
@@ -211,7 +214,7 @@ design_values! {
         POSITION_PICK_HINT = ["移动鼠标预览，点击确认，按 Esc 取消", "Move to preview. Click to confirm or press Esc to cancel."];
         DEMO_LABEL = ["发送样张", "Send sample"];
         STARTUP_LABEL = ["开机自启", "Auto-start"];
-        SYSTEM_NOTIFICATIONS_LABEL = ["系统通知设置", "Windows notification settings"];
+        ACCESS_LABEL = ["通知权限", "Notification access"];
         SYSTEM_NOTIFICATIONS_ACTION = ["打开设置", "Open settings"];
         UPDATES_TITLE = ["软件更新", "Software updates"];
         UPDATES_LABEL = ["检查更新", "Check for updates"];

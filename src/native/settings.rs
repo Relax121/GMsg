@@ -33,8 +33,7 @@ pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub(super) const PAGE_CLASS: PCWSTR = w!("GMsg.SettingsPage");
 const PAGE_HOST: i32 = 140;
 const PAGE_TOP: i32 = 122;
-const PAGE_HEIGHT: i32 =
-    design::ROW_RECT[1] + (design::SYSTEM_ROW + 1) * design::ROW_RECT[3] - PAGE_TOP;
+const PAGE_HEIGHT: i32 = design::DIVIDER_RECT[1] - PAGE_TOP;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
@@ -1287,12 +1286,26 @@ impl Panel {
             );
             place(
                 item(VALUE[index]),
-                self.row_area(row, design::ROW_VALUE_RECT),
+                self.row_area(
+                    row,
+                    if index == 1 {
+                        design::DURATION_VALUE_RECT
+                    } else {
+                        design::ROW_VALUE_RECT
+                    },
+                ),
                 fonts[1],
             );
             place(
                 item(TRACK[index]),
-                self.row_area(row, design::ROW_CONTROL_RECT),
+                self.row_area(
+                    row,
+                    if index == 1 {
+                        design::DURATION_TRACK_RECT
+                    } else {
+                        design::ROW_CONTROL_RECT
+                    },
+                ),
                 fonts[0],
             );
         }
@@ -1327,9 +1340,9 @@ impl Panel {
         for (id, row) in [
             (WECHAT_ALERTS, design::WECHAT_ROW),
             (REPOSITION, design::REPOSITION_ROW),
-            (ACCESS, design::STATUS_ROW),
+            (ACCESS, design::ACCESS_ROW),
             (STARTUP, design::STARTUP_ROW),
-            (SYSTEM_NOTIFICATIONS, design::SYSTEM_ROW),
+            (SYSTEM_NOTIFICATIONS, design::STATUS_ROW),
             (UPDATES, design::UPDATES_ROW),
         ] {
             if let Ok(control) = GetDlgItem(host, id as i32) {
@@ -1351,7 +1364,12 @@ impl Panel {
 
     fn row_area(&self, row: i32, [x, y, width, height]: [i32; 4]) -> RECT {
         let [left, top, _, row_height] = design::ROW_RECT;
-        self.area(left + x, top + row * row_height + y, width, height)
+        let gap = if self.page.get() == Page::General && row >= design::UPDATES_ROW {
+            design::GENERAL_GROUP_GAP
+        } else {
+            0
+        };
+        self.area(left + x, top + row * row_height + gap + y, width, height)
     }
 
     unsafe fn paint(&self, dc: HDC) {
@@ -1435,7 +1453,6 @@ impl Panel {
             Page::General => &[
                 (design::STARTUP_ROW, design::STARTUP_LABEL),
                 (design::UPDATES_ROW, design::UPDATES_TITLE),
-                (design::SYSTEM_ROW, design::SYSTEM_NOTIFICATIONS_LABEL),
             ],
             Page::Appearance if custom_position => {
                 &[(design::REPOSITION_ROW, design::REPOSITION_TITLE)]
@@ -1443,12 +1460,16 @@ impl Panel {
             Page::Appearance | Page::Special => &[],
         };
         let last_row = match self.page.get() {
-            Page::General => design::SYSTEM_ROW,
+            Page::General if self.access.get().button().is_some() => design::ACCESS_ROW,
+            Page::General => design::STATUS_ROW,
             Page::Appearance if custom_position => design::REPOSITION_ROW,
             Page::Appearance => design::POSITION_ROW,
             Page::Special => design::WECHAT_ROW,
         };
         for row in 1..=last_row {
+            if self.page.get() == Page::General && row == design::UPDATES_ROW {
+                continue;
+            }
             fill(
                 dc,
                 self.row_area(row, [0, 0, design::ROW_RECT[2], 1]),
@@ -1468,6 +1489,23 @@ impl Panel {
             );
         }
         if self.page.get() == Page::General {
+            outline(
+                dc,
+                self.row_area(design::DURATION_ROW, design::ROW_CONTROL_RECT),
+                dpi,
+                palette.control_edge,
+                palette.field,
+            );
+            if last_row == design::ACCESS_ROW {
+                text(
+                    dc,
+                    font,
+                    self.label(design::ACCESS_LABEL),
+                    self.row_area(design::ACCESS_ROW, design::ROW_LABEL_RECT),
+                    palette.text,
+                    DT_LEFT,
+                );
+            }
             let row = design::STATUS_ROW;
             text(
                 dc,
@@ -1511,7 +1549,7 @@ impl Panel {
         &self,
         drawing: &DRAWITEMSTRUCT,
         focused: bool,
-        toggle: Option<bool>,
+        enabled: bool,
         status: Text,
     ) {
         let palette = self.colors();
@@ -1538,45 +1576,61 @@ impl Panel {
                 palette.field
             },
         );
+        let font = self.fonts.get()[0];
+        let label = self.label(status);
+        let caption = wide(label);
+        let mut extent = SIZE::default();
+        let previous = SelectObject(dc, font);
+        let _ = GetTextExtentPoint32W(dc, &caption[..caption.len() - 1], &mut extent);
+        SelectObject(dc, previous);
+        let disabled = drawing.itemState.0 & ODS_DISABLED.0 != 0;
+        let track = if enabled {
+            palette.blue
+        } else {
+            palette.control_edge
+        };
+        let thumb = if enabled {
+            palette.primary_text
+        } else {
+            palette.surface
+        };
+        let left = (bounds.left + bounds.right - sx(40) - extent.cx) / 2;
+        let right = left + sx(32);
+        let knob = sx(6);
+        let center = if enabled { right - sx(8) } else { left + sx(8) };
+        fill(
+            dc,
+            rect(left, middle - sx(8), right, middle + sx(8)),
+            sx(16),
+            if disabled {
+                mix(palette.field, track, 0.55)
+            } else {
+                track
+            },
+        );
+        fill(
+            dc,
+            rect(center - knob, middle - knob, center + knob, middle + knob),
+            knob * 2,
+            if disabled {
+                mix(palette.field, thumb, 0.55)
+            } else {
+                thumb
+            },
+        );
         let mut status_bounds = bounds;
-        if let Some(enabled) = toggle {
-            let left = bounds.right / 2 - sx(28);
-            let right = left + sx(32);
-            let knob = sx(6);
-            let center = if enabled { right - sx(8) } else { left + sx(8) };
-            fill(
-                dc,
-                rect(left, middle - sx(8), right, middle + sx(8)),
-                sx(16),
-                if enabled {
-                    palette.blue
-                } else {
-                    palette.control_edge
-                },
-            );
-            fill(
-                dc,
-                rect(center - knob, middle - knob, center + knob, middle + knob),
-                knob * 2,
-                if enabled {
-                    palette.primary_text
-                } else {
-                    palette.surface
-                },
-            );
-            status_bounds.left = right + sx(8);
-        }
+        status_bounds.left = right + sx(8);
         text(
             dc,
-            self.fonts.get()[0],
-            self.label(status),
+            font,
+            label,
             status_bounds,
-            if drawing.itemState.0 & ODS_DISABLED.0 == 0 {
-                palette.text
-            } else {
+            if disabled {
                 palette.muted
+            } else {
+                palette.text
             },
-            if toggle.is_some() { DT_LEFT } else { DT_CENTER },
+            DT_LEFT,
         );
     }
 
@@ -1622,7 +1676,16 @@ impl Panel {
         }
         let id = drawing.CtlID as u16;
         if let Some(index) = VALUE.iter().position(|&value| value == id) {
-            fill(dc, bounds, 0, palette.background);
+            fill(
+                dc,
+                bounds,
+                0,
+                if index == 1 {
+                    palette.field
+                } else {
+                    palette.background
+                },
+            );
             tabular_text(
                 dc,
                 self.fonts.get()[1],
@@ -1635,13 +1698,11 @@ impl Panel {
         match id {
             STARTUP => {
                 let state = self.startup.get();
-                let toggle = matches!(state, startup::State::On | startup::State::Off)
-                    .then_some(state == startup::State::On);
-                self.draw_switch(drawing, focused, toggle, state.label());
+                self.draw_switch(drawing, focused, state == startup::State::On, state.label());
             }
             WECHAT_ALERTS => {
                 let enabled = self.wechat_alerts.get();
-                self.draw_switch(drawing, focused, Some(enabled), switch_state(enabled));
+                self.draw_switch(drawing, focused, enabled, switch_state(enabled));
             }
             DEMO => {
                 let scale = |value| px(value, dpi);
@@ -2031,7 +2092,12 @@ unsafe fn paint_slider(slider: HWND, dc: HDC) {
     let palette = control_colors(slider);
     let mut bounds = RECT::default();
     let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, palette.background);
+    let background = if GetDlgCtrlID(slider) == TRACK[1] as i32 {
+        palette.field
+    } else {
+        palette.background
+    };
+    fill(dc, bounds, 0, background);
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     SendMessageW(

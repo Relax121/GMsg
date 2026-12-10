@@ -189,7 +189,9 @@ function renderSettings() {
 function renderPageControls() {
   const rowBounds = value('ROW_RECT');
   for (const row of activePage.querySelectorAll('[data-row]')) {
-    setBounds(row, offset(rowBounds, 0, value(row.dataset.row) * rowBounds[3]));
+    const index = value(row.dataset.row);
+    const gap = activeTab === tabs[0] && index >= value('UPDATES_ROW') ? value('GENERAL_GROUP_GAP') : 0;
+    setBounds(row, offset(rowBounds, 0, index * rowBounds[3] + gap));
   }
   for (const control of activePage.querySelectorAll('[data-bounds]')) {
     setBounds(control, value(control.dataset.bounds));
@@ -227,6 +229,7 @@ function renderGeneral() {
   const [status, access] = scenarios[scenario];
   settings.dataset.status = scenario;
   byId('native-status').textContent = value(status);
+  byId('access-row').hidden = !access;
   byId('access').hidden = !access;
   byId('access').textContent = access ? value(access) : '';
   const updates = byId('updates');
@@ -237,6 +240,7 @@ function renderGeneral() {
   byId('startup-state').textContent = startupText;
   startup.setAttribute('aria-label', `${value('STARTUP_LABEL')} (${startupText})`);
   startup.setAttribute('aria-disabled', portable);
+  startup.setAttribute('aria-checked', !portable && startupOn);
   startup.classList.toggle('on', !portable && startupOn);
 }
 
