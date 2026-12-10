@@ -96,7 +96,7 @@ let selectedPosition = '0';
 let customPoint;
 let previewPoint;
 let positionTrigger;
-const customPosition = '5';
+const customPosition = '4';
 const value = key => model[key] ?? model[language][key];
 const translate = pair => pair[language === 'en' ? 1 : 0];
 const copy = key => translate(previewCopy[key]);
@@ -207,7 +207,7 @@ function renderAppearance() {
   const choices = [
     ['theme', ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'], theme],
     ['density', ['DOUBLE_LABEL', 'SINGLE_LABEL'], density],
-    ['position', ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'TOP_CENTER', 'CUSTOM_LABEL'], selectedPosition],
+    ['position', ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'CUSTOM_LABEL'], selectedPosition],
   ];
   for (const [id, labels, selected] of choices) setOptions(byId(id), labels.map(value), selected);
   byId('reposition-row').hidden = selectedPosition !== customPosition;

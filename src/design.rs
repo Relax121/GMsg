@@ -198,7 +198,6 @@ design_values! {
         BOTTOM_LEFT = ["左下角", "Bottom left"];
         TOP_RIGHT = ["右上角", "Top right"];
         TOP_LEFT = ["左上角", "Top left"];
-        TOP_CENTER = ["顶部居中", "Top center"];
         CUSTOM_LABEL = ["自定义…", "Custom…"];
         REPOSITION_LABEL = ["重新选择位置", "Set position"];
         REPOSITION_TITLE = ["自定义位置", "Custom position"];

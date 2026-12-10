@@ -12,17 +12,15 @@ pub enum Anchor {
     BottomLeft,
     TopRight,
     TopLeft,
-    TopCenter,
     Custom,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::BottomRight,
         Self::BottomLeft,
         Self::TopRight,
         Self::TopLeft,
-        Self::TopCenter,
         Self::Custom,
     ];
 
@@ -66,12 +64,19 @@ impl Default for Config {
 }
 
 impl Config {
+    const STORED_CUSTOM_ANCHOR: u32 = 5;
+
     pub fn encode(self) -> u32 {
+        // Keep the original value for saved custom positions.
+        let anchor = match self.anchor {
+            Anchor::Custom => Self::STORED_CUSTOM_ANCHOR,
+            preset => preset as u32,
+        };
         self.width as u32
             | (self.duration_tenths as u32 / 10) << 10
             | (self.opacity as u32) << 14
             | u32::from(self.single) << 21
-            | (self.anchor as u32) << 22
+            | anchor << 22
             | (self.duration_tenths as u32 % 10) << 25
             | (self.theme as u32) << 29
     }
@@ -83,7 +88,11 @@ impl Config {
         let tenths = ((bits >> 25) & 15) as i32;
         let duration_tenths = seconds * 10 + tenths;
         let opacity = ((bits >> 14) & 127) as i32;
-        let anchor = *Anchor::ALL.get(((bits >> 22) & 7) as usize)?;
+        let anchor = match (bits >> 22) & 7 {
+            4 => Anchor::TopRight, // Migrate the removed top-center preset.
+            Self::STORED_CUSTOM_ANCHOR => Anchor::Custom,
+            index => *Anchor::ALL.get(index as usize)?,
+        };
         let theme = *Theme::ALL.get(((bits >> 29) & 3) as usize)?;
         if bits >> 31 != 0
             || !(design::MIN_WIDTH..=design::MAX_WIDTH).contains(&width)
@@ -149,7 +158,6 @@ pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement
     let offset = (height + px(design::CARD_GAP, dpi)) * slot as i32;
     let x = match config.anchor {
         Anchor::BottomLeft | Anchor::TopLeft => work.left + margin,
-        Anchor::TopCenter => work.left + (work.right - work.left - width) / 2,
         _ => work.right - margin - width,
     };
     let y = if config.anchor.bottom() {
@@ -352,6 +360,21 @@ mod tests {
             duration_tenths: 23,
             ..Config::default()
         };
+        assert_eq!(
+            Config::decode(fractional.encode() | (4 << 22)),
+            Some(Config {
+                anchor: Anchor::TopRight,
+                ..fractional
+            })
+        );
+        assert_eq!(
+            Config::decode(fractional.encode() | (5 << 22)),
+            Some(Config {
+                anchor: Anchor::Custom,
+                ..fractional
+            })
+        );
+        assert_eq!(Config::decode(fractional.encode() | (6 << 22)), None);
         assert_eq!(Config::decode(fractional.encode()), Some(fractional));
         assert_eq!(
             Lifetime::new(100, fractional.duration_ms())
@@ -382,11 +405,11 @@ mod tests {
         );
         assert!(second.y < base.y);
         let top = Config {
-            anchor: Anchor::TopCenter,
+            anchor: Anchor::TopRight,
             single: true,
             ..config
         };
-        assert_eq!(placement(top, work, 96, 0).x, -1116);
+        assert_eq!(placement(top, work, 96, 0).x, -326);
         assert!(placement(top, work, 96, 1).y > placement(top, work, 96, 0).y);
     }
 

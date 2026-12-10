@@ -76,7 +76,6 @@ const POSITIONS: &[Text] = &[
     design::BOTTOM_LEFT,
     design::TOP_RIGHT,
     design::TOP_LEFT,
-    design::TOP_CENTER,
     design::CUSTOM_LABEL,
 ];
 
