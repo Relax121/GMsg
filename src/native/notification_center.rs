@@ -25,7 +25,7 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 const SHORTCUT_WAIT: Duration = Duration::from_millis(350);
 
 pub(super) fn open(
-    notice: &Notice,
+    notice: Option<&Notice>,
     controller: HWND,
     card: HWND,
     job: &mut Option<JoinHandle<()>>,
@@ -33,7 +33,7 @@ pub(super) fn open(
     if job.as_ref().is_some_and(|job| !job.is_finished()) {
         return;
     }
-    let target = notice.open_target();
+    let target = notice.and_then(Notice::open_target);
     let (controller, card) = (controller.0 as usize, card.0 as usize);
     *job = thread::Builder::new()
         .name("GMsg notification click".into())

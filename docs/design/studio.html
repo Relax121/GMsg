@@ -34,6 +34,7 @@
                 <span></span>
                 <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10l8-8M5 2h5v5"/></svg>
               </button>
+              <button id="updates" class="native-button" type="button" data-bounds="UPDATE_RECT" data-part="updates"><span aria-live="polite"></span></button>
               <div class="settings-tabs" role="tablist" aria-label="设置分类" data-copy-label="tabs">
                 <span class="tabs-highlight" aria-hidden="true"></span>
                 <button type="button" id="tab-general" role="tab" aria-controls="page-general" aria-selected="true"></button>
@@ -42,6 +43,14 @@
               </div>
               <template id="template-general">
               <div id="page-general" class="settings-page" role="tabpanel" aria-labelledby="tab-general">
+                <div class="setting-row" data-row="POSITION_ROW" data-part="position">
+                  <label for="position" data-bounds="ROW_LABEL_RECT" data-text="POSITION_LABEL"></label>
+                  <select class="choice" id="position" data-bounds="ROW_CONTROL_RECT"></select>
+                </div>
+                <div class="setting-row" id="reposition-row" data-row="REPOSITION_ROW" data-part="position" hidden>
+                  <span data-bounds="ROW_LABEL_RECT" data-text="REPOSITION_TITLE"></span>
+                  <button id="reposition" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="REPOSITION_LABEL"></button>
+                </div>
                 <div class="setting-row" data-row="LANGUAGE_ROW" data-part="language">
                   <label for="language" data-bounds="ROW_LABEL_RECT" data-text="LANGUAGE_LABEL"></label>
                   <select class="choice" id="language" data-bounds="ROW_CONTROL_RECT"></select>
@@ -66,9 +75,15 @@
                     <span class="switch-track" aria-hidden="true"></span><span id="startup-state"></span>
                   </button>
                 </div>
-                <div class="setting-row" data-row="UPDATES_ROW" data-part="updates">
-                  <span data-bounds="ROW_LABEL_RECT" data-text="UPDATES_TITLE"></span>
-                  <button id="updates" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT"><span aria-live="polite"></span></button>
+                <div class="setting-row" data-row="HIDE_BODY_ROW">
+                  <span data-bounds="ROW_LABEL_RECT" data-text="HIDE_BODY_LABEL"></span>
+                  <button id="hide-body" class="native-button setting-switch" role="switch" aria-checked="false" type="button" data-bounds="ROW_CONTROL_RECT">
+                    <span class="switch-track" aria-hidden="true"></span><span id="hide-body-state"></span>
+                  </button>
+                </div>
+                <div class="setting-row" data-row="SOUND_ROW">
+                  <label for="sound" data-bounds="ROW_LABEL_RECT" data-text="SOUND_LABEL"></label>
+                  <select class="choice" id="sound" data-bounds="ROW_CONTROL_RECT"></select>
                 </div>
               </div>
               </template>
@@ -96,14 +111,6 @@
                 <div class="setting-row" data-row="DENSITY_ROW" data-part="density">
                   <label for="density" data-bounds="ROW_LABEL_RECT" data-text="DENSITY_LABEL"></label>
                   <select class="choice" id="density" data-bounds="ROW_CONTROL_RECT"></select>
-                </div>
-                <div class="setting-row" data-row="POSITION_ROW" data-part="position">
-                  <label for="position" data-bounds="ROW_LABEL_RECT" data-text="POSITION_LABEL"></label>
-                  <select class="choice" id="position" data-bounds="ROW_CONTROL_RECT"></select>
-                </div>
-                <div class="setting-row" id="reposition-row" data-row="REPOSITION_ROW" data-part="position" hidden>
-                  <span data-bounds="ROW_LABEL_RECT" data-text="REPOSITION_TITLE"></span>
-                  <button id="reposition" class="native-button" type="button" data-bounds="ROW_CONTROL_RECT" data-text="REPOSITION_LABEL"></button>
                 </div>
               </div>
               </template>

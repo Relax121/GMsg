@@ -2,6 +2,7 @@ mod wechat;
 
 use std::{
     collections::VecDeque,
+    hash::{DefaultHasher, Hash, Hasher as _},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -176,6 +177,21 @@ impl Notice {
             && self.body == other.body
     }
 
+    pub(super) fn event_fingerprint(&self) -> Option<u64> {
+        let id = self.id?;
+        let mut hash = DefaultHasher::new();
+        (
+            id,
+            self.created,
+            &self.app_id,
+            &self.app,
+            &self.title,
+            &self.body,
+        )
+            .hash(&mut hash);
+        Some(hash.finish().max(1))
+    }
+
     pub(super) fn matches_wechat_from_other_source(&self, other: &Self) -> bool {
         self.local_wechat != other.local_wechat
             && self.is_wechat()
@@ -192,6 +208,25 @@ impl Notice {
 
     pub(super) fn is_live(&self) -> bool {
         self.id.is_some() || self.local_wechat
+    }
+
+    pub(super) fn rule_sender(&self) -> &str {
+        if self.local_wechat {
+            "WeChat.exe"
+        } else {
+            &self.app_id
+        }
+    }
+
+    pub(super) fn can_group_with(&self, other: &Self) -> bool {
+        if self.local_wechat || other.local_wechat {
+            return self.local_wechat && other.local_wechat;
+        }
+        self.id.is_some()
+            && other.id.is_some()
+            && !self.app_id.is_empty()
+            && self.app_id == other.app_id
+            && (!is_phone_link_sender(&self.app_id) || self.title == other.title)
     }
 
     fn local_wechat(title: String, body: String, language: Language) -> Self {
@@ -562,6 +597,23 @@ pub(super) fn compact(text: &[u16], max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouping_uses_a_real_sender_and_keeps_forwarded_mobile_apps_separate() {
+        let sample = Notice::sample(0, Language::English);
+        let mut first = Notice::sample(0, Language::English);
+        first.id = Some(1);
+        first.app_id = "Microsoft.YourPhone_8wekyb3d8bbwe!App".into();
+        first.title = "App A".into();
+        let mut second = Notice::sample(1, Language::English);
+        second.id = Some(2);
+        second.app_id.clone_from(&first.app_id);
+        second.title = "App B".into();
+        assert!(!first.can_group_with(&sample));
+        assert!(!first.can_group_with(&second));
+        second.title.clone_from(&first.title);
+        assert!(first.can_group_with(&second));
+    }
 
     #[test]
     fn changing_language_updates_samples_and_preserves_original_notification_text() {

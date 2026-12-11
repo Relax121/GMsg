@@ -65,11 +65,11 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .title-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font-size: 12px; color: var(--tab-text); background: var(--background); }
 .caption-buttons { margin-left: auto; color: var(--muted); }
 .desktop :focus-visible { outline-color: var(--focus); }
-.settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); }
+.settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); background: linear-gradient(to right, var(--sidebar) var(--sidebar-width), var(--background) 0); }
 .settings :is(.heading-icon, .heading, .settings-tabs button, .setting-row, [data-bounds], .version) { position: absolute; }
-.settings-tabs { position: absolute; z-index: 1; border-radius: var(--row-radius); background: var(--tab-track); }
-.tabs-highlight { position: absolute; inset: var(--tab-inset) auto var(--tab-inset) var(--tab-inset); border-radius: calc(var(--row-radius) - var(--tab-inset)); background: var(--selection); pointer-events: none; transition: transform var(--page-duration) ease-out; }
-.settings-tabs button { background: transparent; color: var(--tab-muted); border: 0; border-radius: var(--row-radius); }
+.settings-tabs { position: absolute; z-index: 1; border-radius: var(--row-radius); }
+.tabs-highlight { position: absolute; inset: var(--tab-inset) auto auto var(--tab-inset); border-radius: calc(var(--row-radius) - var(--tab-inset)); background: var(--selection); pointer-events: none; transition: transform var(--page-duration) ease-out; }
+.settings-tabs button { padding-inline: 2.4cqw; text-align: left; background: transparent; color: var(--tab-muted); border: 0; border-radius: var(--row-radius); }
 .settings-tabs button[aria-selected="true"] { color: var(--tab-text); }
 .settings-page { position: absolute; inset: 0; pointer-events: none; }
 .settings-page::before {
@@ -105,7 +105,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .setting-row :is(label, output, span), .native-status, .version { align-content: center; }
 .settings .native-status { color: var(--row-detail); }
 .wechat-label { font-size: var(--wechat-label-font); }
-.version { color: var(--tertiary); text-align: right; }
+.version { color: var(--tertiary); text-align: left; }
 .setting-row output { text-align: right; font-size: var(--value-font); font-weight: 600; font-family: var(--display-font); font-variant-numeric: tabular-nums; }
 .setting-row input { appearance: none; margin: 0; padding: 0; background: transparent; }
 .setting-row input::-webkit-slider-runnable-track {

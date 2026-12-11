@@ -87,6 +87,8 @@ let wechatSample = false;
 let theme = '0';
 let density = '1';
 let activeTab = tabs[0];
+let hideBody = false;
+let sound = '0';
 let activePage;
 let updateTimer;
 let language = 'zh';
@@ -163,25 +165,26 @@ function renderSettings() {
   studio.style.setProperty('--windows-display-face', JSON.stringify(value('UI_DISPLAY_FACE')));
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
-  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'WECHAT_LABEL_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING']) {
+  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'WECHAT_LABEL_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING', 'SIDEBAR_WIDTH']) {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
   studio.style.setProperty('--hover-duration', `${value('HOVER_MS')}ms`);
   setBounds(settings.querySelector('.heading-icon'), value('HEADING_ICON_RECT'));
   setBounds(byId('heading'), value('HEADING_RECT'));
-  byId('heading').textContent = value('HEADING');
   const sampleTest = byId('demo');
   setBounds(sampleTest, value(sampleTest.dataset.bounds));
   sampleTest.firstElementChild.textContent = value('SAMPLE_TEST_LABEL');
   const tabLabels = ['GENERAL_LABEL', 'APPEARANCE_LABEL', 'GMSG_LABEL'];
   const [x, y, tabWidth, tabHeight] = value('TAB_RECT');
-  setBounds(tabsStrip, [x, y, 2 * value('TAB_STEP') + tabWidth, tabHeight]);
+  setBounds(tabsStrip, [x, y, tabWidth, 2 * value('TAB_STEP') + tabHeight]);
   tabsHighlight.style.width = `${(tabWidth - 2 * value('TAB_INSET')) * 100 / width}cqw`;
+  tabsHighlight.style.height = `${(tabHeight - 2 * value('TAB_INSET')) * 100 / width}cqw`;
   tabsHighlight.style.setProperty('--page-duration', `${value('PAGE_ANIMATION_MS')}ms`);
   tabs.forEach((tab, index) => {
-    setBounds(tab, [index * value('TAB_STEP'), 0, tabWidth, tabHeight]);
+    setBounds(tab, [0, index * value('TAB_STEP'), tabWidth, tabHeight]);
     tab.textContent = value(tabLabels[index]);
   });
+  byId('heading').textContent = activeTab.textContent;
   positionPicker.firstElementChild.textContent = value('POSITION_PICK_HINT');
   const version = settings.querySelector('.version');
   setBounds(version, value('VERSION_RECT'));
@@ -200,7 +203,8 @@ function layoutPageRows() {
   let last = 0;
   for (const row of activePage.querySelectorAll('[data-row]')) {
     const index = value(row.dataset.row);
-    const position = general && !access && index >= value('STARTUP_ROW') ? index - 1 : index;
+    const position = index - Number(general && !access && index > value('ACCESS_ROW')) -
+      Number(general && !custom && index > value('REPOSITION_ROW'));
     setBounds(row, offset(rowBounds, 0, position * pitch));
     if (row.id !== 'reposition-row' || custom) last = Math.max(last, position);
   }
@@ -242,14 +246,14 @@ function renderAppearance() {
   const choices = [
     ['theme', ['THEME_SYSTEM', 'THEME_LIGHT', 'THEME_DARK'], theme],
     ['density', ['DOUBLE_LABEL', 'SINGLE_LABEL'], density],
-    ['position', ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'CUSTOM_LABEL'], selectedPosition],
   ];
   for (const [id, labels, selected] of choices) setOptions(byId(id), labels.map(value), selected);
-  byId('reposition-row').hidden = selectedPosition !== customPosition;
 }
 
 function renderGeneral() {
   setOptions(byId('language'), ['CHINESE_LABEL', 'ENGLISH_LABEL'].map(value), language === 'en' ? '1' : '0');
+  setOptions(byId('position'), ['BOTTOM_RIGHT', 'BOTTOM_LEFT', 'TOP_RIGHT', 'TOP_LEFT', 'CUSTOM_LABEL'].map(value), selectedPosition);
+  byId('reposition-row').hidden = selectedPosition !== customPosition;
 
   const scenario = byId('scenario').value;
   const [status, access] = scenarios[scenario];
@@ -259,6 +263,7 @@ function renderGeneral() {
   byId('access').hidden = !access;
   byId('access').textContent = access ? value(access) : '';
   const updates = byId('updates');
+  setBounds(updates, value('UPDATE_RECT'));
   updates.firstElementChild.textContent = value(updateTimer ? 'UPDATES_OPENING' : 'UPDATES_LABEL');
   const startup = byId('startup');
   const portable = scenario === 'portable';
@@ -268,6 +273,11 @@ function renderGeneral() {
   startup.setAttribute('aria-disabled', portable);
   startup.setAttribute('aria-checked', !portable && startupOn);
   startup.classList.toggle('on', !portable && startupOn);
+  byId('hide-body').setAttribute('aria-checked', hideBody);
+  byId('hide-body').setAttribute('aria-label', value('HIDE_BODY_LABEL'));
+  byId('hide-body').classList.toggle('on', hideBody);
+  byId('hide-body-state').textContent = value(hideBody ? 'STARTUP_ON' : 'STARTUP_OFF');
+  setOptions(byId('sound'), ['THEME_SYSTEM', 'SOUND_OFF'].map(value), sound);
   renderDisplayOptions();
 }
 
@@ -309,6 +319,10 @@ function renderCard() {
     : `${value('WECHAT_NAME')} · ${value('WECHAT_SAMPLE_SENDER')}`)
     : single ? value('SAMPLE_TITLE') : `${value('SAMPLE_APP')} · ${value('SAMPLE_TITLE')}`;
   byId('card-body').textContent = value(wechatSample ? 'WECHAT_SAMPLE_BODY' : 'SAMPLE_BODY');
+  if (hideBody) {
+    byId('card-title').textContent = value(wechatSample ? 'WECHAT_NAME' : 'SAMPLE_APP');
+    byId('card-body').textContent = value('HIDDEN_BODY');
+  }
   placeCard();
 }
 
@@ -368,7 +382,8 @@ function mountPage(tab) {
     item.tabIndex = selected ? 0 : -1;
   }
   const position = next * value('TAB_STEP') * 100 / value('WINDOW_WIDTH');
-  tabsHighlight.style.transform = `translateX(${position}cqw)`;
+  tabsHighlight.style.transform = `translateY(${position}cqw)`;
+  byId('heading').textContent = tab.textContent;
   renderPageControls();
 }
 
@@ -376,8 +391,8 @@ tabs.forEach((tab, index) => {
   tab.addEventListener('click', () => mountPage(tab));
   tab.addEventListener('keydown', event => {
     const destination = {
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowRight: (index + 1) % tabs.length,
+      ArrowUp: (index + tabs.length - 1) % tabs.length,
+      ArrowDown: (index + 1) % tabs.length,
       Home: 0,
       End: tabs.length - 1,
     }[event.key];
@@ -428,6 +443,9 @@ settings.addEventListener('change', ({ target }) => {
       theme = target.value;
       renderTheme();
       break;
+    case 'sound':
+      sound = target.value;
+      break;
     case 'language':
       setLanguage(target.value);
       break;
@@ -441,6 +459,7 @@ settings.addEventListener('change', ({ target }) => {
         startPositionSelection(target);
       } else {
         selectedPosition = target.value;
+        layoutPageRows();
         renderCard();
       }
       break;
@@ -483,6 +502,7 @@ positionPicker.addEventListener('click', event => {
   customPoint = event.detail === 0 ? previewPoint : pointOnDesktop(event.clientX, event.clientY);
   selectedPosition = customPosition;
   byId('position').value = customPosition;
+  layoutPageRows();
   endPositionSelection();
 });
 positionPicker.addEventListener('keydown', event => {
@@ -523,6 +543,11 @@ settings.addEventListener('click', ({ target }) => {
         startupOn = !startupOn;
         renderGeneral();
       }
+      break;
+    case 'hide-body':
+      hideBody = !hideBody;
+      renderGeneral();
+      renderCard();
       break;
     case 'demo':
       showSample(false);

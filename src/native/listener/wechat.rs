@@ -28,6 +28,7 @@ use crate::{core::LIMIT, design::Language, native::NEW_WECHAT_NOTICE};
 const POLL: Duration = Duration::from_millis(1500);
 const IDLE: Duration = Duration::from_secs(4);
 const MAX_ROWS: i32 = 64;
+const MAX_LIST_CANDIDATES: i32 = 48;
 
 pub(in crate::native) struct Watch {
     _stop: Sender<()>,
@@ -112,6 +113,8 @@ struct Reader {
     automation: IUIAutomation2,
     cell: IUIAutomationCondition,
     list: IUIAutomationCondition,
+    list_candidates: IUIAutomationCondition,
+    list_cache: IUIAutomationCacheRequest,
     item: IUIAutomationCondition,
     cache: IUIAutomationCacheRequest,
 }
@@ -131,6 +134,16 @@ impl Reader {
         )?;
         let list = automation
             .CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("session_list"))?;
+        let list_candidates = automation.CreateOrCondition(
+            &automation.CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &VARIANT::from(UIA_ListControlTypeId.0),
+            )?,
+            &class("mmui::SessionListView")?,
+        )?;
+        let list_cache = automation.CreateCacheRequest()?;
+        list_cache.SetTreeScope(TreeScope_Element)?;
+        list_cache.AddProperty(UIA_AutomationIdPropertyId)?;
         let item = automation.CreatePropertyCondition(
             UIA_ControlTypePropertyId,
             &VARIANT::from(UIA_ListItemControlTypeId.0),
@@ -144,6 +157,8 @@ impl Reader {
             automation,
             cell,
             list,
+            list_candidates,
+            list_cache,
             item,
             cache,
         })
@@ -171,7 +186,26 @@ impl Reader {
         let root = self.automation.ElementFromHandle(hwnd)?;
         let cells = root.FindAllBuildCache(TreeScope_Descendants, &self.cell, &self.cache)?;
         let cells = if cells.Length()? == 0 {
-            let list = root.FindFirst(TreeScope_Descendants, &self.list)?;
+            let list = if let Ok(list) = root.FindFirst(TreeScope_Descendants, &self.list) {
+                list
+            } else {
+                // Newer clients can qualify the same AutomationId with its parent path.
+                let candidates = root.FindAllBuildCache(
+                    TreeScope_Descendants,
+                    &self.list_candidates,
+                    &self.list_cache,
+                )?;
+                let list = (0..candidates.Length()?.min(MAX_LIST_CANDIDATES)).find_map(|index| {
+                    let element = candidates.GetElement(index).ok()?;
+                    let id = element.CachedAutomationId().ok()?;
+                    let id = String::from_utf16_lossy(id.as_wide());
+                    (id.rsplit('.').next() == Some("session_list")).then_some(element)
+                });
+                let Some(list) = list else {
+                    return Ok(None);
+                };
+                list
+            };
             list.FindAllBuildCache(TreeScope_Children, &self.item, &self.cache)?
         } else {
             cells

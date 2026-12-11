@@ -19,6 +19,8 @@ use crate::core::{Config, Placement};
 use crate::design;
 
 pub const CLASS: PCWSTR = w!("GMsg.Card");
+pub const CLOSE_SIZE: i32 = 20;
+pub const CLOSE_INSET: i32 = 3;
 const PRINT_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
 pub struct Bitmap {
@@ -132,6 +134,60 @@ impl Drop for Bitmap {
     }
 }
 
+pub fn tray_badge(base: HICON, number: usize, color: u32) -> Result<HICON> {
+    const SIDE: i32 = 32;
+    const DIGITS: [[u8; 5]; 8] = [
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 2, 2, 2],
+        [7, 5, 7, 5, 7],
+    ];
+    let bitmap = Bitmap::new(SIDE, SIDE)?;
+    unsafe {
+        DrawIconEx(bitmap.dc, 0, 0, base, SIDE, SIDE, 0, None, DI_NORMAL)?;
+        let _ = GdiFlush();
+        let pixels = slice::from_raw_parts_mut(bitmap.bits.cast::<u32>(), (SIDE * SIDE) as usize);
+        let center: i32 = 24;
+        for y in center - 7..=center + 7 {
+            for x in center - 7..=center + 7 {
+                if (x - center).pow(2) + (y - center).pow(2) <= 49 {
+                    pixels[(y * SIDE + x) as usize] = 0xff00_0000 | color;
+                }
+            }
+        }
+        if let Some(rows) = number.checked_sub(1).and_then(|index| DIGITS.get(index)) {
+            for (row, mask) in rows.iter().enumerate() {
+                for col in 0..3 {
+                    if mask & (1 << (2 - col)) != 0 {
+                        for sub in [0, 1, SIDE as usize, SIDE as usize + 1] {
+                            let start = (19 + 2 * row) * SIDE as usize + 21 + 2 * col;
+                            pixels[start + sub] = 0xffff_ffff;
+                        }
+                    }
+                }
+            }
+        }
+        let mask_bits = [0u8; (SIDE * SIDE / 8) as usize];
+        let mask = CreateBitmap(SIDE, SIDE, 1, 1, Some(mask_bits.as_ptr().cast()));
+        if mask.is_invalid() {
+            return Err(windows::core::Error::from_win32());
+        }
+        SelectObject(bitmap.dc, bitmap.old);
+        let result = CreateIconIndirect(&ICONINFO {
+            fIcon: true.into(),
+            hbmMask: mask,
+            hbmColor: bitmap.bitmap,
+            ..Default::default()
+        });
+        let _ = DeleteObject(mask);
+        result
+    }
+}
+
 pub struct Canvas {
     target: ID2D1DCRenderTarget,
     write: IDWriteFactory,
@@ -142,6 +198,9 @@ pub struct CardStyle {
     single: bool,
     opacity: i32,
     light: bool,
+    hidden_body: Option<&'static str>,
+    pinned: bool,
+    group: Option<(u16, design::Language)>,
 }
 
 impl CardStyle {
@@ -150,7 +209,21 @@ impl CardStyle {
             single: config.single,
             opacity: config.opacity,
             light,
+            hidden_body: None,
+            pinned: false,
+            group: None,
         }
+    }
+
+    pub fn with_state(mut self, hidden_body: Option<&'static str>, pinned: bool) -> Self {
+        self.hidden_body = hidden_body;
+        self.pinned = pinned;
+        self
+    }
+
+    pub fn with_group(mut self, count: u16, language: design::Language) -> Self {
+        self.group = (count > 1).then_some((count, language));
+        self
     }
 }
 
@@ -208,7 +281,8 @@ impl Canvas {
             design::DOUBLE_RADIUS
         };
         let one_pixel = 1.0 / scale;
-        let border = one_pixel / 2.0;
+        let stroke = if style.pinned { 1.5 } else { one_pixel };
+        let border = stroke / 2.0;
         let card = rounded(
             border,
             border,
@@ -235,9 +309,14 @@ impl Canvas {
             self.target.BeginDraw();
             self.target.Clear(Some(&color(0, 0.0)));
             self.target.FillRoundedRectangle(&card, &brush);
-            brush.SetColor(&color(palette.card_border, 1.0));
+            let border_color = if style.pinned {
+                palette.blue
+            } else {
+                palette.card_border
+            };
+            brush.SetColor(&color(border_color, 1.0));
             self.target
-                .DrawRoundedRectangle(&card, &brush, one_pixel, None);
+                .DrawRoundedRectangle(&card, &brush, stroke, None);
 
             let paint_contents = || -> Result<()> {
                 if let Some(icon) = icon {
@@ -290,14 +369,25 @@ impl Canvas {
                     );
                 }
 
+                let summary = style
+                    .group
+                    .map(|(count, language)| design::group_summary(count, language));
+                let body = style
+                    .hidden_body
+                    .or(summary.as_deref())
+                    .unwrap_or(&notice.body);
+                let use_app_title = style.hidden_body.is_some() || summary.is_some();
+                let content_end = width - if style.pinned { 26.0 } else { 10.0 };
                 if style.single {
                     brush.SetColor(&color(palette.card_title, 1.0));
-                    let label =
-                        if notice.title.is_empty() || (notice.id.is_some() && icon.is_none()) {
-                            &notice.app
-                        } else {
-                            &notice.title
-                        };
+                    let label = if use_app_title
+                        || notice.title.is_empty()
+                        || (notice.id.is_some() && icon.is_none())
+                    {
+                        &notice.app
+                    } else {
+                        &notice.title
+                    };
                     let used = self.text(
                         label,
                         design::SINGLE_TITLE_FONT,
@@ -307,15 +397,15 @@ impl Canvas {
                     )?;
                     brush.SetColor(&color(palette.card_body, 1.0));
                     self.text(
-                        &notice.body,
+                        body,
                         design::SINGLE_BODY_FONT,
-                        rect(used + 43.0, 0.0, width - 11.0, height),
+                        rect(used + 43.0, 0.0, content_end, height),
                         &brush,
                         shadow,
                     )?;
                 } else {
                     brush.SetColor(&color(palette.card_title, 1.0));
-                    let header = if notice.title.is_empty() {
+                    let header = if use_app_title || notice.title.is_empty() {
                         notice.app.clone()
                     } else {
                         format!("{}  ·  {}", notice.app, notice.title)
@@ -323,18 +413,40 @@ impl Canvas {
                     self.text(
                         &header,
                         design::DOUBLE_TITLE_FONT,
-                        rect(33.0, 5.0, width - 11.0, 24.0),
+                        rect(33.0, 5.0, content_end, 24.0),
                         &brush,
                         shadow,
                     )?;
                     brush.SetColor(&color(palette.card_body, 1.0));
                     self.text(
-                        &notice.body,
+                        body,
                         design::DOUBLE_BODY_FONT,
                         rect(10.0, 24.0, width - 10.0, height - 4.0),
                         &brush,
                         shadow,
                     )?;
+                }
+                if style.pinned {
+                    let inset = CLOSE_INSET as f32;
+                    let size = CLOSE_SIZE as f32;
+                    let close = rounded(
+                        width - inset - size,
+                        inset,
+                        width - inset,
+                        inset + size,
+                        size / 2.0,
+                    );
+                    brush.SetColor(&color(palette.field, 1.0));
+                    self.target.FillRoundedRectangle(&close, &brush);
+                    brush.SetColor(&color(palette.tab_text, 1.0));
+                    let point = |dx, dy| D2D_POINT_2F {
+                        x: width - inset - size / 2.0 + dx,
+                        y: inset + size / 2.0 + dy,
+                    };
+                    self.target
+                        .DrawLine(point(-3.0, -3.0), point(3.0, 3.0), &brush, 1.2, None);
+                    self.target
+                        .DrawLine(point(3.0, -3.0), point(-3.0, 3.0), &brush, 1.2, None);
                 }
                 Ok(())
             };

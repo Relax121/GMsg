@@ -6,6 +6,38 @@ pub const FADE_MS: u64 = 180;
 pub const OVERFLOW_MS: u64 = 120;
 pub const CLICK_GUARD_MS: u64 = 300;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CardOptions {
+    pub limit: usize,
+    pub hide_body: bool,
+    pub sound_off: bool,
+}
+
+impl Default for CardOptions {
+    fn default() -> Self {
+        Self {
+            limit: LIMIT,
+            hide_body: false,
+            sound_off: false,
+        }
+    }
+}
+
+impl CardOptions {
+    pub fn encode(self) -> u32 {
+        self.limit as u32 | (u32::from(self.hide_body) << 2) | (u32::from(self.sound_off) << 3)
+    }
+
+    pub fn decode(value: u32) -> Option<Self> {
+        let limit = (value & 3) as usize;
+        (value <= 15 && (1..=LIMIT).contains(&limit)).then_some(Self {
+            limit,
+            hide_body: value & 4 != 0,
+            sound_off: value & 8 != 0,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Anchor {
     BottomRight,
@@ -317,6 +349,26 @@ pub struct Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_card_options_validate_without_changing_legacy_preferences() {
+        assert_eq!(CardOptions::decode(0), None);
+        assert_eq!(CardOptions::decode(4), None);
+        assert_eq!(CardOptions::decode(8), None);
+        for limit in 1..=LIMIT {
+            for hide_body in [false, true] {
+                for sound_off in [false, true] {
+                    let value = CardOptions {
+                        limit,
+                        hide_body,
+                        sound_off,
+                    };
+                    assert_eq!(CardOptions::decode(value.encode()), Some(value));
+                }
+            }
+        }
+        assert_eq!(CardOptions::default().limit, LIMIT);
+    }
 
     #[test]
     fn settings_round_trip_and_validate() {
