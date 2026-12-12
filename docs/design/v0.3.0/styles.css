@@ -734,7 +734,7 @@ input:focus-visible,
 .toast-layer.pos-bl { left: 20px; bottom: 20px; }
 .toast-layer.pos-tl { left: 20px; top: 20px; }
 .toast-layer .card-stack {
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 .toast-layer .card-stack.is-leaving {
   opacity: 0;
@@ -815,7 +815,7 @@ input:focus-visible,
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 .toast-enter {
-  animation: toastIn 170ms cubic-bezier(0.2, 0.85, 0.25, 1);
+  animation: toastIn 180ms cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
 /* Floating Popovers: Mute Duration (#5), Toast Right-Click (#1), Recent History (#2) */
@@ -937,6 +937,7 @@ input:focus-visible,
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
   }
   .nav-item:hover .nav-icon,
   .nav-item:hover .nav-icon * {
@@ -1217,75 +1218,71 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   pointer-events: auto;
   --gap: 8px;
 }
+/* Cards stay in the same grid cell. The same direction drives both the
+   exposed lip and the full spread so the front card never moves. */
 .card-stack > .notif-card {
   grid-area: 1 / 1;
   min-width: 0;
+  --depth: 0;
+  --travel: 7px;
+  --ease: cubic-bezier(.2, .8, .25, 1);
+  transform: translateY(calc(var(--spread, 1) * var(--depth) * var(--travel)));
+  transition: transform 180ms var(--ease), margin-inline 180ms var(--ease),
+    opacity 160ms ease, border-radius 180ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 .card-stack .toast-sub { color: var(--ink-secondary); }
 .card-stack .toast-body { color: var(--ink-heading); }
 .card-stack > .notif-card:first-child { z-index: 2; }
-.card-stack > .notif-card:nth-child(2) { --depth: 1; z-index: 1; }
-.card-stack > .notif-card:nth-child(3) { --depth: 2; }
-.card-stack > .notif-card:not(:first-child) {
-  visibility: hidden;
-  opacity: 0;
+.card-stack > .notif-card:nth-child(2) { --depth: 1; z-index: 1; --fold-opacity: .85; }
+.card-stack > .notif-card:nth-child(3) { --depth: 2; --fold-opacity: .65; }
+.card-stack > .notif-card > :not(.toast-close) { transition: opacity 120ms ease; }
+.card-stack:not(.expanded) > .notif-card:not(:first-child) {
+  margin-inline: calc(8px * var(--depth));
+  border-radius: calc(12px - var(--depth) * 1px);
+  opacity: var(--fold-opacity);
+  box-shadow: 0 2px 6px #06132818;
   pointer-events: none;
-  transform: translateY(0) scale(.94);
-  transition: transform 180ms ease, opacity 140ms ease, visibility 0s 180ms;
 }
-.card-stack:is(:hover, :focus-within) > .notif-card:not(:first-child) {
-  visibility: visible;
-  opacity: 1;
-  transform: translateY(calc(var(--spread, 1) * var(--depth) * (100% + var(--gap))));
-  transition-delay: 0s;
+.card-stack:not(.expanded) > .notif-card:nth-child(3) { box-shadow: none; }
+.card-stack:not(.expanded) > .notif-card:not(:first-child) > * {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.toast-layer:not(.is-yielding) .card-stack:not(.is-leaving):is(:hover, :focus-within) > .notif-card {
-  pointer-events: auto;
+.card-stack.expanded > .notif-card:not(:first-child) {
+  --travel: calc(100% + var(--gap));
+  transition-duration: 220ms;
+}
+.card-stack.is-opening > .notif-card:nth-child(3) { transition-delay: 24ms; }
+.card-stack.is-opening > .notif-card:not(:first-child) > :not(.toast-close) {
+  transition-delay: 70ms;
 }
 #previewStack {
   max-width: 100%;
   margin: 8px auto 0;
   transition: width 80ms linear;
 }
+#popupStack { max-width: calc(100vw - 40px); }
 #previewStack .notif-card { pointer-events: none; box-shadow: 0 4px 14px #05173326; }
+#previewStack.single { margin-top: 14px; }
 
-.card-stack::before, .card-stack::after {
-  position: absolute;
-  pointer-events: auto;
-  z-index: -1;
-  inset: 12px 9px -7px;
-  border: 1px solid var(--card-border);
-  border-radius: 11px;
-  background: rgba(var(--card-bg-rgb), var(--card-bg-alpha));
-  box-shadow: 0 3px 9px #06132820;
-  opacity: .84;
-}
-.card-stack[data-count="2"]::before, .card-stack[data-count="3"]::before,
-.card-stack[data-count="3"]::after { content: ''; }
-.card-stack::after { z-index: -2; inset: 26px 18px -14px; opacity: .62; }
-/* Keep a continuous hover target over the folded lip and all gaps.
-   The top card never moves, including for bottom-anchored notifications. */
+/* A continuous hit area bridges gaps and the small exposed edges. */
 .card-stack[data-count="2"] { --rows: 1; }
 .card-stack[data-count="3"] { --rows: 2; }
-.card-stack:is(:hover, :focus-within)::after { display: none; }
-.card-stack:is(:hover, :focus-within)::before {
-  --reach: calc(-1 * var(--rows) * (100% + var(--gap)));
+.card-stack:is([data-count="2"], [data-count="3"])::before {
+  content: '';
+  --reach: calc(-7px * var(--rows));
+  position: absolute;
   inset: 0 0 var(--reach);
-  border: none;
-  box-shadow: none;
-  background: transparent;
+  z-index: -1;
 }
-.toast-layer:is(.pos-br, .pos-bl, .expand-up) .card-stack:is(:hover, :focus-within)::before {
-  inset: var(--reach) 0 calc(-7px * var(--rows));
-}
-.toast-layer.is-yielding .card-stack::before,
-.toast-layer.is-yielding .card-stack::after { pointer-events: none; }
-#previewStack.single { margin-top: 14px; }
+.card-stack.expanded::before { --reach: calc(-1 * var(--rows) * (100% + var(--gap))); }
+.toast-layer:is(.pos-br, .pos-bl, .expand-up) .card-stack::before { inset: var(--reach) 0 0; }
 .preview-panel { transition: height 180ms ease; }
-.preview-panel:has(#previewStack[data-count="2"]:hover) { height: 179px; }
-.preview-panel:has(#previewStack[data-count="3"]:hover) { height: 240px; }
-.preview-panel:has(#previewStack.single[data-count="2"]:hover) { height: 170px; }
-.preview-panel:has(#previewStack.single[data-count="3"]:hover) { height: 222px; }
+.preview-panel:has(#previewStack.expanded[data-count="2"]) { height: 179px; }
+.preview-panel:has(#previewStack.expanded[data-count="3"]) { height: 240px; }
+.preview-panel:has(#previewStack.single.expanded[data-count="2"]) { height: 170px; }
+.preview-panel:has(#previewStack.single.expanded[data-count="3"]) { height: 222px; }
 .sources-intro { padding: 3px 4px 0; }
 .sources-intro h2 { color: var(--ink-heading); font-size: 15px; }
 #sourcesCount { font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1319,7 +1316,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   .app-details .chevron { margin-inline: 0; }
   .preview-panel { padding-inline: 8px; }
   .undo-bar { left: 10px; transform: none; max-width: calc(100vw - 100px); }
-  .toast-layer .notif-card { max-width: calc(100vw - 40px); }
   .app-details { gap: 6px; }
   .content-pane footer { flex-wrap: wrap; }
   #saveHint { flex: 1; min-width: 60px; }
