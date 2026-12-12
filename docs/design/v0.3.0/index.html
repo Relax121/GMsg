@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=blue1" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -163,9 +163,9 @@
               <span id="txtSectionTitle" class="text-[16px] font-semibold tracking-tight whitespace-nowrap" style="color: var(--ink-heading);">通用</span>
 
               <!-- Global Windows Silence / DND Status Indicator (#5 Timed Mute Menu) -->
-              <button id="mutePill" class="mute-pill" onclick="toggleMuteMenu(event)" aria-haspopup="menu" aria-expanded="false">
-                <span id="muteDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
-                <span id="muteText">正常</span>
+              <button id="mutePill" class="mute-pill" onclick="toggleMuteMenu(event)" aria-controls="muteMenu" aria-haspopup="menu" aria-expanded="false">
+                <span id="muteDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
+                <span id="muteText">通知正常</span><span class="chevron" aria-hidden="true"></span>
               </button>
             </div>
 
@@ -177,13 +177,14 @@
           </header>
 
       <!-- TAB 0: 通用（拆为两组：提醒行为 / 系统 #16） -->
-      <section id="tab0" class="space-y-3 tab-enter">
+      <section id="tab0" class="tab-enter">
+        <h2 id="txtDisplayGroup">通知显示</h2>
         <!-- Group 1: 提醒行为 -->
         <div class="group">
           <div class="row">
             <span id="txtPosition" class="row-label">显示位置</span>
             <div class="select-wrap">
-              <select id="posSelect" class="apple-select" onchange="onPosChange()">
+              <select id="posSelect" aria-labelledby="txtPosition" class="apple-select" onchange="onPosChange()">
                 <option id="optBr" value="br">右下角</option>
                 <option id="optTr" value="tr">右上角</option>
                 <option id="optBl" value="bl">左下角</option>
@@ -207,7 +208,7 @@
 
           <div class="row">
             <span id="txtHideBody" class="row-label">隐藏正文</span>
-            <button id="toggleHideBody" class="toggle" role="switch" aria-checked="false" onclick="onHideBodyToggle(this)">
+            <button id="toggleHideBody" aria-labelledby="txtHideBody" class="toggle" role="switch" aria-checked="false" onclick="onHideBodyToggle(this)">
               <span class="toggle-knob"></span>
             </button>
           </div>
@@ -223,6 +224,7 @@
         </div>
 
         <!-- Group 2: 系统 -->
+        <h2 id="txtSystemGroup">系统设置</h2>
         <div class="group">
           <div class="row">
             <span id="txtLanguage" class="row-label">语言</span>
@@ -234,19 +236,20 @@
           </div>
 
           <div class="row">
-            <div class="flex items-center gap-2 min-w-0">
+            <div class="permission-label flex items-center gap-2 min-w-0">
               <span id="txtSysNotif" class="row-label truncate">Windows 通知权限</span>
               <button id="btnPermStatus" class="perm-dot-btn" onclick="cyclePermState()" title="点击切换权限正常/异常态预览">
-                <span id="permDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+                <span id="permDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
                 <span id="txtConnected">已开启</span>
               </button>
             </div>
             <button id="btnSysSettings" class="ctrl-btn" onclick="onPermAction()">设置</button>
           </div>
 
+          <div id="permissionHint" class="hidden" role="alert"></div>
           <div class="row">
             <span id="txtStartup" class="row-label">开机自启</span>
-            <button id="toggleStartup" class="toggle" role="switch" aria-checked="true" onclick="flipSwitch(this)">
+            <button id="toggleStartup" aria-labelledby="txtStartup" class="toggle" role="switch" aria-checked="true" onclick="flipSwitch(this); savePreferences()">
               <span class="toggle-knob"></span>
             </button>
           </div>
@@ -255,6 +258,21 @@
 
       <!-- TAB 1: 外观（统一右栏栅格 #17、背景透明不降文字对比度 #18、1s 步进 #19） -->
       <section id="tab1" class="hidden space-y-3 tab-enter">
+        <div class="preview-panel" role="group" aria-labelledby="previewTitle">
+          <div class="preview-heading">
+            <span id="previewTitle">实时预览</span>
+            <span id="previewSummary"></span>
+          </div>
+          <div id="previewStack">
+            <div class="notif-card">
+              <svg class="w-6 h-6 flex-shrink-0" aria-hidden="true"><use href="#app-icon-wechat"/></svg>
+              <div class="min-w-0 flex-1">
+                <div id="previewApp" class="toast-sub text-xs truncate"></div>
+                <div id="previewBody" class="toast-body text-[13px] font-medium truncate"></div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="group">
           <div class="row">
             <span id="txtThemeMode" class="row-label">主题模式</span>
@@ -290,7 +308,7 @@
           <div class="row">
             <span id="txtWidth" class="row-label">宽度</span>
             <div class="slider-group">
-              <input id="slWidth" type="range" min="220" max="340" step="2" value="276" class="apple-slider"
+              <input id="slWidth" aria-labelledby="txtWidth" type="range" min="220" max="340" step="2" value="276" class="apple-slider"
                      oninput="onSliderInput()" onchange="onSliderCommit()" />
               <span id="outWidth" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">276</span>
             </div>
@@ -299,7 +317,7 @@
           <div class="row">
             <span id="txtOpacity" class="row-label">背景不透明度</span>
             <div class="slider-group">
-              <input id="slOpacity" type="range" min="60" max="100" step="1" value="100" class="apple-slider"
+              <input id="slOpacity" aria-labelledby="txtOpacity" type="range" min="60" max="100" step="1" value="100" class="apple-slider"
                      oninput="onSliderInput()" onchange="onSliderCommit()" />
               <span id="outOpacity" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">100%</span>
             </div>
@@ -308,7 +326,7 @@
           <div class="row">
             <span id="txtDuration" class="row-label">停留时长</span>
             <div class="slider-group">
-              <input id="slDuration" type="range" min="1" max="8" step="1" value="5" class="apple-slider"
+              <input id="slDuration" aria-labelledby="txtDuration" type="range" min="1" max="8" step="1" value="5" class="apple-slider"
                      oninput="onSliderInput()" onchange="onSliderCommit()" />
               <span id="outDuration" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">5s</span>
             </div>
@@ -318,6 +336,13 @@
 
       <!-- TAB 2: 应用（支持展开二级设置 #7、空态 #9、输入校验 #11） -->
       <section id="tab2" class="hidden space-y-3 tab-enter">
+        <div class="sources-intro">
+          <div class="flex items-center justify-between">
+            <h2 id="sourcesTitle">通知来源</h2>
+            <span id="sourcesCount"></span>
+          </div>
+          <p id="sourcesHint"></p>
+        </div>
         <div class="group">
           <div id="appEmptyState" class="hidden px-3 py-5 text-center space-y-1">
             <div id="txtEmptyTitle" class="text-[13px] font-medium" style="color: var(--ink-secondary);">尚未添加自定义应用</div>
@@ -340,7 +365,7 @@
           <!-- Inline Minimalist Custom App Composer -->
           <div id="addAppComposer" class="hidden px-3 py-2.5 space-y-2">
             <div class="flex items-center gap-2">
-              <input id="inputAppName" class="apple-input" type="text" placeholder="应用名或进程，如 QQ.exe"
+              <input id="inputAppName" maxlength="80" aria-labelledby="txtAddApp" class="apple-input" type="text" placeholder="应用名或进程，如 QQ.exe"
                      oninput="clearAppError()"
                      onkeydown="if(event.key==='Enter') addCustomAppFromInput(); if(event.key==='Escape') toggleAddComposer(false);" />
               <button id="btnConfirmAdd" class="accent-btn" style="height:30px; padding:0 12px;" onclick="addCustomAppFromInput()">添加</button>
@@ -356,11 +381,9 @@
 
         <!-- Minimal Content Footer (#10 恢复外观默认 / #12 测试通知) -->
         <footer class="flex items-center justify-between gap-2 pt-1">
-          <button id="btnReset" class="ghost-btn hidden" onclick="resetAppearanceDefaults()">恢复外观默认</button>
-          <div class="flex items-center gap-2.5 ml-auto">
-            <span id="footerWhisper" class="text-xs opacity-0 transition-opacity duration-200" style="color: var(--amber);">静音不弹窗</span>
-            <button id="btnSample" class="accent-btn" onclick="handleSampleClick()">测试通知</button>
-          </div>
+          <button id="btnReset" class="ghost-btn hidden" onclick="resetAppearanceDefaults()">恢复默认外观</button>
+          <span id="saveHint" role="status"></span>
+          <button id="btnSample" class="accent-btn" onclick="handleSampleClick()">测试通知</button>
         </footer>
       </div>
 
@@ -380,7 +403,7 @@
     <div id="trayDock" class="tray-dock">
       <button id="trayBtn" class="tray-btn relative" onclick="onTrayClick(event)" oncontextmenu="onTrayContextMenu(event)" aria-label="GMsg 托盘">
         <svg class="w-5 h-5 flex-shrink-0" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>
-        <span id="trayStatusDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+        <span id="trayStatusDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
         <span id="trayBadge" class="tray-badge hidden">0</span>
       </button>
     </div>
@@ -408,7 +431,7 @@
     </div>
 
     <!-- Timed Mute Popover Menu (#5) -->
-    <div id="muteMenu" class="pop-menu hidden" role="menu">
+    <div id="muteMenu" aria-labelledby="mutePill" class="pop-menu hidden" role="menu">
       <button id="muteOpt1h" class="tray-menu-item" role="menuitem" onclick="setMuteMode('1h')">静音 1 小时</button>
       <button id="muteOptToday" class="tray-menu-item" role="menuitem" onclick="setMuteMode('today')">今天静音</button>
       <button id="muteOptUntil" class="tray-menu-item" role="menuitem" onclick="setMuteMode('untilOff')">直到我关闭</button>
@@ -424,7 +447,7 @@
     <!-- Bottom Undo / Jump Action Snackbar (#1 & #4) -->
     <div id="undoBar" class="undo-bar hidden" role="status">
       <span id="undoText"></span>
-      <button id="undoActionBtn" class="hidden text-xs font-semibold cursor-pointer" style="color: var(--accent); background:none; border:none;" onclick="undoRemoveApp()">撤销</button>
+      <button id="undoActionBtn" class="hidden text-xs font-semibold cursor-pointer" style="color: var(--accent); background:none; border:none;" >撤销</button>
     </div>
 
     <!-- Custom Position Picker Overlay -->
@@ -439,6 +462,6 @@
     </div>
 
   </div>
-  <script src="./app.js"></script>
+  <script src="./app.js?v=blue1"></script>
 </body>
 </html>

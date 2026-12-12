@@ -12,13 +12,25 @@ const DEFAULTS = {
 const I18N = {
   zh: {
     title: '通知设置',
-    normal: '正常',
-    muted1h: '静音 1 小时',
-    mutedToday: '今天静音',
-    mutedUntil: '已静音',
-    muteOpt1h: '静音 1 小时',
-    muteOptToday: '今天静音',
-    muteOptUntil: '直到我关闭',
+    normal: '通知正常',
+    displayGroup: '通知显示',
+    systemGroup: '系统设置',
+    preview: '实时预览',
+    sources: '通知来源',
+    rules: '系统通知默认显示。关闭开关只会暂停该应用的 GMsg 弹窗，不影响 Windows 通知。移除应用会恢复默认规则。',
+    autoSave: '更改自动保存到此浏览器',
+    saved: '已保存',
+    unsaved: '仅本次有效',
+    permissionHint: 'GMsg 无法读取通知。点击「模拟授权」可预览恢复效果。',
+    permissionAction: '权限说明',
+    permissionToggle: '点击模拟开启或关闭权限',
+    pauseMenu: '暂停或恢复通知',
+    pauseUntil: '暂停至 ',
+    undone: '已撤销',
+    mutedUntil: '已暂停',
+    muteOpt1h: '暂停 1 小时',
+    muteOptToday: '暂停至今天结束',
+    muteOptUntil: '暂停至手动恢复',
     muteOptResume: '恢复通知',
     tab0: '通用',
     tab1: '外观',
@@ -28,7 +40,7 @@ const I18N = {
     permOn: '已开启',
     permOff: '未授权',
     settings: '设置',
-    permEnableBtn: '去开启',
+    permEnableBtn: '模拟授权',
     position: '显示位置',
     optBr: '右下角',
     optTr: '右上角',
@@ -51,8 +63,8 @@ const I18N = {
     cardStyle: '卡片样式',
     single: '单行',
     double: '双行',
-    maxStack: '最多显示',
-    width: '宽度',
+    maxStack: '同时显示通知',
+    width: '卡片宽度',
     opacity: '背景不透明度',
     duration: '停留时长',
     addApp: '添加应用',
@@ -65,30 +77,30 @@ const I18N = {
     errInvalid: '名称不能包含 / \\ : * ? " < > |',
     errDuplicate: '该应用已在列表中',
     subHideBody: '隐藏该应用正文',
-    subMute1h: '临时静音 1 小时',
-    subMutedTag: '已静音 1 小时',
+    subMute1h: '临时暂停 1 小时',
+    subMutedTag: '已暂停 1 小时',
     removeAria: '移除',
     removedPrefix: '已移除',
     undo: '撤销',
-    reset: '恢复外观默认',
-    whisperMuted: '静音不弹窗',
+    reset: '恢复默认外观',
+    whisperMuted: '通知已暂停',
     whisperNoPerm: '请先开启通知权限',
     sample: '测试通知',
     recentTitle: '最近通知',
     recentEmpty: '暂无未读通知',
     markAllRead: '全部已读',
     trayOpen: '打开设置',
-    trayMuteOn: '开启静音',
+    trayMuteOn: '暂停通知',
     trayMuteOff: '恢复通知',
     trayUpdate: '检查更新',
     trayHide: '隐藏窗口',
     trayQuit: '退出 GMsg',
     quitState: 'GMsg 已退出',
     relaunch: '重新启动',
-    ctxMute1h: '此应用静音 1 小时',
+    ctxMute1h: '此应用暂停 1 小时',
     ctxBlockApp: '不再提醒此应用',
     jumpedTo: '已跳转至',
-    mutedAppMsg: '已静音 1 小时',
+    mutedAppMsg: '已暂停 1 小时',
     blockedAppMsg: '已关闭提醒',
     mergedSuffix: '条新消息',
     checkingUpdate: '检查中…',
@@ -99,11 +111,11 @@ const I18N = {
     updatedToast: '已更新至 v0.4.0',
     pickerApp: '微信',
     pickerHint: '点击确认位置',
-    openedSettings: '已打开 Windows 通知权限设置',
-    permRestored: '通知权限已开启',
+    openedSettings: '网页仅模拟权限。点击「已开启」可预览未授权状态。',
+    permRestored: '已模拟恢复通知权限',
     posUpdated: '位置已更新',
     posSet: '已设为此位置',
-    resetDone: '已恢复外观默认',
+    resetDone: '已恢复默认外观',
     liveApp: '微信',
     liveBody: '下午三点会议室见',
     demos: [
@@ -116,13 +128,25 @@ const I18N = {
   },
   en: {
     title: 'Notifications',
-    normal: 'Active',
-    muted1h: 'Muted 1h',
-    mutedToday: 'Muted Today',
-    mutedUntil: 'Muted',
-    muteOpt1h: 'Mute for 1 Hour',
-    muteOptToday: 'Mute for Today',
-    muteOptUntil: 'Until I Turn Off',
+    normal: 'Alerts on',
+    displayGroup: 'Notifications',
+    systemGroup: 'System',
+    preview: 'Live preview',
+    sources: 'Notification sources',
+    rules: 'System alerts appear by default. Switch an app off to stop its GMsg pop-ups without changing Windows notifications. Remove it to restore defaults.',
+    autoSave: 'Auto-saved locally',
+    saved: 'Saved',
+    unsaved: 'This session only',
+    permissionHint: 'Simulate access to restore notifications in this preview.',
+    permissionAction: 'About access',
+    permissionToggle: 'Simulate a change in permission',
+    pauseMenu: 'Pause or resume alerts',
+    pauseUntil: 'Paused until ',
+    undone: 'Undone',
+    mutedUntil: 'Paused',
+    muteOpt1h: 'Pause for 1 hour',
+    muteOptToday: 'Pause until midnight',
+    muteOptUntil: 'Pause until resumed',
     muteOptResume: 'Resume Alerts',
     tab0: 'General',
     tab1: 'Appearance',
@@ -132,7 +156,7 @@ const I18N = {
     permOn: 'Enabled',
     permOff: 'Not Allowed',
     settings: 'Settings',
-    permEnableBtn: 'Enable',
+    permEnableBtn: 'Simulate access',
     position: 'Position',
     optBr: 'Bottom Right',
     optTr: 'Top Right',
@@ -155,7 +179,7 @@ const I18N = {
     cardStyle: 'Layout',
     single: '1-Line',
     double: '2-Line',
-    maxStack: 'Max Alerts',
+    maxStack: 'Visible alerts',
     width: 'Width',
     opacity: 'Bg Opacity',
     duration: 'Duration',
@@ -182,7 +206,7 @@ const I18N = {
     recentEmpty: 'No unread alerts',
     markAllRead: 'Clear All',
     trayOpen: 'Open Settings',
-    trayMuteOn: 'Mute Alerts',
+    trayMuteOn: 'Pause alerts',
     trayMuteOff: 'Resume Alerts',
     trayUpdate: 'Check for Updates',
     trayHide: 'Hide Window',
@@ -203,8 +227,8 @@ const I18N = {
     updatedToast: 'Updated to v0.4.0',
     pickerApp: 'WeChat',
     pickerHint: 'Click to place',
-    openedSettings: 'Windows notification settings opened',
-    permRestored: 'Notification permission enabled',
+    openedSettings: 'Click Enabled to simulate missing access.',
+    permRestored: 'Simulated access restored',
     posUpdated: 'Position updated',
     posSet: 'Custom position saved',
     resetDone: 'Appearance defaults restored',
@@ -241,7 +265,7 @@ const state = {
   seq: 0,
   livePreviewToastId: null,
   expandedAppId: null,
-  lastRemovedApp: null,
+  muteUntil: 0,
   ctxToastItem: null,
   appMutedUntil: {}, // { iconKey: timestamp }
   blockedApps: new Set(),
@@ -275,6 +299,7 @@ function setLanguage(lang, idx) {
     b.setAttribute('aria-checked', String(active));
   });
   applyLanguage();
+  savePreferences();
 }
 
 /* Arrow-key accessibility for all role="radiogroup" segmented controls (#21) */
@@ -292,6 +317,11 @@ function onSegKeydown(e) {
 
 function applyLanguage() {
   const map = {
+    txtDisplayGroup: 'displayGroup',
+    txtSystemGroup: 'systemGroup',
+    previewTitle: 'preview',
+    sourcesTitle: 'sources',
+    sourcesHint: 'rules',
     txtTitle: 'title',
     txtTab0: 'tab0',
     txtTab1: 'tab1',
@@ -355,6 +385,17 @@ function applyLanguage() {
   });
   const input = document.getElementById('inputAppName');
   if (input) input.placeholder = t('addPlaceholder');
+  document.getElementById('btnPermStatus').title = t('permissionToggle');
+  document.getElementById('mutePill').title = t('pauseMenu');
+  document.getElementById('btnMinimize').setAttribute('aria-label', t('trayHide'));
+  document.getElementById('btnUpdate').title = t('trayUpdate');
+  document.querySelectorAll('[role="radiogroup"]').forEach(group => {
+    group.setAttribute('aria-labelledby', group.previousElementSibling.id);
+  });
+  document.querySelectorAll('[data-stack-idx]').forEach((button, i) => {
+    button.textContent = (i + 1) + (state.lang === 'zh' ? ' 条' : '');
+  });
+  paintSliders();
   syncSectionTitle();
   syncPermUI();
   renderAppSources();
@@ -488,14 +529,22 @@ function isAppMutedNow(iconKey) {
   return (state.appMutedUntil[iconKey] || 0) > Date.now();
 }
 
+function updateSourceCount() {
+  const count = state.customApps.filter(app => app.enabled && !isAppMutedNow(app.id)).length;
+  document.getElementById('sourcesCount').textContent = state.lang === 'zh'
+    ? '已启用 ' + count + ' / ' + state.customApps.length
+    : count + ' of ' + state.customApps.length + ' enabled';
+}
+
 function renderAppSources() {
+  updateSourceCount();
   const list = document.getElementById('appSourceList');
   const empty = document.getElementById('appEmptyState');
   list.innerHTML = '';
   empty.classList.toggle('hidden', state.customApps.length > 0);
 
   state.customApps.forEach(app => {
-    const key = resolveIconKey(app.id) !== 'custom' ? resolveIconKey(app.id) : app.id;
+    const key = app.id;
     const label = getAppDisplayName(app);
     const expanded = state.expandedAppId === app.id;
     const muted1h = isAppMutedNow(key);
@@ -504,23 +553,18 @@ function renderAppSources() {
     wrap.className = 'rounded-[9px] overflow-hidden';
 
     const row = document.createElement('div');
-    row.className = 'row cursor-pointer';
-    row.onclick = (e) => {
-      if (e.target.closest('button')) return;
-      state.expandedAppId = expanded ? null : app.id;
-      renderAppSources();
-    };
-
+    row.className = 'row';
     row.innerHTML = `
-      <div class="flex items-center gap-2.5 min-w-0">
+      <button class="app-details flex items-center gap-2.5 min-w-0" aria-expanded="${expanded}">
         ${renderAppIconMarkup(app.id, label, 'w-5 h-5')}
         <span class="row-label truncate">${label}</span>
         ${app.proc ? `<span class="text-xs truncate" style="color: var(--ink-tertiary);">${app.proc}</span>` : ''}
         ${muted1h ? `<span class="text-[11px] px-1.5 py-0.5 rounded-full" style="background:var(--amber-tint);color:var(--amber);">${t('subMutedTag')}</span>` : ''}
-      </div>
+        <span class="chevron" aria-hidden="true"></span>
+      </button>
       <div class="flex items-center gap-3">
         <button class="row-remove" aria-label="${t('removeAria')} ${label}" onclick="removeCustomApp('${app.id}')">×</button>
-        <button class="toggle" role="switch" aria-checked="${app.enabled}" onclick="toggleCustomApp('${app.id}', this)">
+        <button class="toggle" role="switch" aria-label="${label}" aria-checked="${app.enabled}" onclick="toggleCustomApp('${app.id}', this)">
           <span class="toggle-knob"></span>
         </button>
       </div>
@@ -532,17 +576,28 @@ function renderAppSources() {
     sub.innerHTML = `
       <div class="app-sub-row">
         <span>${t('subHideBody')}</span>
-        <button class="toggle" style="transform:scale(0.86);transform-origin:right center;" role="switch" aria-checked="${!!app.hideBody}" onclick="toggleAppHideBody('${app.id}', this)">
+        <button class="toggle" aria-label="${label} · ${t('subHideBody')}" role="switch" aria-checked="${!!app.hideBody}" onclick="toggleAppHideBody('${app.id}', this)">
           <span class="toggle-knob"></span>
         </button>
       </div>
       <div class="app-sub-row">
         <span>${t('subMute1h')}</span>
-        <button class="toggle" style="transform:scale(0.86);transform-origin:right center;" role="switch" aria-checked="${muted1h}" onclick="toggleAppMute1h('${key}', this)">
+        <button class="toggle" aria-label="${label} · ${t('subMute1h')}" role="switch" aria-checked="${muted1h}" onclick="toggleAppMute1h('${key}', this)">
           <span class="toggle-knob"></span>
         </button>
       </div>
     `;
+    const details = row.querySelector('.app-details');
+    details.onclick = () => {
+      const open = !sub.classList.toggle('hidden');
+      details.setAttribute('aria-expanded', String(open));
+      state.expandedAppId = open ? app.id : null;
+      list.querySelectorAll('.app-details').forEach(other => {
+        if (other === details) return;
+        other.setAttribute('aria-expanded', 'false');
+        other.closest('.row').nextElementSibling.classList.add('hidden');
+      });
+    };
     wrap.appendChild(sub);
     list.appendChild(wrap);
   });
@@ -564,6 +619,8 @@ function toggleAppHideBody(id, btn) {
   if (!target) return;
   target.hideBody = !target.hideBody;
   btn.setAttribute('aria-checked', String(target.hideBody));
+  renderPreview();
+  savePreferences();
 }
 
 function toggleAppMute1h(iconKey, btn) {
@@ -573,6 +630,7 @@ function toggleAppMute1h(iconKey, btn) {
     state.appMutedUntil[iconKey] = Date.now() + 3600 * 1000;
   }
   renderAppSources();
+  savePreferences();
 }
 
 function clearAppError() {
@@ -598,9 +656,11 @@ function toggleAddComposer(show) {
 
 function addPresetApp(preset) {
   if (state.customApps.some(a => a.id === preset.id)) return;
+  state.blockedApps.delete(preset.id);
   state.customApps.push({ ...preset, enabled: true, hideBody: false });
   renderAppSources();
   toggleAddComposer(false);
+  savePreferences();
   if (!isSuppressed()) spawnToast(t('appAdded'), getAppDisplayName(preset), preset.id);
 }
 
@@ -635,11 +695,18 @@ function addCustomAppFromInput() {
     return;
   }
   clearAppError();
-  const id = 'app-' + Date.now();
+  const knownKey = resolveIconKey(displayName);
+  const id = KNOWN_APP_ICONS.has(knownKey) ? knownKey : 'app-' + Date.now();
+  if (state.customApps.some(a => a.id === id)) {
+    showAppError(t('errDuplicate'));
+    return;
+  }
+  state.blockedApps.delete(id);
   state.customApps.push({ id, zh: displayName, en: displayName, proc, enabled: true, hideBody: false });
   renderAppSources();
   toggleAddComposer(false);
-  if (!isSuppressed()) spawnToast(t('appAdded'), displayName, displayName);
+  savePreferences();
+  if (!isSuppressed()) spawnToast(t('appAdded'), displayName, id);
 }
 
 function toggleCustomApp(id, btn) {
@@ -647,42 +714,51 @@ function toggleCustomApp(id, btn) {
   if (!target) return;
   target.enabled = !target.enabled;
   btn.setAttribute('aria-checked', String(target.enabled));
-  const key = resolveIconKey(target.id);
+  const key = target.id;
   if (target.enabled) state.blockedApps.delete(key);
+  updateSourceCount();
+  savePreferences();
 }
 
 let snackbarTimer = null;
-function showSnackbar(text, showUndo = false) {
+function showSnackbar(text, undo = null) {
   const bar = document.getElementById('undoBar');
   document.getElementById('undoText').textContent = text;
-  const undoBtn = document.getElementById('undoActionBtn');
-  undoBtn.classList.toggle('hidden', !showUndo);
-  undoBtn.textContent = t('undo');
+  const btn = document.getElementById('undoActionBtn');
+  btn.classList.toggle('hidden', !undo);
+  btn.onclick = undo ? () => {
+    if (undo() === false) {
+      showSnackbar(t('errDuplicate'));
+      return;
+    }
+    savePreferences();
+    showSnackbar(t('undone'));
+  } : null;
   bar.classList.remove('hidden');
   clearTimeout(snackbarTimer);
   snackbarTimer = setTimeout(() => {
     bar.classList.add('hidden');
-    if (showUndo) state.lastRemovedApp = null;
-  }, showUndo ? 5000 : 2200);
+    btn.onclick = null;
+  }, undo ? 6500 : 2600);
 }
 
 function removeCustomApp(id) {
   const idx = state.customApps.findIndex(a => a.id === id);
-  if (idx === -1) return;
-  const [removed] = state.customApps.splice(idx, 1);
+  if (idx < 0) return;
+  const [app] = state.customApps.splice(idx, 1);
+  const blocked = state.blockedApps.delete(id);
+  const until = state.appMutedUntil[id];
+  delete state.appMutedUntil[id];
   if (state.expandedAppId === id) state.expandedAppId = null;
-  state.lastRemovedApp = { app: removed, idx };
   renderAppSources();
-  showSnackbar(`${t('removedPrefix')} ${getAppDisplayName(removed)}`, true);
-}
-
-function undoRemoveApp() {
-  if (!state.lastRemovedApp) return;
-  const { app, idx } = state.lastRemovedApp;
-  state.customApps.splice(Math.min(idx, state.customApps.length), 0, app);
-  state.lastRemovedApp = null;
-  document.getElementById('undoBar').classList.add('hidden');
-  renderAppSources();
+  savePreferences();
+  showSnackbar(t('removedPrefix') + ' ' + getAppDisplayName(app), () => {
+    if (state.customApps.some(a => a.id === id || (app.proc && a.proc.toLowerCase() === app.proc.toLowerCase()))) return false;
+    if (blocked) state.blockedApps.add(id);
+    if (until) state.appMutedUntil[id] = until;
+    state.customApps.splice(idx, 0, app);
+    renderAppSources();
+  });
 }
 
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: false };
@@ -704,9 +780,9 @@ function onPermAction() {
     state.permGranted = true;
     syncPermUI();
     syncMuteUI();
-    spawnToast(t('permRestored'), 'GMsg', 'gmsg');
+    showSnackbar(t('permRestored'));
   } else {
-    spawnToast(t('openedSettings'), 'GMsg', 'gmsg');
+    showSnackbar(t('openedSettings'));
   }
 }
 
@@ -714,20 +790,20 @@ function syncPermUI() {
   const dot = document.getElementById('permDot');
   const txt = document.getElementById('txtConnected');
   const btn = document.getElementById('btnSysSettings');
-  if (!dot || !txt || !btn) return;
+  const hint = document.getElementById('permissionHint');
+  hint.textContent = t('permissionHint');
+  hint.classList.toggle('hidden', state.permGranted);
   if (state.permGranted) {
-    dot.style.background = 'var(--green)';
+    dot.style.background = 'var(--accent)';
     txt.textContent = t('permOn');
     txt.style.color = 'var(--ink-secondary)';
     btn.className = 'ctrl-btn';
-    btn.textContent = t('settings');
+    btn.textContent = t('permissionAction');
   } else {
     dot.style.background = 'var(--red)';
     txt.textContent = t('permOff');
     txt.style.color = 'var(--red)';
     btn.className = 'accent-btn';
-    btn.style.height = '28px';
-    btn.style.padding = '0 12px';
     btn.textContent = t('permEnableBtn');
   }
 }
@@ -741,18 +817,20 @@ function setSoundMode(mode, idx) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   });
+  savePreferences();
 }
 
 // ---------- Theme Mode (System / Light / Dark) ----------
 function setThemeMode(mode, idx) {
   state.themeMode = mode;
-  document.getElementById('themeThumb').style.transform = `translateX(${idx * 62}px)`;
+  document.getElementById('themeThumb').style.transform = `translateX(${idx * 100}%)`;
   document.querySelectorAll('[data-theme-idx]').forEach(b => {
     const active = Number(b.dataset.themeIdx) === idx;
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   });
   applyResolvedTheme();
+  savePreferences();
 }
 
 function applyResolvedTheme() {
@@ -773,9 +851,12 @@ if (mediaDark.addEventListener) {
 function switchTab(idx) {
   state.tab = idx;
   const thumb = document.getElementById('navThumb');
+  if (idx === 1) renderPreview();
   if (thumb) thumb.style.transform = `translateY(${idx * 38}px)`;
   document.querySelectorAll('.nav-item').forEach(b => {
-    b.classList.toggle('active', Number(b.dataset.tab) === idx);
+    const active = Number(b.dataset.tab) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
   });
   [0, 1, 2].forEach(i => {
     const sec = document.getElementById('tab' + i);
@@ -799,18 +880,48 @@ function toggleMuteMenu(e) {
   closeAllPopovers();
   if (!open) return;
   const rect = pill.getBoundingClientRect();
-  menu.style.left = Math.min(rect.left, window.innerWidth - 180) + 'px';
-  menu.style.top = (rect.bottom + 6) + 'px';
+  menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 212)) + 'px';
   menu.classList.remove('hidden');
+  menu.style.top = Math.max(8, Math.min(rect.bottom + 6, innerHeight - menu.offsetHeight - 8)) + 'px';
   pill.setAttribute('aria-expanded', 'true');
+  menu.querySelector('[role=menuitem]:not(.hidden)').focus();
 }
 
+document.getElementById('muteMenu').addEventListener('keydown', e => {
+  if (e.key === 'Escape' || e.key === 'Tab') {
+    closeAllPopovers();
+    document.getElementById('mutePill').focus();
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const choices = [...e.currentTarget.querySelectorAll('button:not(.hidden)')];
+  const next = choices.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+  choices[(next + choices.length) % choices.length].focus();
+});
+
+function expirePauses() {
+  if (state.muteUntil && state.muteUntil <= Date.now()) setMuteMode(null);
+  const expired = Object.keys(state.appMutedUntil).filter(id => !isAppMutedNow(id));
+  if (expired.length) {
+    expired.forEach(id => delete state.appMutedUntil[id]);
+    renderAppSources();
+    savePreferences();
+  }
+}
+
+setInterval(expirePauses, 1000);
+
 function setMuteMode(mode) {
+  if (document.getElementById('muteMenu').contains(document.activeElement)) document.getElementById('mutePill').focus();
+  state.muteUntil = mode === '1h' ? Date.now() + 3600000 :
+    mode === 'today' ? new Date().setHours(24, 0, 0, 0) : 0;
   state.muteMode = mode;
   document.getElementById('muteMenu').classList.add('hidden');
   document.getElementById('mutePill').setAttribute('aria-expanded', 'false');
   syncMuteUI();
   if (isSuppressed()) clearToasts();
+  savePreferences();
 }
 
 function syncMuteUI() {
@@ -824,17 +935,22 @@ function syncMuteUI() {
 
   const muted = !!state.muteMode;
   const suppressed = isSuppressed();
-  pill.classList.toggle('is-muted', muted);
-  dot.style.background = muted ? 'var(--amber)' : (!state.permGranted ? 'var(--red)' : 'var(--green)');
-  if (state.muteMode === '1h') txt.textContent = t('muted1h');
-  else if (state.muteMode === 'today') txt.textContent = t('mutedToday');
-  else if (state.muteMode === 'untilOff') txt.textContent = t('mutedUntil');
-  else txt.textContent = state.permGranted ? t('normal') : t('permOff');
+  pill.classList.toggle('is-muted', muted && state.permGranted);
+  pill.classList.toggle('needs-access', !state.permGranted);
+  dot.style.background = !state.permGranted ? 'var(--red)' : muted ? 'var(--amber)' : 'var(--accent)';
+  txt.textContent = !state.permGranted ? t('permOff') :
+    state.muteUntil ? t('pauseUntil') + new Date(state.muteUntil).toTimeString().slice(0, 5) :
+    muted ? t('mutedUntil') : t('normal');
+  ['1h', 'today', 'untilOff'].forEach((mode, i) => {
+    document.querySelectorAll('#muteMenu button')[i].setAttribute('aria-current', String(state.muteMode === mode));
+  });
+  pill.setAttribute('aria-label', txt.textContent + ' · ' + t('pauseMenu'));
 
   if (resumeOpt) resumeOpt.classList.toggle('hidden', !muted);
-  trayDot.style.background = suppressed ? (muted ? 'var(--amber)' : 'var(--red)') : 'var(--green)';
+  trayDot.style.background = dot.style.background;
   trayMuteItem.textContent = muted ? t('trayMuteOff') : t('trayMuteOn');
   sampleBtn.classList.toggle('is-suppressed', suppressed);
+  sampleBtn.title = suppressed ? t(!state.permGranted ? 'whisperNoPerm' : 'whisperMuted') : t('sample');
 }
 
 function flipSwitch(btn) {
@@ -844,21 +960,23 @@ function flipSwitch(btn) {
 
 // ---------- Position & Custom Picker ----------
 function onPosChange() {
+  if (document.getElementById('posSelect').value === 'custom') {
+    startPositionPicker();
+    return;
+  }
   state.position = document.getElementById('posSelect').value;
   applyToastPosition();
-  if (state.position === 'custom') {
-    startPositionPicker();
-  } else if (!isSuppressed()) {
-    showLiveAdjustmentToast(t('posUpdated'));
-  }
+  savePreferences();
+  if (!isSuppressed()) showLiveAdjustmentToast(t('posUpdated'));
 }
 
 function applyToastPosition() {
   const layer = document.getElementById('toastLayer');
   layer.className = 'toast-layer pos-' + state.position;
   if (state.position === 'custom') {
-    layer.style.left = state.customCoords.x + 'px';
-    layer.style.top = state.customCoords.y + 'px';
+    const width = Number(document.getElementById('slWidth').value);
+    layer.style.left = Math.max(12, Math.min(innerWidth - width - 12, state.customCoords.x)) + 'px';
+    layer.style.top = Math.max(12, Math.min(innerHeight - 68, state.customCoords.y)) + 'px';
     layer.style.right = 'auto';
     layer.style.bottom = 'auto';
   } else {
@@ -868,6 +986,11 @@ function applyToastPosition() {
     layer.style.bottom = '';
   }
 }
+
+window.addEventListener('resize', () => {
+  if (state.position === 'custom') applyToastPosition();
+  closeAllPopovers();
+});
 
 function startPositionPicker() {
   const overlay = document.getElementById('pickerOverlay');
@@ -884,6 +1007,7 @@ function movePickerGhost(e) {
 }
 
 function confirmCustomPos(e) {
+  state.position = 'custom';
   const w = Number(document.getElementById('slWidth').value);
   state.customCoords = {
     x: Math.max(12, Math.min(window.innerWidth - w - 12, e.clientX - w / 2)),
@@ -892,10 +1016,12 @@ function confirmCustomPos(e) {
   document.getElementById('pickerOverlay').classList.add('hidden');
   applyToastPosition();
   if (!isSuppressed()) showLiveAdjustmentToast(t('posSet'));
+  savePreferences();
 }
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    document.getElementById('posSelect').value = state.position;
     document.getElementById('pickerOverlay').classList.add('hidden');
     closeAllPopovers();
   }
@@ -909,6 +1035,7 @@ function setDisplayTarget(target, idx) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-checked', String(active));
   });
+  savePreferences();
 }
 
 function onHideBodyToggle(btn) {
@@ -923,10 +1050,12 @@ function onHideBodyToggle(btn) {
   if (!isSuppressed() && state.toasts.length === 0) {
     spawnToast(t('liveBody'), t('liveApp'), 'wechat');
   }
+  savePreferences();
 }
 
 function setMaxStack(count, idx) {
   state.maxStack = count;
+  renderPreview();
   document.getElementById('stackThumb').style.transform = `translateX(${idx * 45.33}px)`;
   document.querySelectorAll('[data-stack-idx]').forEach(b => {
     const active = Number(b.dataset.stackIdx) === idx;
@@ -936,6 +1065,7 @@ function setMaxStack(count, idx) {
   while (state.toasts.length > state.maxStack) {
     removeToast(state.toasts[0].id, true);
   }
+  savePreferences();
 }
 
 // ---------- Appearance Controls (Live at Real Popup Position, Background-Only Opacity #18) ----------
@@ -951,7 +1081,8 @@ function setCardDensity(single, idx) {
     const sub = t.el.querySelector('.toast-sub');
     if (sub) sub.classList.toggle('hidden', single);
   });
-  if (!isSuppressed()) showLiveAdjustmentToast();
+  renderPreview();
+  savePreferences();
 }
 
 function paintSliders() {
@@ -959,11 +1090,12 @@ function paintSliders() {
   const op = Number(document.getElementById('slOpacity').value);
   const dur = Number(document.getElementById('slDuration').value);
 
-  document.getElementById('outWidth').textContent = w;
+  renderPreview();
+  document.getElementById('outWidth').textContent = w + ' px';
   document.getElementById('outOpacity').textContent = op + '%';
-  document.getElementById('outDuration').textContent = dur + 's';
+  document.getElementById('outDuration').textContent = dur + (state.lang === 'zh' ? ' 秒' : ' s');
 
-  const fill = state.isDark ? '#0A84FF' : '#007AFF';
+  const fill = 'var(--blue)';
   const rest = state.isDark ? '#39393D' : '#D1D1D6';
   [
     ['slWidth', 220, 340, w],
@@ -972,23 +1104,16 @@ function paintSliders() {
   ].forEach(([id, min, max, val]) => {
     const pct = ((val - min) / (max - min)) * 100;
     document.getElementById(id).style.background =
-      `linear-gradient(to right, ${fill} 0%, ${fill} ${pct}%, ${rest} ${pct}%, ${rest} 100%)`;
+      `linear-gradient(to right, ${fill} 0%, ${fill} ${pct}%, ${rest} ${pct}%, ${rest} 100%) padding-box`;
+    document.getElementById(id).setAttribute("aria-valuetext", document.getElementById(id.replace("sl", "out")).textContent);
   });
 }
 
 function onSliderInput() {
+  if (state.position === 'custom') applyToastPosition();
   paintSliders();
   const w = Number(document.getElementById('slWidth').value);
   const op = Number(document.getElementById('slOpacity').value) / 100;
-  const durMs = Number(document.getElementById('slDuration').value) * 1000;
-
-  if (!isSuppressed()) {
-    const liveToast = ensureLiveAdjustmentToast();
-    if (liveToast) {
-      liveToast.editing = true;
-      liveToast.remaining = durMs;
-    }
-  }
 
   state.toasts.forEach(t => {
     t.el.style.width = w + 'px';
@@ -997,28 +1122,52 @@ function onSliderInput() {
 }
 
 function onSliderCommit() {
-  const durMs = Number(document.getElementById('slDuration').value) * 1000;
-  state.toasts.forEach(t => {
-    if (t.editing) {
-      t.editing = false;
-      t.remaining = durMs;
-    }
-  });
+  savePreferences();
+}
+
+function appearanceValues() {
+  return {
+    themeMode: state.themeMode, singleLine: state.singleLine, maxStack: state.maxStack,
+    width: Number(document.getElementById('slWidth').value),
+    opacity: Number(document.getElementById('slOpacity').value),
+    duration: Number(document.getElementById('slDuration').value)
+  };
+}
+
+function renderPreview() {
+  const { width, opacity, duration, singleLine, maxStack } = appearanceValues();
+  const stack = document.getElementById('previewStack');
+  stack.style.width = width + 'px';
+  stack.style.setProperty('--card-bg-alpha', opacity / 100);
+  stack.dataset.count = maxStack;
+  stack.classList.toggle('single', singleLine);
+  const title = document.getElementById('previewApp');
+  title.textContent = t('liveApp');
+  title.classList.toggle('hidden', singleLine);
+  document.getElementById('previewBody').textContent = t(shouldHideBody('wechat') ? 'hiddenPreview' : 'liveBody');
+  document.getElementById('previewSummary').textContent = state.lang === 'zh'
+    ? maxStack + ' 条 · 停留 ' + duration + ' 秒'
+    : maxStack + (maxStack === 1 ? ' alert' : ' alerts') + ' · ' + duration + ' s';
+}
+
+function applyAppearance(values) {
+  const themeIndex = ['system', 'light', 'dark'].indexOf(values.themeMode);
+  const count = [1, 2, 3].includes(values.maxStack) ? values.maxStack : 1;
+  for (const name of ['Width', 'Opacity', 'Duration']) {
+    const value = values[name.toLowerCase()];
+    const input = document.getElementById('sl' + name);
+    if (Number.isFinite(value)) input.value = value;
+  }
+  setThemeMode(themeIndex < 0 ? 'system' : values.themeMode, Math.max(0, themeIndex));
+  setCardDensity(values.singleLine === true, values.singleLine === true ? 0 : 1);
+  setMaxStack(count, count - 1);
+  onSliderInput();
 }
 
 function resetAppearanceDefaults() {
-  setThemeMode(DEFAULTS.themeMode, 0);
-  setCardDensity(DEFAULTS.singleLine, 1);
-  setMaxStack(DEFAULTS.maxStack, 0);
-  document.getElementById('slWidth').value = DEFAULTS.width;
-  document.getElementById('slOpacity').value = DEFAULTS.opacity;
-  document.getElementById('slDuration').value = DEFAULTS.duration;
-  paintSliders();
-  state.toasts.forEach(t => {
-    t.el.style.width = DEFAULTS.width + 'px';
-    t.el.style.setProperty('--card-bg-alpha', (DEFAULTS.opacity / 100).toFixed(2));
-  });
-  if (!isSuppressed()) showLiveAdjustmentToast(t('resetDone'), 'GMsg', 'gmsg');
+  const previous = appearanceValues();
+  applyAppearance(DEFAULTS);
+  showSnackbar(t('resetDone'), () => applyAppearance(previous));
 }
 
 function syncToastYield() {
@@ -1203,6 +1352,7 @@ function ctxActionMute1h() {
   removeToast(item.id, false);
   renderAppSources();
   showSnackbar(`${item.app} · ${t('mutedAppMsg')}`, false);
+  savePreferences();
 }
 
 function ctxActionBlockApp() {
@@ -1210,26 +1360,31 @@ function ctxActionBlockApp() {
   closeAllPopovers();
   if (!item) return;
   state.blockedApps.add(item.iconKey);
-  const matched = state.customApps.find(a => resolveIconKey(a.id) === item.iconKey || a.id === item.iconKey);
+  const matched = state.customApps.find(a => a.id === item.iconKey);
   if (matched) matched.enabled = false;
+  else {
+    const demo = lang => I18N[lang].demos.find(([id]) => id === item.iconKey)?.[1] || item.app;
+    state.customApps.push({ id: item.iconKey, zh: demo('zh'), en: demo('en'), proc: '', enabled: false, hideBody: false });
+  }
   removeToast(item.id, false);
   renderAppSources();
   showSnackbar(`${item.app} · ${t('blockedAppMsg')}`, false);
+  savePreferences();
 }
 
 // ---------- Toasts (Click-to-Jump #1, Coalescing #6, Unread History #2, Bg-Only Opacity #18) ----------
-let whisperTimer = null;
+
 
 function shouldHideBody(iconKey) {
   if (state.hideBody) return true;
-  const appObj = state.customApps.find(a => resolveIconKey(a.id) === iconKey || a.id === iconKey);
+  const appObj = state.customApps.find(a => a.id === iconKey);
   return !!(appObj && appObj.hideBody);
 }
 
 function isAppBlockedOrMuted(iconKey) {
   if (iconKey === 'gmsg') return false;
   if (state.blockedApps.has(iconKey) || isAppMutedNow(iconKey)) return true;
-  const appObj = state.customApps.find(a => resolveIconKey(a.id) === iconKey || a.id === iconKey);
+  const appObj = state.customApps.find(a => a.id === iconKey);
   if (appObj && !appObj.enabled) return true;
   return false;
 }
@@ -1241,22 +1396,14 @@ function handleSampleClick() {
     void pill.offsetWidth;
     pill.classList.add('pill-pulse');
 
-    const w = document.getElementById('footerWhisper');
-    w.textContent = !state.permGranted ? t('whisperNoPerm') : t('whisperMuted');
-    w.style.opacity = '1';
-    clearTimeout(whisperTimer);
-    whisperTimer = setTimeout(() => { w.style.opacity = '0'; }, 1600);
+    showSnackbar(t(!state.permGranted ? 'whisperNoPerm' : 'whisperMuted'));
+    if (!state.permGranted) {
+      switchTab(0);
+      document.getElementById('btnSysSettings').focus();
+    }
     return;
   }
   spawnToast();
-}
-
-function ensureLiveAdjustmentToast() {
-  let existing = state.toasts.find(t => t.id === state.livePreviewToastId);
-  if (existing) return existing;
-  const item = spawnToast(t('liveBody'), t('liveApp'), 'wechat', true);
-  if (item) state.livePreviewToastId = item.id;
-  return item;
 }
 
 function showLiveAdjustmentToast(msg, appName, iconKey) {
@@ -1361,7 +1508,6 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     isSystem,
     remaining: dur,
     pinned: false,
-    editing: false,
     born: Date.now(),
     el
   };
@@ -1413,33 +1559,105 @@ setInterval(() => {
   if (!state.toasts.length) return;
   for (let i = state.toasts.length - 1; i >= 0; i--) {
     const t = state.toasts[i];
-    if (!t.pinned && !t.editing) {
+    if (!t.pinned) {
       t.remaining -= 120;
       if (t.remaining <= 0) removeToast(t.id, true);
     }
   }
 }, 120);
 
-function lockWindowToGeneralSize() {
-  const win = document.getElementById('gmsgWindow');
-  if (!win || window.innerWidth <= 540) return;
-  win.style.height = 'auto';
-  const exactHeight = Math.ceil(win.getBoundingClientRect().height);
-  win.style.height = exactHeight + 'px';
+// Only preferences belong in storage. Toast contents, recent items and simulated
+// Windows permission state are intentionally scoped to the current page.
+const PREF_KEY = 'gmsg.design.v0.3.0.preferences';
+let initializing = true;
+let saveTimer;
+let hintTimer;
+
+function saveHint(key) {
+  const el = document.getElementById('saveHint');
+  clearTimeout(hintTimer);
+  el.textContent = (key === 'saved' ? '✓ ' : '') + t(key);
+  el.className = key === 'unsaved' ? 'warning' : key;
+  if (key === 'saved') hintTimer = setTimeout(() => saveHint('autoSave'), 2000);
 }
 
-// Init
+function savePreferences() {
+  if (initializing) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(writePreferences, 120);
+}
+
+function writePreferences() {
+  saveTimer = null;
+  const { lang, displayTarget, soundMode, hideBody, position, customCoords,
+    muteMode, muteUntil, appMutedUntil, customApps, blockedApps } = state;
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify({
+      ...appearanceValues(), lang, displayTarget, soundMode, hideBody, position, customCoords,
+      muteMode, muteUntil, appMutedUntil, customApps, blockedApps: [...blockedApps],
+      startup: document.getElementById('toggleStartup').getAttribute('aria-checked') === 'true'
+    }));
+    saveHint('saved');
+  } catch {
+    saveHint('unsaved');
+  }
+}
+
+window.addEventListener('pagehide', () => {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  writePreferences();
+});
+
+function restorePreferences() {
+  let p;
+  try {
+    p = JSON.parse(localStorage.getItem(PREF_KEY));
+  } catch {
+    saveHint('unsaved');
+    return;
+  }
+  if (!p || typeof p !== 'object') return;
+  state.lang = p.lang === 'en' ? 'en' : 'zh';
+  state.hideBody = p.hideBody === true;
+  document.getElementById('toggleHideBody').setAttribute('aria-checked', String(state.hideBody));
+  document.getElementById('toggleStartup').setAttribute('aria-checked', String(p.startup !== false));
+  if (Array.isArray(p.customApps)) {
+    // Validate labels and IDs before using the existing app-row templates.
+    state.customApps = p.customApps.filter(a => a && typeof a.id === 'string' &&
+      /^[a-z0-9-]+$/.test(a.id) && [a.en, a.zh, a.proc].every(v =>
+        typeof v === 'string' && v.length <= 84 && !/[<>"]/.test(v)))
+      .map(({ id, en, zh, proc, enabled, hideBody }) =>
+        ({ id, en, zh, proc, enabled: enabled === true, hideBody: hideBody === true }));
+  }
+  if (Array.isArray(p.blockedApps)) state.blockedApps = new Set(p.blockedApps.filter(k => typeof k === 'string'));
+  state.appMutedUntil = Object.fromEntries(Object.entries(p.appMutedUntil || {})
+    .filter(([, until]) => Number.isFinite(until) && until > Date.now()));
+  if (p.muteMode === 'untilOff') state.muteMode = 'untilOff';
+  if (['1h', 'today'].includes(p.muteMode) && Number.isFinite(p.muteUntil) && p.muteUntil > Date.now()) {
+    state.muteMode = p.muteMode;
+    state.muteUntil = p.muteUntil;
+  }
+  if (['br', 'tr', 'bl', 'tl', 'custom'].includes(p.position)) state.position = p.position;
+  if (Number.isFinite(p.customCoords?.x) && Number.isFinite(p.customCoords?.y)) {
+    state.customCoords = { x: p.customCoords.x, y: p.customCoords.y };
+  }
+  document.getElementById('posSelect').value = state.position;
+  if (p.soundMode === 'off') setSoundMode('off', 1);
+  if (p.displayTarget === 'cursor') setDisplayTarget('cursor', 1);
+  applyAppearance(p);
+}
+
+restorePreferences();
 applyResolvedTheme();
 applyToastPosition();
-syncPermUI();
-renderAppSources();
-renderRecentList();
-renderUpdateBtn();
-syncMuteUI();
-lockWindowToGeneralSize();
+setLanguage(state.lang, state.lang === 'zh' ? 0 : 1);
+switchTab(0);
+initializing = false;
+if (!document.getElementById('saveHint').textContent) saveHint('autoSave');
 // #9 Gentle first-run demo alert to demonstrate popup position
 setTimeout(() => {
   if (!isSuppressed() && state.toasts.length === 0) {
-    spawnToast(t('liveBody'), t('liveApp'), 'wechat', true);
+    spawnToast(t('liveBody'), t('liveApp'), 'wechat');
   }
 }, 650);
