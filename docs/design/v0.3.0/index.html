@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css?v=lean1" />
+  <link rel="stylesheet" href="./styles.css?v=chevron2" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -411,7 +411,7 @@
 
     <!-- Bottom-Right System Tray Icon with Unread Badge (#2) -->
     <div id="trayDock" class="tray-dock">
-      <button id="trayBtn" class="tray-btn relative" onclick="onTrayClick(event)" oncontextmenu="onTrayContextMenu(event)" aria-label="GMsg 托盘">
+      <button id="trayBtn" class="tray-btn relative" onclick="onTrayClick(event)" ondblclick="onTrayDoubleClick(event)" oncontextmenu="onTrayContextMenu(event)" aria-controls="recentPopover" aria-expanded="false" aria-label="GMsg 托盘">
         <svg class="w-5 h-5 flex-shrink-0" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>
         <span id="trayStatusDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
         <span id="trayBadge" class="tray-badge hidden">0</span>
@@ -472,6 +472,6 @@
     </div>
 
   </div>
-  <script src="./app.js?v=lean1"></script>
+  <script src="./app.js?v=tray2"></script>
 </body>
 </html>

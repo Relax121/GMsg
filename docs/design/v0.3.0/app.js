@@ -90,6 +90,7 @@ const I18N = {
     recentTitle: '最近通知',
     recentEmpty: '暂无未读通知',
     markAllRead: '全部已读',
+    trayHint: '单击查看最近通知，双击打开设置',
     trayOpen: '打开设置',
     trayMuteOn: '暂停通知',
     trayMuteOff: '恢复通知',
@@ -118,11 +119,12 @@ const I18N = {
     posSet: '已设为此位置',
     resetDone: '已恢复默认外观',
     liveApp: '微信',
+    liveSender: '张三',
     liveBody: '下午三点会议室见',
     demos: [
-      ['wechat', '微信', '张三：在吗？', 'team'],
-      ['wechat', '微信', '张三：下午三点会议室见', 'team'],
-      ['wechat', '微信', '张三：记得带电脑', 'team'],
+      ['wechat', '微信', '在吗？', 'team', '张三'],
+      ['wechat', '微信', '下午三点会议室见', 'team', '张三'],
+      ['wechat', '微信', '记得带电脑', 'team', '张三'],
       ['mail', '邮件', '明天下午的项目评审会改到周五上午十点，请提前准备好项目资料和最新的设计稿。'],
       ['calendar', '日历', '15 分钟后开始产品周会'],
       ['messages', '企业协作超长应用名称测试', '验证码 482910（5 分钟有效）']
@@ -208,6 +210,7 @@ const I18N = {
     recentTitle: 'Recent Alerts',
     recentEmpty: 'No unread alerts',
     markAllRead: 'Clear All',
+    trayHint: 'Click for recent notifications, double-click for settings',
     trayOpen: 'Open Settings',
     trayMuteOn: 'Pause alerts',
     trayMuteOff: 'Resume Alerts',
@@ -236,11 +239,12 @@ const I18N = {
     posSet: 'Custom position saved',
     resetDone: 'Appearance defaults restored',
     liveApp: 'WeChat',
+    liveSender: 'Sam',
     liveBody: 'Meeting at 3 PM in Room B',
     demos: [
-      ['wechat', 'WeChat', 'Sam: Are you free?', 'team'],
-      ['wechat', 'WeChat', 'Sam: Meeting at 3 PM in Room B', 'team'],
-      ['wechat', 'WeChat', 'Sam: Bring your laptop', 'team'],
+      ['wechat', 'WeChat', 'Are you free?', 'team', 'Sam'],
+      ['wechat', 'WeChat', 'Meeting at 3 PM in Room B', 'team', 'Sam'],
+      ['wechat', 'WeChat', 'Bring your laptop', 'team', 'Sam'],
       ['mail', 'Mail', 'The project review has moved to Friday at 10 AM. Please bring your notes and the latest designs.'],
       ['calendar', 'Calendar', 'Product sync in 15 minutes'],
       ['messages', 'Very Long Enterprise Workspace App', 'Code 482910 (5 min)']
@@ -391,6 +395,9 @@ function applyLanguage() {
   const input = document.getElementById('inputAppName');
   if (input) input.placeholder = t('addPlaceholder');
   document.getElementById('mutePill').title = t('pauseMenu');
+  const tray = document.getElementById('trayBtn');
+  tray.title = t('trayHint');
+  tray.setAttribute('aria-label', 'GMsg · ' + tray.title);
   document.getElementById('btnMinimize').setAttribute('aria-label', t('trayHide'));
   document.getElementById('btnUpdate').title = t('trayUpdate');
   document.querySelectorAll('[role="radiogroup"]').forEach(group => {
@@ -1127,7 +1134,7 @@ function onHideBodyToggle(btn) {
   state.hideBody = btn.getAttribute('aria-checked') === 'true';
   refreshToasts();
   if (!isSuppressed() && state.toasts.length === 0) {
-    spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview');
+    spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview', t('liveSender'));
   }
   savePreferences();
 }
@@ -1233,13 +1240,9 @@ function renderPreview() {
   while (stack.children.length > maxStack) stack.lastElementChild.remove();
   const demos = t('demos');
   for (let i = 0; i < maxStack; i++) {
-    const [icon, app, body] = demos[i + 2];
-    const text = shouldHideBody(icon) ? t('hiddenPreview') : body;
-    if (!stack.children[i]) stack.appendChild(createCard(icon, app, text, false));
-    const card = stack.children[i];
-    card.querySelector('.toast-sub').classList.toggle('hidden', singleLine);
-    const message = card.querySelector('.toast-body');
-    if (message.textContent !== text) message.textContent = text;
+    const [icon, app, body, , sender] = demos[i + 2];
+    if (!stack.children[i]) stack.appendChild(createCard(icon, app, false));
+    setCardText(stack.children[i], app, sender, body, shouldHideBody(icon), singleLine);
   }
   layoutStack(stack);
   updateSummary(duration);
@@ -1281,7 +1284,22 @@ function syncToastYield() {
 }
 
 // ---------- Minimize, Tray Recent Messages (#2), Quit & Relaunch (#15) ----------
+// A double-click fires two click events before dblclick. Defer only mouse clicks.
+const TRAY_CLICK_DELAY = 400;
+let trayClickTimer;
+function cancelTrayClick() {
+  clearTimeout(trayClickTimer);
+  trayClickTimer = undefined;
+}
+document.getElementById('trayBtn').addEventListener('mousedown', e => {
+  // Cancel on the second press even if the user holds it past the delay.
+  if (e.detail === 2 || e.button !== 0) cancelTrayClick();
+});
+window.addEventListener('blur', cancelTrayClick);
+window.addEventListener('pagehide', cancelTrayClick);
+
 function closeAllPopovers() {
+  cancelTrayClick();
   document.getElementById('trayMenu').classList.add('hidden');
   dismissRecentList();
   document.getElementById('muteMenu').classList.add('hidden');
@@ -1309,7 +1327,12 @@ function minimizeToTray() {
 }
 
 function restoreFromTray() {
-  if (!state.minimized && !state.quit) return;
+  cancelTrayClick();
+  const activeTab = document.querySelector('.nav-item[aria-selected="true"]');
+  if (!state.minimized && !state.quit) {
+    activeTab?.focus({ preventScroll: true });
+    return;
+  }
   clearTimeout(minimizeTimer);
   state.quit = state.minimized = false;
   settingsWindow.inert = false;
@@ -1319,7 +1342,7 @@ function restoreFromTray() {
   mountTab();
   if (released) void settingsWindow.offsetWidth;
   settingsWindow.classList.remove('is-minimized');
-  document.querySelector('.nav-item[aria-selected="true"]').focus({ preventScroll: true });
+  activeTab?.focus({ preventScroll: true });
 }
 
 function quitApp() {
@@ -1344,16 +1367,28 @@ function relaunchApp() {
 
 function onTrayClick(e) {
   e.stopPropagation();
+  cancelTrayClick();
+  if (e.detail === 0) {
+    toggleRecentPopover();
+  } else if (e.detail === 1) {
+    trayClickTimer = setTimeout(toggleRecentPopover, TRAY_CLICK_DELAY);
+  }
+}
+
+function onTrayDoubleClick(e) {
+  e.stopPropagation();
+  closeAllPopovers();
+  restoreFromTray();
+}
+
+function toggleRecentPopover() {
   const pop = document.getElementById('recentPopover');
   const willOpen = pop.classList.contains('hidden');
   closeAllPopovers();
-  if (state.recentMessages.length === 0 && state.minimized) {
-    restoreFromTray();
-    return;
-  }
-  if (willOpen) {
+  if (willOpen && !state.quit) {
     renderRecentList();
     pop.classList.remove('hidden');
+    document.getElementById('trayBtn').setAttribute('aria-expanded', 'true');
     syncToastYield();
   }
 }
@@ -1362,6 +1397,7 @@ function dismissRecentList() {
   const pop = document.getElementById('recentPopover');
   if (pop.classList.contains('hidden')) return;
   pop.classList.add('hidden');
+  document.getElementById('trayBtn').setAttribute('aria-expanded', 'false');
   document.getElementById('recentList').replaceChildren();
 }
 
@@ -1546,12 +1582,12 @@ function showLiveAdjustmentToast(msg, appName, iconKey) {
     restartGroupClock();
     if (msg) {
       existing.displayRaw = msg;
-      const bodyEl = existing.el.querySelector('.toast-body');
-      if (bodyEl) bodyEl.textContent = (!existing.isSystem && shouldHideBody(existing.iconKey)) ? t('hiddenPreview') : msg;
+      existing.sender = undefined;
+      refreshToasts();
     }
     return;
   }
-  const item = spawnToast(msg || t('liveBody'), appName || t('liveApp'), iconKey || 'wechat', true, 'preview');
+  const item = spawnToast(msg || t('liveBody'), appName || t('liveApp'), iconKey || 'wechat', true, 'preview', msg ? undefined : t('liveSender'));
   if (item) state.livePreviewToastId = item.id;
 }
 
@@ -1691,20 +1727,32 @@ function layoutStack(stack) {
   }
 }
 
+// Keep the sender separate from the message so truncation and privacy
+// behave the same in the settings preview and in live cards.
+function setCardText(el, app, sender, body, hidden, singleLine, count = 1, history = null) {
+  const multiple = count > 1;
+  const inline = singleLine && !(multiple && history);
+  const source = !hidden && sender ? sender : app;
+  const label = singleLine ? source : app;
+  const header = multiple && !inline ? label + ' · ' + count + ' ' + t('mergedSuffix') : label;
+  const prefix = !hidden && !singleLine && sender ? sender + (state.lang === 'zh' ? '：' : ': ') : '';
+  let text = hidden ? t('hiddenPreview') : prefix + body;
+  if (multiple && inline) text = count + ' · ' + text;
+  if (!hidden && multiple && history) text = [...history.map(line => prefix + line), text].join('\n');
+
+  const title = el.querySelector('.toast-sub');
+  const message = el.querySelector('.toast-body');
+  title.parentElement.classList.toggle('inline-sender', inline);
+  if (title.textContent !== header) title.textContent = header;
+  if (message.textContent !== text) message.textContent = text;
+}
+
 function refreshToasts() {
   const expanded = popupStack.classList.contains('expanded');
   for (const item of state.toasts) {
     const hidden = !item.isSystem && shouldHideBody(item.iconKey);
-    const multiple = item.count > 1;
-    const count = item.count + ' ' + t('mergedSuffix');
-    const title = item.el.querySelector('.toast-sub');
-    const single = state.singleLine && !(expanded && multiple);
-    title.classList.toggle('hidden', single);
-    title.textContent = multiple ? item.app + ' · ' + count : item.app;
-    let text = hidden ? t('hiddenPreview') : item.displayRaw;
-    if (multiple && single) text = item.count + ' · ' + text;
-    if (!hidden && multiple && expanded) text = [...item.previous, text].join('\n');
-    item.el.querySelector('.toast-body').textContent = text;
+    setCardText(item.el, item.app, item.sender, item.displayRaw, hidden, state.singleLine,
+      item.count, expanded ? item.previous : null);
   }
   layoutStack(popupStack);
 }
@@ -1741,10 +1789,10 @@ function clearToasts() {
 // unused slots, and never turn these extra examples into missed alerts.
 function fillSampleStack() {
   if (state.toasts.at(-1)?.kind !== 'sample') return;
-  for (const [icon, app, body] of t('demos')) {
+  for (const [icon, app, body, , sender] of t('demos')) {
     if (state.toasts.length >= state.maxStack) break;
     if (isAppBlockedOrMuted(icon) || state.toasts.some(item => item.iconKey === icon)) continue;
-    spawnToast(body, app, icon, false, 'filler');
+    spawnToast(body, app, icon, false, 'filler', sender);
   }
 }
 
@@ -1767,16 +1815,12 @@ function syncToastStack() {
   layoutStack(popupStack);
 }
 
-function createCard(iconKey, app, body, interactive) {
+function createCard(iconKey, app, interactive) {
   const el = document.createElement('div');
   el.className = 'notif-card';
   el.innerHTML = renderAppIconMarkup(iconKey, app) +
     '<div class="min-w-0 flex-1"><div class="toast-sub text-xs truncate"></div>' +
     '<div class="toast-body text-[13px] font-medium truncate"></div></div>';
-  const title = el.querySelector('.toast-sub');
-  title.textContent = app;
-  title.classList.toggle('hidden', state.singleLine);
-  el.querySelector('.toast-body').textContent = body;
   if (interactive) {
     const close = document.createElement('button');
     close.className = 'toast-close';
@@ -1787,12 +1831,12 @@ function createCard(iconKey, app, body, interactive) {
   return el;
 }
 
-function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false, kind = customBody ? 'app' : 'sample') {
+function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false, kind = customBody ? 'app' : 'sample', sender) {
   const extraSample = kind === 'filler';
   if (isSuppressed()) return null;
   if (!extraSample && popupInteraction.held) {
     pendingToasts.push(customBody
-      ? () => spawnToast(customBody, customApp, customIconKey, bypassAppFilter, kind)
+      ? () => spawnToast(customBody, customApp, customIconKey, bypassAppFilter, kind, sender)
       : handleSampleClick);
     if (pendingToasts.length > state.maxStack) pendingToasts.shift();
     return null;
@@ -1810,7 +1854,7 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
       const cand = demos[state.nextDemo];
       state.nextDemo = (state.nextDemo + 1) % demos.length;
       if (!isAppBlockedOrMuted(cand[0])) {
-        [iconKey, app, rawMsg, conversation] = cand;
+        [iconKey, app, rawMsg, conversation, sender] = cand;
         break;
       }
     }
@@ -1839,6 +1883,7 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
       const previous = sameActive.previous ??= [];
       if (previous.length === 2) previous.shift();
       previous.push(sameActive.displayRaw);
+      sameActive.sender = sender;
       sameActive.displayRaw = rawMsg;
       refreshToasts();
       restartGroupClock();
@@ -1852,12 +1897,12 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     }
   }
 
-  const displayMsg = (!isSystem && shouldHideBody(iconKey)) ? t('hiddenPreview') : rawMsg;
   while (state.toasts.length >= state.maxStack) {
     detachToast(state.toasts[0].id, true);
   }
 
-  const el = createCard(iconKey, app, displayMsg, true);
+  const el = createCard(iconKey, app, true);
+  setCardText(el, app, sender, rawMsg, !isSystem && shouldHideBody(iconKey), state.singleLine);
   if (!extraSample) {
     el.classList.add('toast-enter');
     el.addEventListener('animationend', () => el.classList.remove('toast-enter'), { once: true });
@@ -1867,6 +1912,7 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     id: state.seq,
     iconKey,
     app,
+    sender,
     conversation,
     kind,
     displayRaw: rawMsg,
@@ -1973,7 +2019,7 @@ function restorePreferences() {
       saveHint('autoSave');
       setTimeout(() => {
         if (!state.seq && !state.minimized && !document.hidden && !isSuppressed()) {
-          spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview');
+          spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview', t('liveSender'));
         }
       }, 650);
     }

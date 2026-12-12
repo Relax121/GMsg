@@ -660,6 +660,15 @@ input:focus-visible,
   background: var(--control-hover);
 }
 
+/* Follow the native picker, including Escape and click-away dismissal. */
+.select-wrap > .apple-select + svg {
+  transform: translateY(-50%) rotate(0deg);
+  transition: transform 160ms ease;
+}
+.select-wrap > .apple-select:open + svg {
+  transform: translateY(-50%) rotate(180deg);
+}
+
 .apple-select option {
   background: #1C1C1E;
   color: #F5F5F7;
@@ -1241,6 +1250,19 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
     opacity 160ms ease, border-radius 180ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 .card-stack .toast-sub { color: var(--ink-secondary); }
+.card-stack .inline-sender {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-stack .inline-sender .toast-sub {
+  flex: 0 0 auto;
+  max-width: 40%;
+}
+.card-stack .inline-sender .toast-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .card-stack .toast-body { color: var(--ink-heading); }
 .card-stack > .notif-card:first-child { z-index: 2; }
 .card-stack > .notif-card:nth-child(2) { --depth: 1; z-index: 1; --fold-opacity: .85; }
