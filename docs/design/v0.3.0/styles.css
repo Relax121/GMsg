@@ -720,21 +720,28 @@ input:focus-visible,
 /* Real-Position Floating Notification Layer */
 .toast-layer {
   position: fixed;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   z-index: 60;
   pointer-events: none;
   transition: top 180ms ease, bottom 180ms ease, left 180ms ease, right 180ms ease, opacity 150ms ease, transform 160ms ease;
 }
 
-.toast-layer.pos-br { right: 20px; bottom: 68px; align-items: flex-end; }
+.toast-layer.pos-br { right: 20px; bottom: 68px; }
 .toast-layer.pos-br.is-yielding { opacity: 0; transform: translateY(10px) scale(0.97); }
 .toast-layer.pos-br.is-yielding .notif-card { pointer-events: none; }
-.toast-layer.pos-tr { right: 20px; top: 20px; align-items: flex-end; }
-.toast-layer.pos-bl { left: 20px; bottom: 20px; align-items: flex-start; }
-.toast-layer.pos-tl { left: 20px; top: 20px; align-items: flex-start; }
-.toast-layer.pos-custom { align-items: flex-start; }
+.toast-layer.pos-tr { right: 20px; top: 20px; }
+.toast-layer.pos-bl { left: 20px; bottom: 20px; }
+.toast-layer.pos-tl { left: 20px; top: 20px; }
+.toast-layer .card-stack {
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.toast-layer .card-stack.is-leaving {
+  opacity: 0;
+  transform: translateY(6px) scale(.97);
+}
+.toast-layer .is-leaving .notif-card { pointer-events: none; }
+.toast-layer .card-stack[data-count]:not([data-count="1"]) .notif-card:not(.is-pinned) {
+  box-shadow: 0 4px 14px #05173326;
+}
 
 /* Background-only opacity (#18): text always stays 100% WCAG contrast */
 .notif-card {
@@ -1199,9 +1206,11 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 }
 .preview-heading { display: flex; justify-content: space-between; font-size: 12px; line-height: 18px; }
 #previewTitle { font-weight: 600; }
-#previewStack {
+.card-stack {
   position: relative;
   isolation: isolate;
+}
+#previewStack {
   max-width: 100%;
   margin: 8px auto 0;
   transition: width 80ms linear;
@@ -1209,8 +1218,9 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 #previewStack .notif-card { pointer-events: none; box-shadow: 0 4px 14px #05173326; }
 #previewApp { color: var(--ink-secondary); }
 #previewBody { color: var(--ink-heading); }
-#previewStack::before, #previewStack::after {
+.card-stack::before, .card-stack::after {
   position: absolute;
+  pointer-events: none;
   z-index: -1;
   inset: 12px 9px -7px;
   border: 1px solid var(--card-border);
@@ -1219,9 +1229,9 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   box-shadow: 0 3px 9px #06132820;
   opacity: .84;
 }
-#previewStack[data-count="2"]::before, #previewStack[data-count="3"]::before,
-#previewStack[data-count="3"]::after { content: ''; }
-#previewStack::after { z-index: -2; inset: 26px 18px -14px; opacity: .62; }
+.card-stack[data-count="2"]::before, .card-stack[data-count="3"]::before,
+.card-stack[data-count="3"]::after { content: ''; }
+.card-stack::after { z-index: -2; inset: 26px 18px -14px; opacity: .62; }
 #previewStack.single { margin-top: 14px; }
 .sources-intro { padding: 3px 4px 0; }
 .sources-intro h2 { color: var(--ink-heading); font-size: 15px; }

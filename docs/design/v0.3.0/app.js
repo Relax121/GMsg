@@ -1065,6 +1065,7 @@ function setMaxStack(count, idx) {
   while (state.toasts.length > state.maxStack) {
     removeToast(state.toasts[0].id, true);
   }
+  syncToastStack();
   savePreferences();
 }
 
@@ -1117,7 +1118,7 @@ function onSliderInput() {
 
   state.toasts.forEach(t => {
     t.el.style.width = w + 'px';
-    t.el.style.setProperty('--card-bg-alpha', op.toFixed(2));
+    t.stack.style.setProperty('--card-bg-alpha', op.toFixed(2));
   });
 }
 
@@ -1403,7 +1404,11 @@ function handleSampleClick() {
     }
     return;
   }
-  spawnToast();
+  const sample = spawnToast();
+  if (sample) {
+    sample.isSample = true;
+    syncToastStack();
+  }
 }
 
 function showLiveAdjustmentToast(msg, appName, iconKey) {
@@ -1424,9 +1429,24 @@ function showLiveAdjustmentToast(msg, appName, iconKey) {
 }
 
 function clearToasts() {
-  state.toasts.forEach(t => { if (t.el) t.el.remove(); });
+  document.getElementById('toastLayer').replaceChildren();
   state.toasts = [];
   state.livePreviewToastId = null;
+}
+
+// Show a single interactive face. Tests illustrate the selected depth even
+// on the first click, without manufacturing messages or extra unread items.
+function syncToastStack() {
+  const front = state.toasts.at(-1);
+  if (!front) return;
+  const layer = document.getElementById('toastLayer');
+  front.stack.dataset.count = front.isSample ? state.maxStack : state.toasts.length;
+  if (front.stack === layer.firstElementChild) return;
+  for (const item of state.toasts) {
+    item.pinned = false;
+    item.el.classList.remove('is-pinned');
+  }
+  layer.replaceChildren(front.stack);
 }
 
 function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false) {
@@ -1471,6 +1491,9 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
       sameActive.el.classList.remove('pill-pulse');
       void sameActive.el.offsetWidth;
       sameActive.el.classList.add('pill-pulse');
+      state.toasts.splice(state.toasts.indexOf(sameActive), 1);
+      state.toasts.push(sameActive);
+      syncToastStack();
       return sameActive;
     }
   }
@@ -1483,12 +1506,14 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     removeToast(state.toasts[0].id, true);
   }
 
-  const layer = document.getElementById('toastLayer');
+  const stack = document.createElement('div');
+  stack.className = 'card-stack toast-enter';
+  stack.style.setProperty('--card-bg-alpha', op.toFixed(2));
+  stack.addEventListener('animationend', () => stack.classList.remove('toast-enter'), { once: true });
   const el = document.createElement('div');
-  el.className = 'notif-card toast-enter';
+  el.className = 'notif-card';
   el.style.width = w + 'px';
-  el.style.setProperty('--card-bg-alpha', op.toFixed(2));
-  el.addEventListener('animationend', () => el.classList.remove('toast-enter'), { once: true });
+  stack.appendChild(el);
   el.innerHTML = `
     <button class="toast-close" aria-label="${t('removeAria')}">×</button>
     ${renderAppIconMarkup(iconKey, app, 'w-6 h-6')}
@@ -1509,6 +1534,7 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     remaining: dur,
     pinned: false,
     born: Date.now(),
+    stack,
     el
   };
 
@@ -1536,7 +1562,7 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
   el.addEventListener('contextmenu', (e) => openToastCtxMenu(e, item));
 
   state.toasts.push(item);
-  layer.appendChild(el);
+  syncToastStack();
   return item;
 }
 
@@ -1548,10 +1574,12 @@ function removeToast(id, recordMissed = false) {
   if (recordMissed && !item.isSystem) {
     pushRecentMessage(item);
   }
-  if (item.el) {
-    item.el.style.opacity = '0';
-    item.el.style.transform = 'translateY(6px) scale(0.97)';
-    setTimeout(() => item.el.remove(), 150);
+  if (state.toasts.length) {
+    syncToastStack();
+  } else {
+    item.stack.classList.add('is-leaving');
+    item.stack.inert = true;
+    setTimeout(() => item.stack.remove(), 150);
   }
 }
 
