@@ -1205,8 +1205,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   z-index: 2;
   height: 118px;
   padding: 7px 15px;
-  --scene: radial-gradient(ellipse at 82% 120%, #368aff52, transparent 68%),
-           linear-gradient(115deg, var(--group-bg), var(--preview-bg));
 }
 /* Extend just the painted background behind the floating cards. */
 .preview-panel::before {
@@ -1215,42 +1213,17 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   inset: 0 0 auto;
   z-index: -1;
   height: max(118px, var(--panel-height, 118px));
-  background: linear-gradient(var(--group-bg) 0 30px, transparent 36px), var(--scene);
+  background: linear-gradient(var(--group-bg) 0 30px, transparent 36px),
+              radial-gradient(ellipse at 82% 120%, #368aff52, transparent 68%),
+              linear-gradient(115deg, var(--group-bg), var(--preview-bg));
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--sidebar-border);
   pointer-events: none;
   transition: height 180ms ease;
 }
-.preview-panel[data-bg="light"] { --scene: linear-gradient(120deg, #fafafa, #e6ebf2); }
-.preview-panel[data-bg="dark"] { --scene: linear-gradient(120deg, #1b2230, #080b11); }
-.preview-panel[data-bg="pattern"] {
-  --scene: repeating-linear-gradient(125deg, #fff2 0 12px, transparent 12px 27px),
-           linear-gradient(45deg, #1e425f, #60c2b2 26%, #34317b 48%, #de7894 76%, #fbd688);
-}
-.preview-heading { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; }
+.preview-heading { display: flex; min-height: 23px; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; }
 #previewTitle { font-weight: 600; }
 #previewSummary { margin-left: auto; }
-#previewChoices { display: flex; gap: 2px; }
-#previewChoices button {
-  border: 0;
-  padding: 5px;
-  background: none;
-  cursor: pointer;
-  border-radius: 50%;
-}
-#previewChoices button::after {
-  content: '';
-  display: block;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: linear-gradient(135deg,#88c6ff,#214c9b);
-  box-shadow: inset 0 0 0 1px #80808080;
-}
-#previewChoices [data-bg="light"]::after { background: #fafafa; }
-#previewChoices [data-bg="dark"]::after { background: #121824; }
-#previewChoices [data-bg="pattern"]::after { background: linear-gradient(60deg,#60c2b2,#6865bb,#ff9472); }
-#previewChoices [aria-pressed="true"]::after { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card-stack {
   position: relative;
   isolation: isolate;
@@ -1386,7 +1359,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   .app-details .chevron { margin-inline: 0; }
   .preview-panel { padding-inline: 8px; }
   .preview-heading { gap: 4px; font-size: 11px; }
-  #previewChoices button { padding: 5px 4px; }
   #previewSummary { white-space: nowrap; }
   .undo-bar { left: 10px; transform: none; max-width: calc(100vw - 100px); }
   .app-details { gap: 6px; }

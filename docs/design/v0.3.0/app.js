@@ -103,7 +103,6 @@ const I18N = {
     mutedAppMsg: '已暂停 1 小时',
     blockedAppMsg: '已关闭提醒',
     mergedSuffix: '条新消息',
-    backdrops: ['预览背景', '蓝色渐变', '浅色背景', '深色背景', '彩色纹理'],
     checkingUpdate: '检查中…',
     updateAvailable: '↑ 更新 v0.4.0',
     downloading: '下载中',
@@ -221,7 +220,6 @@ const I18N = {
     mutedAppMsg: 'muted for 1h',
     blockedAppMsg: 'alerts disabled',
     mergedSuffix: 'new messages',
-    backdrops: ['Preview background', 'Blue gradient', 'Light', 'Dark', 'Pattern'],
     checkingUpdate: 'Checking…',
     updateAvailable: '↑ Update v0.4.0',
     downloading: 'Downloading',
@@ -390,12 +388,6 @@ function applyLanguage() {
   });
   const input = document.getElementById('inputAppName');
   if (input) input.placeholder = t('addPlaceholder');
-  const backgrounds = document.getElementById('previewChoices');
-  backgrounds.setAttribute('aria-label', t('backdrops')[0]);
-  [...backgrounds.children].forEach((button, i) => {
-    button.title = t('backdrops')[i + 1];
-    button.setAttribute('aria-label', button.title);
-  });
   document.getElementById('btnPermStatus').title = t('permissionToggle');
   document.getElementById('mutePill').title = t('pauseMenu');
   document.getElementById('btnMinimize').setAttribute('aria-label', t('trayHide'));
@@ -1144,14 +1136,6 @@ function appearanceValues() {
     opacity: Number(document.getElementById('slOpacity').value),
     duration: Number(document.getElementById('slDuration').value)
   };
-}
-
-function chooseBackdrop(button) {
-  if (!button.dataset.bg) return;
-  for (const choice of button.parentElement.children) {
-    choice.setAttribute('aria-pressed', String(choice === button));
-  }
-  previewStack.parentElement.dataset.bg = button.dataset.bg;
 }
 
 function renderPreview() {
