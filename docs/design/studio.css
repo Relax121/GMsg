@@ -64,7 +64,7 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 
 .title-bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font-size: 12px; color: var(--tab-text); background: var(--background); }
 .caption-buttons { margin-left: auto; color: var(--muted); }
-.desktop :focus-visible { outline-color: var(--focus); }
+.desktop :focus-visible { outline: none; filter: brightness(1.15); }
 .settings { position: relative; height: var(--window-height); color: var(--text); font-size: var(--settings-font); background: linear-gradient(to right, var(--sidebar) var(--sidebar-width), var(--background) 0); }
 .settings :is(.heading-icon, .heading, .settings-tabs button, .setting-row, [data-bounds], .version) { position: absolute; }
 .settings-tabs { position: absolute; z-index: 1; border-radius: var(--row-radius); }
@@ -104,7 +104,6 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
 .settings .sample-test:is(:hover, :active) { background: var(--brand-hover); }
 .setting-row :is(label, output, span), .native-status, .version { align-content: center; }
 .settings .native-status { color: var(--row-detail); }
-.wechat-label { font-size: var(--wechat-label-font); }
 .version { color: var(--tertiary); text-align: left; }
 .setting-row output { text-align: right; font-size: var(--value-font); font-weight: 600; font-family: var(--display-font); font-variant-numeric: tabular-nums; }
 .setting-row input { appearance: none; margin: 0; padding: 0; background: transparent; }
@@ -197,14 +196,16 @@ a { color: var(--studio-blue); text-underline-offset: 4px; }
   border: 1px solid var(--card-border);
   background: color-mix(in srgb, var(--card-fill) var(--card-opacity), transparent);
 }
-.card[data-position="0"] { right: var(--card-margin); bottom: var(--card-margin); }
-.card[data-position="1"] { left: var(--card-margin); bottom: var(--card-margin); }
+.card[data-position="0"] { right: 0; bottom: var(--card-bottom-gap); }
+.card[data-position="1"] { left: 0; bottom: var(--card-bottom-gap); }
 .card[data-position="2"] { right: var(--card-margin); top: var(--card-margin); }
 .card[data-position="3"] { left: var(--card-margin); top: var(--card-margin); }
 .card-workspace[data-display]::before { content: ''; position: absolute; inset: 0 50% 0 auto; border-right: 1px solid var(--card-border); pointer-events: none; }
 .card-workspace[data-display] .card { max-width: calc(50% - 2 * var(--card-margin)); }
-.card-workspace[data-display="1"] .card:is([data-position="0"], [data-position="2"]) { right: calc(50% + var(--card-margin)); }
-.card-workspace[data-display="2"] .card:is([data-position="1"], [data-position="3"]) { left: calc(50% + var(--card-margin)); }
+.card-workspace[data-display="1"] .card[data-position="0"] { right: 50%; }
+.card-workspace[data-display="2"] .card[data-position="1"] { left: 50%; }
+.card-workspace[data-display="1"] .card[data-position="2"] { right: calc(50% + var(--card-margin)); }
+.card-workspace[data-display="2"] .card[data-position="3"] { left: calc(50% + var(--card-margin)); }
 .card button { text-align: left; border: 0; padding: 0; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-title { flex: 0 0 auto; max-width: 52%; color: var(--card-title); }
 .card-body { flex: 1; min-width: 0; color: var(--card-body); }

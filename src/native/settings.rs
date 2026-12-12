@@ -1,22 +1,40 @@
-use std::{cell::Cell, io::Write, mem::size_of, num::NonZeroU32, path::Path, time::Instant};
+mod scene;
+use render::frame::Frame;
+use scene::Item;
+mod apps;
+mod controls;
+mod dropdown;
+mod navigation;
+mod preview;
+mod resize;
+pub(super) mod smooth;
+mod transition;
+use std::{
+    cell::{Cell, RefCell},
+    io::Write,
+    mem::size_of,
+    num::NonZeroU32,
+    path::Path,
+    time::Instant,
+};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::{
             Dwm::{
-                DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE,
+                DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
             },
             Gdi::*,
         },
-        System::SystemServices::{SS_CENTERIMAGE, SS_OWNERDRAW},
+        System::SystemServices::{SS_CENTERIMAGE, SS_NOTIFY, SS_OWNERDRAW},
         UI::{
             Controls::*,
             HiDpi::*,
             Input::KeyboardAndMouse::{
-                EnableWindow, GetCapture, GetFocus, SetFocus, TrackMouseEvent, TME_LEAVE,
-                TRACKMOUSEEVENT,
+                EnableWindow, GetCapture, GetFocus, IsWindowEnabled, SetFocus, TrackMouseEvent,
+                TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_F4, VK_SPACE, VK_UP,
             },
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
@@ -25,23 +43,32 @@ use windows::{
 };
 
 use super::{
-    display_index, displays, instance, listener::Notice, notification_monitor, position_picker,
-    render, startup, ui_font, wide, CARD_OPTIONS_CHANGED, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS,
-    DISPLAY_CHANGED, LANGUAGE_CHANGED, OPEN_SYSTEM_NOTIFICATIONS, POINTER_DISPLAY, POSITION_PICKED,
-    PRIMARY_DISPLAY, REQUEST_ACCESS, SEND_DEMO, TOGGLE_STARTUP, WECHAT_ALERTS_CHANGED,
+    displays, instance, listener::Notice, notification_monitor, position_picker, render, startup,
+    ui_font, wide, CARD_OPTIONS_CHANGED, CHANGED, CHECK_UPDATES, CLOSED_SETTINGS, DISPLAY_CHANGED,
+    LANGUAGE_CHANGED, OPEN_SYSTEM_NOTIFICATIONS, POSITION_PICKED, PRIMARY_DISPLAY, REQUEST_ACCESS,
+    SEND_DEMO, TOGGLE_STARTUP,
 };
 use crate::core::{px, Anchor, CardOptions, Config, Placement, Point, Theme};
 use crate::design::{self, Language, Palette, Text};
 
 pub const CLASS: PCWSTR = w!("GMsg.Settings");
 pub(super) const PAGE_CLASS: PCWSTR = w!("GMsg.SettingsPage");
+const MINIMIZE: u16 = 164;
+const MUTE: u16 = 162;
+const UNDO: u16 = 163;
+const UNDO_TIMER: usize = 3;
+const STACK_TIMER: usize = 4;
+const RULE_TIMER: usize = 5;
+const PREVIEW_SURFACE: u16 = 167;
+const PREVIEW_LAYOUT: u32 = WM_APP + 40;
+pub(super) const SHOW_STATUS: u32 = WM_APP + 41;
 const PAGE_HOST: i32 = 140;
 const PAGE_TOP: i32 = design::ROW_RECT[1] - design::LIST_PADDING;
 const PAGE_HEIGHT: i32 = design::SAMPLE_TEST_RECT[1] - PAGE_TOP;
 const TRACK: [u16; 3] = [100, 101, 102];
 const VALUE: [u16; 3] = [103, 104, 105];
 const SLIDER_LABEL_IDS: [u16; 3] = [141, 142, 143];
-const CHOICE_LABEL_IDS: [u16; 8] = [144, 145, 146, 147, 148, 149, 150, 161];
+const CHOICE_LABEL_IDS: [u16; 7] = [144, 145, 146, 147, 148, 149, 161];
 const DENSITY: u16 = 110;
 const POSITION: u16 = 111;
 const REPOSITION: u16 = 112;
@@ -53,21 +80,34 @@ const STATUS: u16 = 122;
 const STARTUP: u16 = 123;
 const UPDATES: u16 = 124;
 const SYSTEM_NOTIFICATIONS: u16 = 125;
-const WECHAT_ALERTS: u16 = 126;
 const DISPLAY: u16 = 127;
 const HIDE_BODY: u16 = 128;
 const STACK: u16 = 129;
 const RESET: u16 = 133;
+const SOURCE_OPEN: u16 = 165;
+const SOURCE_CANCEL: u16 = 166;
 const SOURCE_INPUT: u16 = 151;
 const SOURCE_ADD: u16 = 152;
 const SOURCE_LAST: u16 = 153;
-const SOURCE_RULE: u16 = 154;
 const SOURCE_HIDE: u16 = 155;
 const SOURCE_MUTE: u16 = 156;
 const SOURCE_BLOCK: u16 = 157;
 const SOURCE_REMOVE: u16 = 158;
 const SOURCE_FEEDBACK: u16 = 159;
 const SOUND: u16 = 160;
+const RULE_ROW: u16 = 170;
+const RULE_LAST: u16 = 173;
+const PREVIOUS: u16 = 174;
+const NEXT: u16 = 175;
+const PRESET: u16 = 180;
+const PRESET_LAST: u16 = 184;
+const PRESETS: [(&str, &str); 5] = [
+    ("QQ", "QQ.exe"),
+    ("Telegram", "Telegram.exe"),
+    ("Lark", "Feishu.exe"),
+    ("DingTalk", "DingTalk.exe"),
+    ("Discord", "Discord.exe"),
+];
 const SOURCE_ACTIONS: [u16; 4] = [SOURCE_HIDE, SOURCE_MUTE, SOURCE_BLOCK, SOURCE_REMOVE];
 const TABS: [u16; 3] = [130, 131, 132];
 const TBM_GETPOS: u32 = WM_USER;
@@ -81,24 +121,14 @@ const THEMES: &[Text] = &[
     design::THEME_LIGHT,
     design::THEME_DARK,
 ];
-const CHOICES: [u16; 8] = [
-    THEME,
-    DENSITY,
-    POSITION,
-    LANGUAGE,
-    DISPLAY,
-    STACK,
-    SOURCE_RULE,
-    SOUND,
-];
-const CHOICE_LABELS: [Text; 8] = [
+const CHOICES: [u16; 7] = [THEME, DENSITY, POSITION, LANGUAGE, DISPLAY, STACK, SOUND];
+const CHOICE_LABELS: [Text; 7] = [
     design::THEME_LABEL,
     design::DENSITY_LABEL,
     design::POSITION_LABEL,
     design::LANGUAGE_LABEL,
     design::DISPLAY_LABEL,
     design::STACK_LABEL,
-    design::SOURCE_RULE,
     design::SOUND_LABEL,
 ];
 const LANGUAGES: &[Text] = &[design::CHINESE_LABEL, design::ENGLISH_LABEL];
@@ -118,6 +148,10 @@ enum Page {
     Special,
 }
 
+// The selected tab and user size (in resize) survive a trip to the tray.
+// Child HWNDs, caches and fonts are still released on minimize.
+thread_local! { static LAST_PAGE: Cell<Page> = const { Cell::new(Page::General) }; }
+
 impl Page {
     const ALL: [Self; 3] = [Self::General, Self::Appearance, Self::Special];
     const LABELS: [Text; 3] = [
@@ -128,14 +162,13 @@ impl Page {
 }
 
 const SLIDER_ROWS: [i32; 3] = [design::WIDTH_ROW, design::DURATION_ROW, design::OPACITY_ROW];
-const CHOICE_ROWS: [i32; 8] = [
+const CHOICE_ROWS: [i32; 7] = [
     design::THEME_ROW,
     design::DENSITY_ROW,
     design::POSITION_ROW,
     design::LANGUAGE_ROW,
     design::DISPLAY_ROW,
     design::STACK_ROW,
-    design::SOURCE_RULE_ROW,
     design::SOUND_ROW,
 ];
 const SLIDER_LABELS: [Text; 3] = [
@@ -197,43 +230,13 @@ impl Access {
     }
 }
 
-#[derive(Clone, Copy)]
-struct PageMotion {
-    started: Instant,
-    tab_start: f32,
-}
-
-impl PageMotion {
-    fn position(self, now: Instant, target: f32) -> Option<f32> {
-        let elapsed = now.duration_since(self.started).as_secs_f32() * 1000.0;
-        let progress = elapsed / design::PAGE_ANIMATION_MS as f32;
-        if progress >= 1.0 {
-            return None;
-        }
-
-        // Invert the x coordinate of CSS ease-out: cubic-bezier(0, 0, .58, 1).
-        let (mut low, mut high) = (0.0, 1.0);
-        for _ in 0..12 {
-            let t = (low + high) * 0.5;
-            let x = t * t * (1.74 - 0.74 * t);
-            if x < progress {
-                low = t;
-            } else {
-                high = t;
-            }
-        }
-        let t = (low + high) * 0.5;
-        let eased = t * t * (3.0 - 2.0 * t);
-        Some(self.tab_start + (target - self.tab_start) * eased)
-    }
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum HoverTarget {
     #[default]
     None,
     Row(u8),
-    Sample,
+    Button(u16),
+    Preview,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -274,10 +277,24 @@ impl RowColors {
     }
 }
 
+enum Undo {
+    Appearance(Config, usize),
+    Rule(usize, super::rules::Rule),
+}
+
 struct Panel {
     controller: HWND,
+    // Effective settings scale (monitor DPI multiplied by the user's zoom).
     dpi: Cell<u32>,
-    fonts: Cell<[HFONT; 3]>,
+    monitor_dpi: Cell<u32>,
+    resize_origin: Cell<SIZE>,
+    drag_layer: RefCell<Option<resize::DragLayer>>,
+    resize_fallback: Cell<bool>,
+    font_key: Cell<Option<(Language, [i32; 5])>>,
+    // Body, page value, heading, active tab, control, caption, brand, section label.
+    fonts: Cell<[HFONT; 8]>,
+    scene: RefCell<Option<scene::Scene>>,
+    navigation: navigation::Navigation,
     hover: Cell<Hover>,
     tracked_mouse: Cell<HWND>,
     light: Cell<bool>,
@@ -285,20 +302,33 @@ struct Panel {
     language: Cell<Language>,
     picker: Cell<HWND>,
     custom_offset: Cell<Option<Point>>,
-    tab_position: Cell<f32>,
-    motion: Cell<Option<PageMotion>>,
+    motion_timer: Cell<bool>,
+    motion: Cell<Option<transition::PageMotion>>,
     update_started: Cell<Option<u64>>,
     status: Cell<Text>,
     access: Cell<Access>,
     startup: Cell<startup::State>,
-    wechat_alerts: Cell<bool>,
-    wechat_preview_ready: Cell<bool>,
+    resolved_startup: Cell<startup::State>,
     display: Cell<u32>,
     config: Cell<Config>,
     card_options: Cell<CardOptions>,
     dragging: Cell<bool>,
     preview_timer: Cell<bool>,
     pending_preview: Cell<Option<Config>>,
+    preview_cache: RefCell<Option<preview::Cache>>,
+    preview_motion: Cell<crate::core::stack::Spread>,
+    preview_extra: Cell<i32>,
+    undo: RefCell<Option<Undo>>,
+    save_ok: Cell<Option<bool>>,
+    preview_running: Cell<bool>,
+    segment_motion: Cell<[Option<controls::Segment>; CHOICES.len()]>,
+    switch_motion: Cell<[Option<controls::SwitchMotion>; 2]>,
+    dropdown: RefCell<Option<dropdown::Menu>>,
+    permission_open: Cell<bool>,
+    composing: Cell<bool>,
+    rule_page: Cell<usize>,
+    selected_rule: Cell<Option<usize>>,
+    rule_rows: RefCell<Vec<super::rules::Rule>>,
 }
 
 pub(super) struct Initial {
@@ -312,8 +342,6 @@ pub(super) struct Initial {
     pub status: Text,
     pub access: Access,
     pub startup: startup::State,
-    pub wechat_alerts: bool,
-    pub wechat_preview_ready: bool,
 }
 
 pub(super) fn show(initial: Initial) -> windows::core::Result<HWND> {
@@ -323,15 +351,16 @@ pub(super) fn show(initial: Initial) -> windows::core::Result<HWND> {
             dwICC: ICC_BAR_CLASSES,
         };
         let _ = InitCommonControlsEx(&controls);
+        let bounds = resize::initial_bounds(!initial.controller.is_invalid());
         CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
+            WS_EX_APPWINDOW,
             CLASS,
             super::NAME,
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            design::WINDOW_WIDTH,
-            design::WINDOW_HEIGHT,
+            WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
             None,
             None,
             instance(),
@@ -349,15 +378,13 @@ pub(super) unsafe fn export_media(
         controller: HWND::default(),
         config: defaults,
         card_options: CardOptions::default(),
-        display: design::DEFAULT_DISPLAY as u32,
+        display: PRIMARY_DISPLAY,
         custom_offset: None,
         light: false,
         language: Language::Chinese,
         status: design::PREVIEW_STATUS,
         access: Access::Preview,
         startup: startup::State::Unavailable,
-        wechat_alerts: false,
-        wechat_preview_ready: false,
     })?;
     let export = || -> Result<(), Box<dyn std::error::Error>> {
         let mut frames = std::fs::File::create(directory.join("settings.csv"))?;
@@ -504,8 +531,22 @@ pub(super) unsafe fn export_media(
 pub fn set_startup(window: HWND, state: startup::State) {
     unsafe {
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
-        if let (Some(panel), Ok(button)) = (panel.as_ref(), control(window, STARTUP as i32)) {
+        if let Some(panel) = panel.as_ref() {
             panel.startup.set(state);
+            // Windows reports Checking between the old and new states. Keep the
+            // last confirmed position while waiting, including when turning off.
+            if state != startup::State::Checking {
+                let previous = panel.resolved_startup.replace(state);
+                if startup_available(previous)
+                    && startup_available(state)
+                    && (previous == startup::State::On) != (state == startup::State::On)
+                {
+                    panel.animate_switch(window, STARTUP, previous == startup::State::On);
+                }
+            }
+            let Ok(button) = control(window, STARTUP as i32) else {
+                return;
+            };
             set_text(button, &panel.startup_label());
             let _ = EnableWindow(button, startup_available(state));
             if !startup_available(state)
@@ -514,7 +555,7 @@ pub fn set_startup(window: HWND, state: startup::State) {
                 panel.set_hover(window, HoverTarget::None);
             }
             panel.invalidate_hover(window, HoverTarget::Row(design::STARTUP_ROW as u8));
-            let _ = InvalidateRect(button, None, false);
+            scene::invalidate(button);
         }
     }
 }
@@ -526,38 +567,25 @@ fn startup_available(state: startup::State) -> bool {
     )
 }
 
-pub(super) fn set_wechat_preview_ready(window: HWND, ready: bool) {
-    if window.is_invalid() {
-        return;
-    }
-    unsafe {
-        let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *const Panel;
-        if let Some(panel) = panel.as_ref() {
-            if panel.wechat_preview_ready.replace(ready) != ready {
-                panel.update_wechat_label(window);
-            }
-        }
-    }
-}
-
 pub fn set_status(window: HWND, status: Text, access: Access) {
     unsafe {
         let panel = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Panel;
         if let Some(panel) = panel.as_ref() {
             panel.status.set(status);
+            if let Ok(pill) = control(window, MUTE as i32) {
+                scene::invalidate(pill);
+            }
             panel.set_item_text(window, STATUS, status);
             let previous_access = panel.access.replace(access);
             if previous_access != access {
-                panel.update_access_button(window);
-                if panel.page.get() == Page::General
-                    && previous_access.button().is_some() != access.button().is_some()
-                {
-                    panel.set_hover(window, HoverTarget::None);
-                    panel.layout_page(window);
+                if access.button().is_some() && !panel.permission_open.get() {
+                    panel.set_permission_open(window, true);
+                } else {
+                    panel.update_access_button(window);
                 }
             }
             if let Ok(host) = GetDlgItem(window, PAGE_HOST) {
-                let _ = InvalidateRect(host, None, false);
+                scene::invalidate(host);
             }
         }
     }
@@ -573,10 +601,22 @@ pub fn set_appearance(window: HWND, light: bool) {
             if panel.light.replace(light) == light {
                 return;
             }
+            panel.settle_page(window);
             panel.set_title_bar(window);
             let _ = RedrawWindow(window, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
     }
+}
+
+unsafe fn hide_frame_border(hwnd: HWND) {
+    // This is a DWM sentinel, not a color to convert to BGR.
+    let none = COLORREF(DWMWA_COLOR_NONE);
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_BORDER_COLOR,
+        (&none as *const COLORREF).cast(),
+        size_of::<COLORREF>() as u32,
+    );
 }
 
 pub unsafe extern "system" fn procedure(
@@ -585,13 +625,31 @@ pub unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // The full frame is drawn by the app. Keep the native sizing loop and cursors.
+    match msg {
+        // WS_THICKFRAME supplies sizing behavior only. The client covers the
+        // entire window, including the strips exposed during a resize.
+        WM_NCCALCSIZE | WM_NCPAINT => return LRESULT(0),
+        WM_NCACTIVATE => return DefWindowProcW(hwnd, msg, wparam, LPARAM(-1)),
+        _ => {}
+    }
     if msg == WM_CREATE {
         let create = &*(lparam.0 as *const CREATESTRUCTW);
         let initial = &*(create.lpCreateParams as *const Initial);
         let panel = Box::new(Panel {
             controller: initial.controller,
-            dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
-            fonts: Cell::new([HFONT::default(); 3]),
+            dpi: Cell::new(resize::client_scale(create.cx, create.cy)),
+            monitor_dpi: Cell::new(GetDpiForWindow(hwnd).max(96)),
+            resize_origin: Cell::new(SIZE {
+                cx: create.cx,
+                cy: create.cy,
+            }),
+            drag_layer: Default::default(),
+            resize_fallback: Cell::new(false),
+            font_key: Cell::new(None),
+            fonts: Cell::new([HFONT::default(); 8]),
+            scene: Default::default(),
+            navigation: Default::default(),
             hover: Cell::new(Hover::default()),
             tracked_mouse: Cell::new(HWND::default()),
             light: Cell::new(initial.light),
@@ -599,20 +657,33 @@ pub unsafe extern "system" fn procedure(
             language: Cell::new(initial.language),
             picker: Cell::new(HWND::default()),
             custom_offset: Cell::new(initial.custom_offset),
-            tab_position: Cell::new(0.0),
+            motion_timer: Cell::new(false),
             motion: Cell::new(None),
             update_started: Cell::new(None),
             status: Cell::new(initial.status),
             access: Cell::new(initial.access),
             startup: Cell::new(initial.startup),
-            wechat_alerts: Cell::new(initial.wechat_alerts),
-            wechat_preview_ready: Cell::new(initial.wechat_preview_ready),
+            resolved_startup: Cell::new(initial.startup),
             display: Cell::new(initial.display),
             config: Cell::new(initial.config),
             card_options: Cell::new(initial.card_options),
             dragging: Cell::new(false),
             preview_timer: Cell::new(false),
             pending_preview: Cell::new(None),
+            preview_cache: Default::default(),
+            preview_motion: Default::default(),
+            preview_extra: Cell::new(0),
+            undo: Default::default(),
+            save_ok: Cell::new(None),
+            preview_running: Cell::new(false),
+            segment_motion: Default::default(),
+            switch_motion: Cell::new([None; 2]),
+            dropdown: Default::default(),
+            permission_open: Cell::new(initial.access.button().is_some()),
+            composing: Cell::new(false),
+            rule_page: Cell::new(0),
+            selected_rule: Cell::new(None),
+            rule_rows: Default::default(),
         });
         let pointer = Box::into_raw(panel);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, pointer as isize);
@@ -623,7 +694,7 @@ pub unsafe extern "system" fn procedure(
             return LRESULT(-1);
         }
         panel.set_title_bar(hwnd);
-        panel.layout(hwnd, None);
+        panel.layout(hwnd);
         return LRESULT(0);
     }
 
@@ -632,17 +703,71 @@ pub unsafe extern "system" fn procedure(
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     };
     match msg {
+        WM_GETMINMAXINFO => {
+            panel.track_limits(hwnd, &mut *(lparam.0 as *mut MINMAXINFO));
+            return LRESULT(0);
+        }
+        WM_ENTERSIZEMOVE => {
+            panel.settle_page(hwnd);
+            panel.resize_fallback.set(false);
+            panel.begin_resize(hwnd);
+            return LRESULT(0);
+        }
+        WM_EXITSIZEMOVE => {
+            panel.remember_size(hwnd);
+            panel.finish_resize(hwnd);
+            hide_frame_border(hwnd);
+            return LRESULT(0);
+        }
+        WM_THEMECHANGED | WM_DWMCOMPOSITIONCHANGED => {
+            let result = DefWindowProcW(hwnd, msg, wparam, lparam);
+            panel.set_title_bar(hwnd);
+            let _ = InvalidateRect(hwnd, None, false);
+            return result;
+        }
+        WM_CANCELMODE => {
+            panel.finish_resize(hwnd);
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
+        WM_TIMER if wparam.0 == resize::SETTLE_TIMER => panel.settle_resize(hwnd),
+        WM_SIZING => {
+            panel.constrain(hwnd, wparam.0 as u32, &mut *(lparam.0 as *mut RECT));
+            return LRESULT(1);
+        }
+        WM_SIZE if wparam.0 as u32 != SIZE_MINIMIZED => {
+            panel.resized(hwnd);
+            return LRESULT(0);
+        }
+        WM_NCHITTEST => {
+            let mut point = POINT {
+                x: lparam.0 as i16 as i32,
+                y: (lparam.0 >> 16) as i16 as i32,
+            };
+            let _ = ScreenToClient(hwnd, &mut point);
+            if let Some(edge) = resize::edge(hwnd, point, panel.monitor_dpi.get()) {
+                return LRESULT(edge as isize);
+            }
+            if point.y >= 0
+                && point.y < px(PAGE_TOP, panel.dpi.get())
+                && ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE) == hwnd
+            {
+                return LRESULT(HTCAPTION as isize);
+            }
+            return LRESULT(HTCLIENT as isize);
+        }
         WM_ERASEBKGND => return LRESULT(1),
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
-            panel.paint(dc);
+            panel.paint(hwnd, dc);
             let _ = EndPaint(hwnd, &paint);
         }
-        WM_PRINTCLIENT => panel.paint(HDC(wparam.0 as *mut _)),
+        WM_PRINTCLIENT => panel.paint(hwnd, HDC(wparam.0 as *mut _)),
         WM_DPICHANGED => {
-            panel.dpi.set((wparam.0 as u32 & 0xffff).max(96));
-            panel.layout(hwnd, (lparam.0 as *const RECT).as_ref());
+            if let Some(bounds) = (lparam.0 as *const RECT).as_ref() {
+                panel.change_monitor(hwnd, (wparam.0 as u32 & 0xffff).max(96), bounds);
+                hide_frame_border(hwnd);
+            }
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLOREDIT => {
             let child = HWND(lparam.0 as *mut _);
@@ -656,16 +781,52 @@ pub unsafe extern "system" fn procedure(
                 (palette.list, palette.control_text)
             } else {
                 let row = panel.control_row_colors(id);
-                (
-                    row.background,
-                    if id == STATUS { row.detail } else { row.text },
-                )
+                (row.background, row.text)
             };
             let _ = SetTextColor(dc, rgb(color));
             let _ = SetBkColor(dc, rgb(background));
             let _ = SetDCBrushColor(dc, rgb(background));
             return LRESULT(GetStockObject(DC_BRUSH).0 as isize);
         }
+        PREVIEW_LAYOUT if panel.page.get() == Page::Appearance => {
+            if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
+                panel.layout_preview(host);
+            }
+        }
+        SHOW_STATUS => {
+            panel.show_page(hwnd, Page::General);
+            let action = if matches!(
+                panel.status.get(),
+                design::PAUSED_STATUS | design::DND_STATUS
+            ) {
+                MUTE
+            } else {
+                ACCESS
+            };
+            if action == ACCESS && panel.access.get().button().is_some() {
+                panel.set_permission_open(hwnd, true);
+            }
+            if let Ok(button) = control(hwnd, action as i32) {
+                let _ = SetFocus(button);
+            }
+        }
+        super::SAVED => {
+            panel.save_ok.set(Some(wparam.0 != 0));
+            let _ = InvalidateRect(hwnd, Some(&panel.area(170, 515, 320, 48)), false);
+        }
+        super::RULES_UPDATED => {
+            panel.update_rule_buttons(hwnd);
+            if wparam.0 == 0 {
+                panel.show_page(hwnd, Page::Special);
+                panel.set_item_text(hwnd, SOURCE_FEEDBACK, design::SOURCE_ERROR);
+            }
+        }
+        WM_TIMER if wparam.0 == RULE_TIMER => {
+            let _ = KillTimer(hwnd, RULE_TIMER);
+            panel.update_rule_buttons(hwnd);
+        }
+        WM_TIMER if wparam.0 == UNDO_TIMER => panel.clear_undo(hwnd),
+        WM_TIMER if wparam.0 == STACK_TIMER => panel.step_preview(hwnd),
         WM_TIMER if wparam.0 == PREVIEW_TIMER => {
             let _ = KillTimer(hwnd, PREVIEW_TIMER);
             panel.preview_timer.set(false);
@@ -673,15 +834,32 @@ pub unsafe extern "system" fn procedure(
                 panel.preview(hwnd, config);
             }
         }
+        WM_TIMER if wparam.0 == transition::WARM_TIMER => panel.warm_page(hwnd),
         WM_TIMER if wparam.0 == MOTION_TIMER => panel.animate(hwnd),
         WM_DISPLAYCHANGE => {
+            panel.release_pages(hwnd);
             if let Ok(combo) = control(hwnd, DISPLAY as i32) {
                 panel.set_options(combo, DISPLAY, 0);
             }
         }
+        WM_MEASUREITEM if wparam.0 == 0 => {
+            let item = &mut *(lparam.0 as *mut MEASUREITEMSTRUCT);
+            if item.CtlType == ODT_MENU && panel.measure_menu(item) {
+                return LRESULT(1);
+            }
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
         WM_DRAWITEM => {
             let drawing = &*(lparam.0 as *const DRAWITEMSTRUCT);
-            panel.draw_item(drawing);
+            if drawing.CtlType == ODT_MENU {
+                panel.draw_menu(drawing);
+            } else {
+                // Native accessibility clients can still open the combo list.
+                if drawing.CtlType == ODT_COMBOBOX && drawing.itemState.0 & ODS_COMBOBOXEDIT.0 == 0
+                {
+                    panel.draw_list_item(drawing);
+                }
+            }
             return LRESULT(1);
         }
         WM_HSCROLL => {
@@ -692,6 +870,19 @@ pub unsafe extern "system" fn procedure(
                     && (event == TB_THUMBTRACK
                         || event == TB_THUMBPOSITION
                         || GetCapture() == source);
+                let step = match GetDlgCtrlID(source) as u16 {
+                    100 => 2,
+                    101 => 10,
+                    _ => 1,
+                };
+                if step > 1 {
+                    let raw = SendMessageW(source, TBM_GETPOS, WPARAM(0), LPARAM(0)).0;
+                    let snapped = (raw + step / 2) / step * step;
+                    if raw != snapped {
+                        SendMessageW(source, TBM_SETPOS, WPARAM(1), LPARAM(snapped));
+                    }
+                }
+                scene::invalidate(source);
                 panel.changed(hwnd, dragging);
             }
         }
@@ -707,7 +898,7 @@ pub unsafe extern "system" fn procedure(
                     WPARAM(Anchor::Custom as usize),
                     LPARAM(0),
                 );
-                let _ = InvalidateRect(combo, None, false);
+                scene::invalidate(combo);
                 let _ = PostMessageW(panel.controller, POSITION_PICKED, wparam, lparam);
                 panel.changed(hwnd, false);
             }
@@ -725,6 +916,18 @@ pub unsafe extern "system" fn procedure(
                 }
             }
             match id {
+                STATUS if event == BN_CLICKED => {
+                    panel.set_permission_open(hwnd, !panel.permission_open.get());
+                }
+                POSITION | DISPLAY if matches!(event, CBN_DROPDOWN | CBN_CLOSEUP) => {
+                    // The native list can still be opened through accessibility APIs.
+                    scene::invalidate(HWND(lparam.0 as *mut _));
+                }
+                MINIMIZE if event == BN_CLICKED => {
+                    let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+                MUTE if event == BN_CLICKED => panel.mute_options(hwnd),
+                UNDO if event == BN_CLICKED => panel.undo_last(hwnd),
                 LANGUAGE if event == CBN_SELCHANGE => {
                     let combo = HWND(lparam.0 as *mut _);
                     let selected = SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
@@ -739,7 +942,7 @@ pub unsafe extern "system" fn procedure(
                     {
                         panel.change_display(combo);
                     }
-                    let _ = InvalidateRect(combo, None, false);
+                    scene::invalidate(combo);
                 }
                 STACK if event == CBN_SELCHANGE => {
                     let combo = HWND(lparam.0 as *mut _);
@@ -749,7 +952,8 @@ pub unsafe extern "system" fn procedure(
                             limit: index as usize + 1,
                             ..panel.card_options.get()
                         });
-                        let _ = InvalidateRect(combo, None, false);
+                        panel.invalidate_preview(hwnd);
+                        scene::invalidate(combo);
                     }
                 }
                 SOUND if event == CBN_SELCHANGE => {
@@ -760,7 +964,7 @@ pub unsafe extern "system" fn procedure(
                             sound_off: index == 1,
                             ..panel.card_options.get()
                         });
-                        let _ = InvalidateRect(combo, None, false);
+                        scene::invalidate(combo);
                     }
                 }
                 HIDE_BODY if event == BN_CLICKED => {
@@ -769,21 +973,33 @@ pub unsafe extern "system" fn procedure(
                         hide_body: !current.hide_body,
                         ..current
                     });
+                    panel.animate_switch(hwnd, id, current.hide_body);
                     panel.refresh_hide_body(hwnd);
                 }
+                SOURCE_OPEN | SOURCE_CANCEL if event == BN_CLICKED => {
+                    panel.compose(hwnd, id == SOURCE_OPEN);
+                }
+                SOURCE_INPUT if event == EN_CHANGE => {
+                    if let Ok(status) = control(hwnd, SOURCE_FEEDBACK as i32) {
+                        set_text(status, "");
+                    }
+                }
                 RESET if event == BN_CLICKED => panel.reset_appearance(hwnd),
-                SOURCE_RULE if event == CBN_SELCHANGE => panel.update_rule_buttons(hwnd),
+                RULE_ROW..=RULE_LAST | PREVIOUS | NEXT | PRESET..=PRESET_LAST
+                    if event == BN_CLICKED =>
+                {
+                    panel.source_click(hwnd, id);
+                }
                 SOURCE_ADD | SOURCE_LAST | SOURCE_HIDE | SOURCE_MUTE | SOURCE_BLOCK
                 | SOURCE_REMOVE
                     if event == BN_CLICKED =>
                 {
                     panel.edit_rule(hwnd, id)
                 }
-                THEME | DENSITY | POSITION => {
+                THEME | DENSITY | POSITION if event == CBN_SELCHANGE => {
                     if let Ok(combo) = control(hwnd, id as i32) {
-                        let _ = InvalidateRect(combo, None, false);
+                        scene::invalidate(combo);
                         if id == POSITION
-                            && event == CBN_SELCHANGE
                             && SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0
                                 == Anchor::Custom as isize
                         {
@@ -791,9 +1007,7 @@ pub unsafe extern "system" fn procedure(
                             return LRESULT(0);
                         }
                     }
-                    if event == CBN_SELCHANGE {
-                        panel.changed(hwnd, false);
-                    }
+                    panel.changed(hwnd, false);
                 }
                 REPOSITION if event == BN_CLICKED => panel.pick_position(hwnd),
                 ACCESS if event == BN_CLICKED => {
@@ -802,27 +1016,11 @@ pub unsafe extern "system" fn procedure(
                 DEMO if event == BN_CLICKED => {
                     let _ = PostMessageW(panel.controller, SEND_DEMO, WPARAM(0), LPARAM(0));
                 }
-                WECHAT_ALERTS if event == BN_CLICKED => {
-                    if control(hwnd, WECHAT_ALERTS as i32).is_ok() {
-                        let enabled = !panel.wechat_alerts.get();
-                        if PostMessageW(
-                            panel.controller,
-                            WECHAT_ALERTS_CHANGED,
-                            WPARAM(usize::from(enabled)),
-                            LPARAM(0),
-                        )
-                        .is_ok()
-                        {
-                            panel.wechat_alerts.set(enabled);
-                            panel.update_wechat_label(hwnd);
-                        }
-                    }
-                }
                 UPDATES if event == BN_CLICKED => {
                     if panel.update_started.get().is_none() {
                         panel.update_started.set(Some(super::tick()));
                         panel.invalidate_updates(hwnd);
-                        if SetTimer(hwnd, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) == 0 {
+                        if !panel.request_motion(hwnd) {
                             panel.update_started.set(None);
                         }
                         let _ = PostMessageW(panel.controller, CHECK_UPDATES, WPARAM(0), LPARAM(0));
@@ -848,6 +1046,9 @@ pub unsafe extern "system" fn procedure(
         WM_NCDESTROY => {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             let panel = Box::from_raw(pointer);
+            if !panel.controller.is_invalid() {
+                LAST_PAGE.set(panel.page.get());
+            }
             let _ = PostMessageW(
                 panel.controller,
                 CLOSED_SETTINGS,
@@ -868,29 +1069,53 @@ pub(super) unsafe extern "system" fn page_procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     if let Ok(parent) = GetParent(hwnd) {
+        if GetDlgCtrlID(hwnd) == resize::LAYER_ID {
+            return resize::layer_message(parent, hwnd, msg, wparam, lparam);
+        }
         match msg {
+            WM_NCHITTEST => {
+                // The rightmost edge of the page belongs to the window resize grip.
+                let mut point = POINT {
+                    x: lparam.0 as i16 as i32,
+                    y: (lparam.0 >> 16) as i16 as i32,
+                };
+                let _ = ScreenToClient(parent, &mut point);
+                if resize::edge(parent, point, GetDpiForWindow(parent).max(96)).is_some() {
+                    return LRESULT(HTTRANSPARENT as isize);
+                }
+            }
             WM_COMMAND | WM_HSCROLL | WM_DRAWITEM | WM_MEASUREITEM | WM_CTLCOLORSTATIC
             | WM_CTLCOLORLISTBOX | WM_CTLCOLOREDIT => {
                 return SendMessageW(parent, msg, wparam, lparam)
             }
             WM_ERASEBKGND => return LRESULT(1),
-            WM_PAINT | WM_PRINTCLIENT => {
-                let panel = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
-                if let Some(panel) = panel.as_ref() {
-                    if msg == WM_PAINT {
-                        let mut paint = PAINTSTRUCT::default();
-                        panel.paint_page(BeginPaint(hwnd, &mut paint));
-                        let _ = EndPaint(hwnd, &paint);
-                    } else {
-                        panel.paint_page(HDC(wparam.0 as *mut _));
-                    }
-                    return LRESULT(0);
-                }
+
+            WM_PAINT => {
+                let _ = ValidateRect(hwnd, None);
+                return LRESULT(0);
             }
+            WM_PRINTCLIENT => return LRESULT(0),
             _ => {}
         }
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+pub(super) unsafe fn composer_key(window: HWND, message: &MSG) -> bool {
+    if message.message != WM_KEYDOWN
+        || !matches!(message.wParam.0, 13 | 27)
+        || GetDlgCtrlID(message.hwnd) != SOURCE_INPUT as i32
+        || !IsChild(window, message.hwnd).as_bool()
+    {
+        return false;
+    }
+    let action = if message.wParam.0 == 13 {
+        SOURCE_ADD
+    } else {
+        SOURCE_CANCEL
+    };
+    SendMessageW(window, WM_COMMAND, WPARAM(action as usize), LPARAM(0));
+    true
 }
 
 pub(super) unsafe fn pointer_message(window: HWND, message: &MSG) {
@@ -942,7 +1167,8 @@ impl Panel {
         if source.is_invalid() {
             return HoverTarget::None;
         }
-        if GetDlgCtrlID(source) == DEMO as i32
+        let id = GetDlgCtrlID(source) as u16;
+        if (TABS.contains(&id) || matches!(id, MUTE | MINIMIZE | DEMO | UPDATES | RESET))
             && GetParent(source).is_ok_and(|parent| parent == window)
         {
             if origin != source {
@@ -950,7 +1176,7 @@ impl Panel {
             }
             let mut button = RECT::default();
             if GetClientRect(source, &mut button).is_ok() && PtInRect(&button, point).as_bool() {
-                return HoverTarget::Sample;
+                return HoverTarget::Button(id);
             }
             return HoverTarget::None;
         }
@@ -960,11 +1186,20 @@ impl Panel {
         if source != host && !IsChild(host, source).as_bool() {
             return HoverTarget::None;
         }
+        if id == SOURCE_OPEN && GetParent(source).is_ok_and(|parent| parent == host) {
+            return HoverTarget::Button(id);
+        }
         if origin != host {
             MapWindowPoints(origin, host, std::slice::from_mut(&mut point));
         }
         point.x += px(design::SIDEBAR_WIDTH, self.dpi.get());
         point.y += px(PAGE_TOP, self.dpi.get());
+        if self.page.get() == Page::Appearance && PtInRect(&self.preview_hit(), point).as_bool() {
+            return HoverTarget::Preview;
+        }
+        if id == PREVIEW_SURFACE {
+            return HoverTarget::None;
+        }
         if let HoverTarget::Row(row) = self.hover.get().target {
             let current = i32::from(row);
             if current <= self.last_row()
@@ -992,14 +1227,33 @@ impl Panel {
         if target == previous {
             return;
         }
+        self.schedule_warmup(window, target);
+        if target == HoverTarget::Preview || previous == HoverTarget::Preview {
+            let _ = KillTimer(window, STACK_TIMER);
+            SetTimer(
+                window,
+                STACK_TIMER,
+                if target == HoverTarget::Preview {
+                    180
+                } else {
+                    300
+                },
+                None,
+            );
+        }
         let mut hover = Hover {
             target,
             started: None,
         };
-        if target != HoverTarget::None
+        let button_changed =
+            matches!(previous, HoverTarget::Button(_)) || matches!(target, HoverTarget::Button(_));
+        let animated = (button_changed || matches!(target, HoverTarget::Row(_)))
             && super::animations_enabled()
-            && SetTimer(window, MOTION_TIMER, PREVIEW_INTERVAL_MS, None) != 0
-        {
+            && self.request_motion(window);
+        if button_changed {
+            self.navigation.hover(target, animated);
+        }
+        if animated && matches!(target, HoverTarget::Row(_)) {
             hover.started = NonZeroU32::new((super::tick() as u32).max(1));
         }
         self.hover.set(hover);
@@ -1010,23 +1264,14 @@ impl Panel {
     unsafe fn invalidate_hover(&self, window: HWND, target: HoverTarget) {
         match target {
             HoverTarget::Row(row) => {
-                if let Ok(host) = GetDlgItem(window, PAGE_HOST) {
-                    let mut bounds = self.row_frame(i32::from(row));
-                    let _ = OffsetRect(
-                        &mut bounds,
-                        -px(design::SIDEBAR_WIDTH, self.dpi.get()),
-                        -px(PAGE_TOP, self.dpi.get()),
-                    );
-                    let _ =
-                        RedrawWindow(host, Some(&bounds), None, RDW_INVALIDATE | RDW_ALLCHILDREN);
+                let _ = InvalidateRect(window, Some(&self.row_frame(i32::from(row))), false);
+            }
+            HoverTarget::Button(id) => {
+                if let Ok(button) = control(window, id as i32) {
+                    scene::invalidate(button);
                 }
             }
-            HoverTarget::Sample => {
-                if let Ok(button) = GetDlgItem(window, DEMO as i32) {
-                    let _ = InvalidateRect(button, None, false);
-                }
-            }
-            HoverTarget::None => {}
+            HoverTarget::None | HoverTarget::Preview => {}
         }
     }
 
@@ -1063,25 +1308,6 @@ impl Panel {
         self.switch_label(design::STARTUP_LABEL, self.startup.get().label())
     }
 
-    fn wechat_label(&self) -> String {
-        self.switch_label(design::WECHAT_ALERTS_LABEL, self.wechat_state())
-    }
-
-    fn wechat_state(&self) -> Text {
-        match (self.wechat_alerts.get(), self.wechat_preview_ready.get()) {
-            (true, true) => design::WECHAT_READY,
-            (true, false) => design::WECHAT_WAITING,
-            (false, _) => design::STARTUP_OFF,
-        }
-    }
-
-    unsafe fn update_wechat_label(&self, hwnd: HWND) {
-        if let Ok(button) = control(hwnd, WECHAT_ALERTS as i32) {
-            set_text(button, &self.wechat_label());
-            let _ = InvalidateRect(button, None, false);
-        }
-    }
-
     fn switch_label(&self, title: Text, state: Text) -> String {
         format!("{} ({})", self.label(title), self.label(state))
     }
@@ -1096,7 +1322,7 @@ impl Panel {
     unsafe fn refresh_hide_body(&self, hwnd: HWND) {
         if let Ok(button) = control(hwnd, HIDE_BODY as i32) {
             set_text(button, &self.hide_body_label());
-            let _ = InvalidateRect(button, None, false);
+            scene::invalidate(button);
         }
     }
 
@@ -1111,6 +1337,10 @@ impl Panel {
     }
 
     unsafe fn reset_appearance(&self, hwnd: HWND) {
+        self.offer_undo(
+            hwnd,
+            Undo::Appearance(self.config.get(), self.card_options.get().limit),
+        );
         let defaults = Config {
             duration_tenths: 50,
             opacity: 100,
@@ -1118,22 +1348,31 @@ impl Panel {
             anchor: self.config.get().anchor,
             ..Config::default()
         };
+        self.apply_appearance(hwnd, defaults, 1);
+    }
+
+    unsafe fn apply_appearance(&self, hwnd: HWND, defaults: Config, limit: usize) {
         for (id, value) in TRACK.into_iter().zip(slider_values(defaults)) {
             if let Ok(track) = control(hwnd, id as i32) {
                 SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
             }
         }
-        for (id, value) in [(THEME, defaults.theme as usize), (DENSITY, 0), (STACK, 0)] {
+        for (id, value) in [
+            (THEME, defaults.theme as usize),
+            (DENSITY, usize::from(defaults.single)),
+            (STACK, limit - 1),
+        ] {
             if let Ok(combo) = control(hwnd, id as i32) {
                 SendMessageW(combo, CB_SETCURSEL, WPARAM(value), LPARAM(0));
-                let _ = InvalidateRect(combo, None, false);
+                scene::invalidate(combo);
             }
         }
         self.set_card_options(CardOptions {
-            limit: 1,
+            limit,
             ..self.card_options.get()
         });
         self.changed(hwnd, false);
+        self.invalidate_preview(hwnd);
     }
 
     unsafe fn set_item_text(&self, hwnd: HWND, id: u16, value: Text) {
@@ -1144,26 +1383,6 @@ impl Panel {
 
     unsafe fn set_options(&self, combo: HWND, id: u16, selected: usize) {
         SendMessageW(combo, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
-        if id == SOURCE_RULE {
-            super::APP.with_borrow(|app| {
-                let rules = app.as_ref().map_or(&[][..], |app| app.rules.as_slice());
-                if rules.is_empty() {
-                    add_option(combo, self.label(design::SOURCE_EMPTY));
-                } else {
-                    for rule in rules {
-                        add_option(combo, &rule.sender);
-                    }
-                }
-                SendMessageW(
-                    combo,
-                    CB_SETCURSEL,
-                    WPARAM(selected.min(rules.len().saturating_sub(1))),
-                    LPARAM(0),
-                );
-                let _ = EnableWindow(combo, !rules.is_empty());
-            });
-            return;
-        }
         if id == DISPLAY {
             let displays = displays();
             let mut selected = None;
@@ -1181,14 +1400,17 @@ impl Panel {
                     }
                 }
             };
-            for display in &displays {
+            add_display(PRIMARY_DISPLAY, self.label(design::SHOW_PRIMARY));
+            for display in displays.iter().filter(|display| !display.primary) {
                 add_display(display.number, &self.display_label(display.number));
             }
-            add_display(PRIMARY_DISPLAY, self.label(design::SHOW_PRIMARY));
-            add_display(POINTER_DISPLAY, self.label(design::FOLLOW_POINTER));
-            if let Some(index) = selected.or_else(|| display_index(&displays, self.display.get())) {
-                SendMessageW(combo, CB_SETCURSEL, WPARAM(index), LPARAM(0));
-            }
+            SendMessageW(
+                combo,
+                CB_SETCURSEL,
+                WPARAM(selected.unwrap_or(0)),
+                LPARAM(0),
+            );
+            let _ = EnableWindow(combo, displays.len() > 1);
             return;
         }
         for &option in options(id) {
@@ -1198,64 +1420,19 @@ impl Panel {
     }
 
     fn display_label(&self, number: u32) -> String {
-        format!("{} {number}", self.label(design::DISPLAY_NAME))
-    }
-
-    unsafe fn update_rule_buttons(&self, hwnd: HWND) {
-        let Ok(combo) = control(hwnd, SOURCE_RULE as i32) else {
-            return;
-        };
-        let index = SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
-        let (enabled, hide, muted, blocked) = super::APP.with_borrow(|state| {
-            state.as_ref().and_then(|app| app.rules.get(index)).map_or(
-                (false, false, false, false),
-                |rule| {
-                    (
-                        true,
-                        rule.hide_body,
-                        rule.muted(super::tick()),
-                        rule.blocked,
-                    )
-                },
-            )
-        });
-        let labels = [
-            if hide {
-                design::SOURCE_SHOW
-            } else {
-                design::SOURCE_HIDE
-            },
-            if muted {
-                design::SOURCE_MUTED
-            } else {
-                design::SOURCE_MUTE
-            },
-            if blocked {
-                design::SOURCE_UNBLOCK
-            } else {
-                design::SOURCE_BLOCK
-            },
-            design::SOURCE_REMOVE,
-        ];
-        for (id, label) in SOURCE_ACTIONS.into_iter().zip(labels) {
-            if let Ok(button) = control(hwnd, id as i32) {
-                set_text(button, self.label(label));
-                let _ = EnableWindow(button, enabled);
-                let _ = InvalidateRect(button, None, false);
-            }
+        match number {
+            PRIMARY_DISPLAY => self.label(design::SHOW_PRIMARY).into(),
+            _ => format!("{} {number}", self.label(design::DISPLAY_NAME)),
         }
     }
 
     unsafe fn edit_rule(&self, hwnd: HWND, action: u16) {
-        let (Ok(input), Ok(combo)) = (
-            control(hwnd, SOURCE_INPUT as i32),
-            control(hwnd, SOURCE_RULE as i32),
-        ) else {
+        let Ok(input) = control(hwnd, SOURCE_INPUT as i32) else {
             return;
         };
-        let mut index = SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0))
-            .0
-            .max(0) as usize;
+        let mut index = self.selected_rule.get().unwrap_or(usize::MAX);
+        let mut removed = None;
+        let mut existing_rule = false;
         let saved = super::APP.with_borrow_mut(|state| {
             let Some(app) = state.as_mut() else {
                 return false;
@@ -1281,6 +1458,7 @@ impl Panel {
                             .position(|existing| existing.sender.eq_ignore_ascii_case(&rule.sender))
                         {
                             index = existing;
+                            existing_rule = true;
                             return true;
                         }
                         if rules.len() == super::rules::LIMIT {
@@ -1301,7 +1479,7 @@ impl Panel {
                         }
                         SOURCE_BLOCK => rule.blocked = !rule.blocked,
                         SOURCE_REMOVE => {
-                            rules.remove(index);
+                            removed = Some(rules.remove(index));
                         }
                         _ => return false,
                     }
@@ -1310,21 +1488,43 @@ impl Panel {
                 action != SOURCE_MUTE,
             )
         });
+        if saved && action == SOURCE_ADD {
+            self.composing.set(false);
+            set_text(input, "");
+            self.rule_page.set(index / 4);
+            self.selected_rule.set(Some(index));
+        }
         if let Ok(status) = control(hwnd, SOURCE_FEEDBACK as i32) {
             set_text(
                 status,
-                if saved {
+                if saved && existing_rule {
+                    self.label(Text("已存在该规则", "This rule already exists"))
+                } else if saved && action == SOURCE_ADD {
+                    self.label(Text(
+                        "已保存，按实际通知来源匹配",
+                        "Saved. Applies to matching senders.",
+                    ))
+                } else if saved {
                     ""
                 } else {
                     self.label(design::SOURCE_ERROR)
                 },
             );
         }
-        if saved && action == SOURCE_ADD {
-            set_text(input, "");
+        if saved {
+            if let Some(rule) = removed {
+                self.offer_undo(hwnd, Undo::Rule(index, rule));
+            }
         }
-        self.set_options(combo, SOURCE_RULE, index);
+        if saved && action == SOURCE_REMOVE {
+            self.selected_rule.set(None);
+        }
         self.update_rule_buttons(hwnd);
+        if saved && action == SOURCE_ADD {
+            if let Ok(button) = control(hwnd, (RULE_ROW + (index % 4) as u16) as i32) {
+                let _ = SetFocus(button);
+            }
+        }
     }
 
     unsafe fn change_display(&self, combo: HWND) {
@@ -1368,15 +1568,12 @@ impl Panel {
         if let Ok(startup) = control(hwnd, STARTUP as i32) {
             set_text(startup, &self.startup_label());
         }
-        if let Ok(wechat) = control(hwnd, WECHAT_ALERTS as i32) {
-            set_text(wechat, &self.wechat_label());
-        }
         self.refresh_hide_body(hwnd);
         self.update_rule_buttons(hwnd);
         self.set_item_text(hwnd, STATUS, self.status.get());
         self.update_access_button(hwnd);
         self.values(hwnd, self.config.get(), None);
-        let _ = RedrawWindow(hwnd, None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        self.layout(hwnd);
         let _ = PostMessageW(
             self.controller,
             LANGUAGE_CHANGED,
@@ -1391,6 +1588,14 @@ impl Panel {
 
     unsafe fn set_title_bar(&self, hwnd: HWND) {
         let palette = self.colors();
+        use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+        let rounded = DWMWCP_ROUND.0;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&rounded as *const i32).cast(),
+            size_of::<i32>() as u32,
+        );
         let dark = i32::from(!self.light.get());
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -1401,7 +1606,6 @@ impl Panel {
         for (attribute, color) in [
             (DWMWA_CAPTION_COLOR, palette.background),
             (DWMWA_TEXT_COLOR, palette.tab_text),
-            (DWMWA_BORDER_COLOR, palette.background),
         ] {
             let value = rgb(color);
             let _ = DwmSetWindowAttribute(
@@ -1411,17 +1615,53 @@ impl Panel {
                 size_of::<COLORREF>() as u32,
             );
         }
+        hide_frame_border(hwnd);
     }
 
     unsafe fn populate(&self, hwnd: HWND) -> windows::core::Result<()> {
         let button = WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
         self.create_button(hwnd, DEMO, button)?;
+        self.create_button(hwnd, RESET, button)?;
+        child(
+            hwnd,
+            w!("BUTTON"),
+            self.label(Text("最小化到托盘", "Minimize to tray")),
+            button,
+            MINIMIZE,
+        )?;
+        child(
+            hwnd,
+            w!("BUTTON"),
+            self.label(Text("暂停或恢复通知", "Pause or resume")),
+            button,
+            MUTE,
+        )?;
+        let undo = child(
+            hwnd,
+            w!("BUTTON"),
+            self.label(Text("撤销", "Undo")),
+            button,
+            UNDO,
+        )?;
+        let _ = ShowWindow(undo, SW_HIDE);
         self.create_button(hwnd, UPDATES, button)?;
         for (id, label) in TABS.into_iter().zip(Page::LABELS) {
             child(hwnd, w!("BUTTON"), self.label(label), button, id)?;
         }
-        let host = self.create_page(hwnd, Page::General)?;
-        self.attach_page(hwnd, host, Page::General);
+        let initial = if self.controller.is_invalid() {
+            Page::General
+        } else {
+            LAST_PAGE.get()
+        };
+        let (initial, host) = match self.create_page(hwnd, initial) {
+            Ok(host) => (initial, host),
+            Err(_) if initial != Page::General => {
+                (Page::General, self.create_page(hwnd, Page::General)?)
+            }
+            Err(error) => return Err(error),
+        };
+        self.attach_page(hwnd, host, initial);
+        self.finish_motion();
         Ok(())
     }
 
@@ -1450,6 +1690,17 @@ impl Panel {
     unsafe fn attach_page(&self, hwnd: HWND, host: HWND, page: Page) {
         SetWindowLongPtrW(host, GWLP_ID, PAGE_HOST as isize);
         self.page.set(page);
+        if let Ok(reset) = GetDlgItem(hwnd, RESET as i32) {
+            let _ = ShowWindow(
+                reset,
+                if page == Page::Appearance {
+                    SW_SHOWNA
+                } else {
+                    SW_HIDE
+                },
+            );
+        }
+        let _ = InvalidateRect(hwnd, Some(&self.area(170, 518, 326, 40)), false);
         self.values(hwnd, self.config.get(), None);
         self.update_access_button(hwnd);
         self.update_reposition_button(hwnd);
@@ -1472,12 +1723,12 @@ impl Panel {
                 )?;
                 self.create_choice(host, 3, self.language.get() as usize)?;
                 self.create_choice(host, 4, 0)?;
-                self.create_choice(host, 7, usize::from(self.card_options.get().sound_off))?;
+                self.create_choice(host, 6, usize::from(self.card_options.get().sound_off))?;
                 child(
                     host,
-                    w!("STATIC"),
+                    w!("BUTTON"),
                     self.label(self.status.get()),
-                    WINDOW_STYLE(SS_CENTERIMAGE.0),
+                    button,
                     STATUS,
                 )?;
                 self.create_button(host, SYSTEM_NOTIFICATIONS, button)?;
@@ -1486,6 +1737,13 @@ impl Panel {
                 let _ = EnableWindow(startup, startup_available(self.startup.get()));
             }
             Page::Appearance => {
+                child(
+                    host,
+                    w!("STATIC"),
+                    self.label(Text("实时预览", "Live preview")),
+                    WS_CLIPSIBLINGS | WINDOW_STYLE(SS_OWNERDRAW.0 | SS_NOTIFY.0),
+                    PREVIEW_SURFACE,
+                )?;
                 self.create_slider(host, 0, design::MIN_WIDTH, design::MAX_WIDTH, config.width)?;
                 self.create_slider(
                     host,
@@ -1504,15 +1762,21 @@ impl Panel {
                 self.create_choice(host, 0, config.theme as usize)?;
                 self.create_choice(host, 1, usize::from(config.single))?;
                 self.create_choice(host, 5, self.card_options.get().limit - 1)?;
-                self.create_button(host, RESET, button)?;
             }
             Page::Special => {
                 child(
                     host,
                     w!("BUTTON"),
-                    &self.wechat_label(),
+                    self.label(Text("添加应用", "Add app")),
                     button,
-                    WECHAT_ALERTS,
+                    SOURCE_OPEN,
+                )?;
+                child(
+                    host,
+                    w!("BUTTON"),
+                    self.label(Text("取消", "Cancel")),
+                    button,
+                    SOURCE_CANCEL,
                 )?;
                 let input = child(
                     host,
@@ -1521,7 +1785,7 @@ impl Panel {
                     WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
                     SOURCE_INPUT,
                 )?;
-                SendMessageW(input, EM_SETLIMITTEXT, WPARAM(200), LPARAM(0));
+                SendMessageW(input, EM_SETLIMITTEXT, WPARAM(80), LPARAM(0));
                 let cue = wide(self.label(design::SOURCE_INPUT));
                 SendMessageW(
                     input,
@@ -1531,7 +1795,15 @@ impl Panel {
                 );
                 self.create_button(host, SOURCE_ADD, button)?;
                 self.create_button(host, SOURCE_LAST, button)?;
-                self.create_choice(host, 6, 0)?;
+                for id in RULE_ROW..=RULE_LAST {
+                    child(host, w!("BUTTON"), "", button, id)?;
+                }
+                for (id, label) in [(PREVIOUS, "‹"), (NEXT, "›")] {
+                    child(host, w!("BUTTON"), label, button, id)?;
+                }
+                for (index, (label, _)) in PRESETS.into_iter().enumerate() {
+                    child(host, w!("BUTTON"), label, button, PRESET + index as u16)?;
+                }
                 for id in SOURCE_ACTIONS {
                     child(host, w!("BUTTON"), "", button, id)?;
                 }
@@ -1578,6 +1850,11 @@ impl Panel {
             WINDOW_STYLE(SS_CENTERIMAGE.0),
             SLIDER_LABEL_IDS[index],
         )?;
+        let (min, max, step) = match index {
+            0 => (220.min(value), 340.max(value), 2),
+            2 => (60.min(value), max, 1),
+            _ => (min, max, 10),
+        };
         let track = child(
             host,
             TRACKBAR_CLASSW,
@@ -1587,8 +1864,8 @@ impl Panel {
         )?;
         SendMessageW(track, TBM_SETRANGEMIN, WPARAM(0), LPARAM(min as isize));
         SendMessageW(track, TBM_SETRANGEMAX, WPARAM(0), LPARAM(max as isize));
-        SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(1));
-        SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(5));
+        SendMessageW(track, TBM_SETLINESIZE, WPARAM(0), LPARAM(step));
+        SendMessageW(track, TBM_SETPAGESIZE, WPARAM(0), LPARAM(step.max(5)));
         SendMessageW(track, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
         let _ = SetWindowSubclass(track, Some(slider_proc), 1, 0);
         child(
@@ -1621,6 +1898,14 @@ impl Panel {
         let combo = child(host, w!("COMBOBOX"), "", style, id)?;
         self.set_options(combo, id, selected);
         let _ = SetWindowSubclass(combo, Some(combo_proc), 1, 0);
+        // The native dropdown list has its own window and cursor.
+        let mut info = COMBOBOXINFO {
+            cbSize: size_of::<COMBOBOXINFO>() as u32,
+            ..Default::default()
+        };
+        if GetComboBoxInfo(combo, &mut info).is_ok() && !info.hwndList.is_invalid() {
+            let _ = SetWindowSubclass(info.hwndList, Some(action_cursor_proc), 1, 0);
+        }
         Ok(())
     }
 
@@ -1629,16 +1914,16 @@ impl Panel {
         if old_page == page {
             return;
         }
-        let now = Instant::now();
-        let old_target = old_page as usize as f32;
-        let tab_start = self.motion.get().map_or(self.tab_position.get(), |motion| {
-            motion.position(now, old_target).unwrap_or(old_target)
-        });
         let Ok(old_host) = GetDlgItem(hwnd, PAGE_HOST) else {
             return;
         };
-        let Ok(host) = self.create_page(hwnd, page) else {
-            return;
+        let cached = self.cached_page(hwnd, page);
+        let host = match cached {
+            Some(host) => host,
+            None => match self.create_page(hwnd, page) {
+                Ok(host) => host,
+                Err(_) => return,
+            },
         };
         if IsChild(old_host, GetFocus()).as_bool() {
             if let Ok(tab) = control(hwnd, TABS[page as usize] as i32) {
@@ -1652,56 +1937,83 @@ impl Panel {
             self.send_change(self.config.get(), 2);
         }
         self.update_started.set(None);
-        self.set_hover(hwnd, HoverTarget::None);
+        self.clear_undo(hwnd);
+        if !matches!(self.hover.get().target, HoverTarget::Button(id) if TABS.contains(&id)) {
+            self.set_hover(hwnd, HoverTarget::None);
+        }
+        let _ = KillTimer(hwnd, RULE_TIMER);
+        self.rule_rows.borrow_mut().clear();
+        self.selected_rule.set(None);
+        self.rule_page.set(0);
+        self.composing.set(false);
+        let _ = KillTimer(hwnd, STACK_TIMER);
+        self.preview_motion.set(Default::default());
+        self.preview_extra.set(0);
+        self.preview_running.set(false);
+        self.segment_motion.set([None; CHOICES.len()]);
+        self.switch_motion.set([None; 2]);
         SetWindowLongPtrW(old_host, GWLP_ID, 0);
-        let mut fonts = self.fonts.get();
-        let old_page_font = std::mem::replace(&mut fonts[1], self.page_font(page));
-        self.fonts.set(fonts);
         self.attach_page(hwnd, host, page);
-        self.layout_page(hwnd);
-        // Swap the prepared pages in one layout operation and let Win32 dispatch paint normally.
+        // Chinese headings have the same width. The English labels move the
+        // status control, so repaint its previous and new bounds in that case.
+        if self.language.get() == Language::English {
+            self.layout_header(hwnd, false);
+        }
+        let mut bounds = RECT::default();
+        let needs_layout =
+            cached.is_none() || GetClientRect(host, &mut bounds).is_err() || bounds.right == 0;
+        if needs_layout {
+            self.place_page(hwnd, false);
+        }
+        if cached.is_some() {
+            // The controller may have changed permission or startup state
+            // while this host was outside the active control lookup.
+            match page {
+                Page::General => {
+                    self.set_item_text(hwnd, STATUS, self.status.get());
+                    if let Ok(button) = GetDlgItem(host, STARTUP as i32) {
+                        set_text(button, &self.startup_label());
+                        let _ = EnableWindow(button, startup_available(self.startup.get()));
+                    }
+                }
+                Page::Appearance if !needs_layout => self.layout_preview(host),
+                Page::Appearance => {}
+                Page::Special => {
+                    for id in [SOURCE_INPUT, SOURCE_FEEDBACK] {
+                        if let Ok(field) = GetDlgItem(host, id as i32) {
+                            set_text(field, "");
+                        }
+                    }
+                }
+            }
+        }
         if swap_pages(old_host, host).is_err() {
             let _ = ShowWindow(host, SW_SHOWNA);
             let _ = ShowWindow(old_host, SW_HIDE);
         }
-        let _ = DestroyWindow(old_host);
-        let _ = DeleteObject(old_page_font);
-        if !self.controller.is_invalid()
-            && IsWindowVisible(hwnd).as_bool()
-            && super::animations_enabled()
-        {
-            self.motion.set(Some(PageMotion {
-                started: now,
-                tab_start,
-            }));
-            self.tab_position.set(tab_start);
-            if SetTimer(hwnd, MOTION_TIMER, USER_TIMER_MINIMUM, None) == 0 {
-                self.finish_motion();
-            }
-        } else {
-            self.finish_motion();
-        }
-        self.invalidate_tabs(hwnd);
+        self.park_page(old_host, old_page);
+        self.present_page(hwnd);
     }
 
     fn finish_motion(&self) {
         self.motion.set(None);
-        self.tab_position.set(self.page.get() as usize as f32);
+        let mut active = [0.0; 3];
+        active[self.page.get() as usize] = 1.0;
+        self.navigation.active.set(active);
     }
 
     unsafe fn invalidate_tabs(&self, hwnd: HWND) {
-        let _ = InvalidateRect(hwnd, Some(&self.design_area(design::HEADING_RECT)), false);
         let _ = RedrawWindow(
             hwnd,
             Some(&self.tabs_bounds()),
             None,
-            RDW_INVALIDATE | RDW_ALLCHILDREN,
+            RDW_INVALIDATE | RDW_NOERASE | RDW_NOCHILDREN,
         );
     }
 
     unsafe fn invalidate_updates(&self, hwnd: HWND) {
         if let Ok(button) = control(hwnd, UPDATES as i32) {
-            let _ = InvalidateRect(button, None, false);
+            scene::invalidate(button);
         }
     }
 
@@ -1738,15 +2050,7 @@ impl Panel {
 
     unsafe fn animate(&self, hwnd: HWND) {
         let now = super::tick();
-        if let Some(motion) = self.motion.get() {
-            let target = self.page.get() as usize as f32;
-            if let Some(position) = motion.position(Instant::now(), target) {
-                self.tab_position.set(position);
-            } else {
-                self.finish_motion();
-            }
-            self.invalidate_tabs(hwnd);
-        }
+        self.advance_page(hwnd, now);
         if let Some(started) = self.update_started.get() {
             if now.saturating_sub(started) >= design::UPDATE_FEEDBACK_MS as u64 + LABEL_FADE_MS {
                 self.update_started.set(None);
@@ -1761,11 +2065,52 @@ impl Panel {
             }
             self.invalidate_hover(hwnd, hover.target);
         }
-        if self.motion.get().is_none()
+        if self.preview_running.get() {
+            self.invalidate_preview(hwnd);
+            self.preview_running
+                .set(self.preview_motion.get().moving(now));
+        }
+        let segments_moving = self.step_segments(hwnd, now);
+        let switches_moving = self.step_switches(hwnd, now);
+        if !self.navigation.animate(hwnd, now)
+            && self.motion.get().is_none()
+            && !switches_moving
+            && !segments_moving
+            && !self.preview_running.get()
             && self.update_started.get().is_none()
             && hover.started.is_none()
         {
             let _ = KillTimer(hwnd, MOTION_TIMER);
+            self.motion_timer.set(false);
+        }
+    }
+
+    unsafe fn set_permission_open(&self, hwnd: HWND, open: bool) {
+        if self.permission_open.replace(open) == open {
+            return;
+        }
+        if self.page.get() != Page::General {
+            self.release_pages(hwnd);
+            return;
+        }
+        self.set_hover(hwnd, HoverTarget::None);
+        self.update_access_button(hwnd);
+        // Only the startup row follows the permission details. Moving every
+        // combo here would remeasure and repaint all the native dropdowns.
+        if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
+            if let Ok(startup) = GetDlgItem(host, STARTUP as i32) {
+                let area = self.row_area(design::STARTUP_ROW, design::ROW_CONTROL_RECT);
+                let _ = SetWindowPos(
+                    startup,
+                    None,
+                    area.left - px(design::SIDEBAR_WIDTH, self.dpi.get()),
+                    area.top - px(PAGE_TOP, self.dpi.get()),
+                    0,
+                    0,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOREDRAW,
+                );
+            }
+            scene::invalidate(host);
         }
     }
 
@@ -1775,9 +2120,9 @@ impl Panel {
         };
         if let Some(label) = self.access.get().button() {
             set_text(button, self.label(label));
-            if self.page.get() == Page::General {
+            if self.page.get() == Page::General && self.permission_open.get() {
                 let _ = ShowWindow(button, SW_SHOWNA);
-                let _ = InvalidateRect(button, None, false);
+                scene::invalidate(button);
                 return;
             }
         }
@@ -1793,10 +2138,6 @@ impl Panel {
         if let Ok(button) = control(hwnd, REPOSITION as i32) {
             let show = self.config.get().anchor == Anchor::Custom;
             let _ = ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
-            self.layout_page(hwnd);
-            if let Ok(host) = GetParent(button) {
-                let _ = InvalidateRect(host, None, false);
-            }
         }
     }
 
@@ -1809,7 +2150,7 @@ impl Panel {
                 WPARAM(self.config.get().anchor as usize),
                 LPARAM(0),
             );
-            let _ = InvalidateRect(combo, None, false);
+            scene::invalidate(combo);
         }
         if IsWindow(self.picker.get()).as_bool() {
             let _ = SetForegroundWindow(self.picker.get());
@@ -1838,84 +2179,110 @@ impl Panel {
         self.area(x, y, width, height)
     }
 
-    unsafe fn page_font(&self, page: Page) -> HFONT {
-        let dpi = self.dpi.get();
-        match page {
-            Page::General => HFONT::default(),
-            Page::Appearance => ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
-            Page::Special => ui_font(design::WECHAT_LABEL_FONT, dpi, 400, design::UI_TEXT_FACE),
+    fn text_face(&self) -> PCWSTR {
+        match self.language.get() {
+            Language::Chinese => design::UI_TEXT_FACE,
+            Language::English => design::UI_DISPLAY_FACE,
         }
     }
 
-    unsafe fn layout(&self, hwnd: HWND, suggested: Option<&RECT>) {
+    unsafe fn layout_header(&self, hwnd: HWND, repaint: bool) {
+        if let Ok(button) = GetDlgItem(hwnd, MUTE as i32) {
+            let font = self.fonts.get()[2];
+            let dc = GetDC(hwnd);
+            let old = SelectObject(dc, font);
+            let title: Vec<u16> = self
+                .label(Page::LABELS[self.page.get() as usize])
+                .encode_utf16()
+                .collect();
+            let mut size = SIZE::default();
+            let _ = GetTextExtentPoint32W(dc, &title, &mut size);
+            SelectObject(dc, old);
+            ReleaseDC(hwnd, dc);
+            let mut bounds = self.area(182, 13, 106, 28);
+            let _ = OffsetRect(&mut bounds, size.cx, 0);
+            place_control(button, bounds, self.fonts.get()[4], repaint);
+        }
+    }
+
+    unsafe fn layout(&self, hwnd: HWND) {
+        self.scene.borrow_mut().take();
+        self.preview_cache.borrow_mut().take();
+        // Hidden controls must never retain stale labels or deleted HFONTs.
+        self.release_pages(hwnd);
         let dpi = self.dpi.get();
-        let fonts = [
-            ui_font(design::SETTINGS_FONT, dpi, 400, design::UI_TEXT_FACE),
-            self.page_font(self.page.get()),
-            ui_font(design::HEADING_FONT, dpi, 600, design::UI_DISPLAY_FACE),
-        ];
-        let old_fonts = self.fonts.replace(fonts);
+        // Reuse GDI fonts for drag steps that retain the same physical glyph heights.
+        let key = (
+            self.language.get(),
+            [12, 13, 14, 15, design::HEADING_FONT].map(|v| px(v, dpi)),
+        );
+        let old_fonts = if self.font_key.replace(Some(key)) != Some(key) {
+            Some(self.fonts.replace([
+                ui_font(design::SETTINGS_FONT, dpi, 400, self.text_face()),
+                ui_font(design::VALUE_FONT, dpi, 600, design::UI_DISPLAY_FACE),
+                ui_font(design::HEADING_FONT, dpi, 600, self.text_face()),
+                ui_font(14, dpi, 600, self.text_face()),
+                ui_font(13, dpi, 400, self.text_face()),
+                ui_font(12, dpi, 400, self.text_face()),
+                ui_font(15, dpi, 600, design::UI_DISPLAY_FACE),
+                ui_font(13, dpi, 600, self.text_face()),
+            ]))
+        } else {
+            None
+        };
+        let fonts = self.fonts.get();
         let item = |id| control(hwnd, id as i32).unwrap_or_default();
         place_control(
             item(DEMO),
             self.design_area(design::SAMPLE_TEST_RECT),
             fonts[0],
-            true,
+            false,
         );
         place_control(
             item(UPDATES),
             self.design_area(design::UPDATE_RECT),
             fonts[0],
-            true,
+            false,
         );
+        self.layout_header(hwnd, false);
+        place_control(item(MINIMIZE), self.area(610, 13, 28, 28), fonts[4], false);
+        place_control(item(RESET), self.area(172, 520, 128, 32), fonts[4], false);
+        place_control(item(UNDO), self.area(400, 520, 92, 32), fonts[0], false);
         let [x, y, width, height] = design::TAB_RECT;
         for (index, id) in TABS.into_iter().enumerate() {
             place_control(
                 item(id),
                 self.area(x, y + index as i32 * design::TAB_STEP, width, height),
                 fonts[0],
-                true,
+                false,
             );
         }
         if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
             self.finish_motion();
-            self.layout_page(hwnd);
+            self.place_page(hwnd, false);
             let _ = ShowWindow(host, SW_SHOWNA);
         }
 
-        for old in old_fonts {
-            let _ = DeleteObject(old);
+        if let Some(old_fonts) = old_fonts {
+            for old in old_fonts {
+                if !old.is_invalid() {
+                    let _ = DeleteObject(old);
+                }
+            }
         }
-        let mut area = self.area(0, 0, design::WINDOW_WIDTH, design::WINDOW_HEIGHT);
-        let style = WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32);
-        let _ = AdjustWindowRectExForDpi(
-            &mut area,
-            style,
-            false,
-            WINDOW_EX_STYLE::default(),
-            self.dpi.get(),
-        );
-        let (x, y, flags) = match suggested {
-            Some(bounds) => (bounds.left, bounds.top, SWP_NOZORDER | SWP_NOACTIVATE),
-            None => (0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE),
-        };
-        let _ = SetWindowPos(
+        let _ = RedrawWindow(
             hwnd,
             None,
-            x,
-            y,
-            area.right - area.left,
-            area.bottom - area.top,
-            flags,
+            None,
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE,
         );
-        let _ = InvalidateRect(hwnd, None, false);
     }
 
-    unsafe fn layout_page(&self, hwnd: HWND) {
+    unsafe fn place_page(&self, hwnd: HWND, repaint: bool) {
         let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) else {
             return;
         };
-        let repaint = IsWindowVisible(host).as_bool();
+        let repaint = repaint && IsWindowVisible(host).as_bool();
         let fonts = self.fonts.get();
         let scale = |value| px(value, self.dpi.get());
         let page_bounds = self.area(
@@ -1941,6 +2308,7 @@ impl Panel {
             place_control(control, bounds, font, repaint);
         };
         if self.page.get() == Page::Appearance {
+            self.layout_preview(host);
             for (index, row) in SLIDER_ROWS.into_iter().enumerate() {
                 place(
                     item(SLIDER_LABEL_IDS[index]),
@@ -1971,6 +2339,10 @@ impl Panel {
             );
             let combo = item(id);
             let mut combo_bounds = design::ROW_CONTROL_RECT;
+            if matches!(id, THEME | LANGUAGE) {
+                combo_bounds[0] -= 48;
+                combo_bounds[2] += 48;
+            }
             let item_height = combo_bounds[3] - 4;
             SendMessageW(
                 combo,
@@ -1985,7 +2357,7 @@ impl Panel {
                 LPARAM(scale(item_height + 1) as isize),
             );
             combo_bounds[3] = 224;
-            place(combo, self.row_area(row, combo_bounds), fonts[0]);
+            place(combo, self.row_area(row, combo_bounds), fonts[4]);
             let mut frame = RECT::default();
             if GetWindowRect(combo, &mut frame).is_ok() {
                 // CB_SETITEMHEIGHT sets the selection height inside the native frame.
@@ -2001,13 +2373,11 @@ impl Panel {
             }
         }
         for (id, row) in [
-            (WECHAT_ALERTS, design::WECHAT_ROW),
             (REPOSITION, design::REPOSITION_ROW),
             (ACCESS, design::ACCESS_ROW),
             (STARTUP, design::STARTUP_ROW),
             (SYSTEM_NOTIFICATIONS, design::STATUS_ROW),
             (HIDE_BODY, design::HIDE_BODY_ROW),
-            (RESET, design::RESET_ROW),
         ] {
             if let Ok(control) = GetDlgItem(host, id as i32) {
                 place(
@@ -2018,38 +2388,13 @@ impl Panel {
             }
         }
         if self.page.get() == Page::Special {
-            for (id, bounds) in [
-                (SOURCE_INPUT, [10, 4, 188, 29]),
-                (SOURCE_ADD, [207, 4, 89, 29]),
-                (SOURCE_LAST, [303, 4, 98, 29]),
-            ] {
-                place(
-                    item(id),
-                    self.row_area(design::SOURCE_INPUT_ROW, bounds),
-                    fonts[0],
-                );
-            }
-            for (index, id) in SOURCE_ACTIONS.into_iter().enumerate() {
-                place(
-                    item(id),
-                    self.row_area(
-                        design::SOURCE_ACTION_ROW,
-                        [10 + 99 * index as i32, 4, 93, 28],
-                    ),
-                    fonts[0],
-                );
-            }
-            place(
-                item(SOURCE_FEEDBACK),
-                self.row_area(design::SOURCE_FEEDBACK_ROW, [10, 0, 390, 30]),
-                fonts[0],
-            );
+            self.layout_sources(host);
         }
         if let Ok(status) = GetDlgItem(host, STATUS as i32) {
             place(
                 status,
                 self.row_area(design::STATUS_ROW, design::STATUS_RECT),
-                fonts[0],
+                fonts[5],
             );
         }
     }
@@ -2062,10 +2407,16 @@ impl Panel {
         let skip_position =
             general && row > design::REPOSITION_ROW && !self.row_visible(design::REPOSITION_ROW);
         let position = row - i32::from(skip_access) - i32::from(skip_position);
-        let group_gap = if general && row >= design::LANGUAGE_ROW {
-            design::GROUP_BREAK
-        } else {
-            0
+        let group_gap = match self.page.get() {
+            Page::Appearance => 132,
+            Page::General => {
+                24 + if row >= design::LANGUAGE_ROW {
+                    design::GROUP_BREAK
+                } else {
+                    0
+                }
+            }
+            Page::Special => 58,
         };
         self.area(
             left + x,
@@ -2083,8 +2434,8 @@ impl Panel {
     fn last_row(&self) -> i32 {
         match self.page.get() {
             Page::General => design::STARTUP_ROW,
-            Page::Appearance => design::RESET_ROW,
-            Page::Special => design::SOURCE_FEEDBACK_ROW,
+            Page::Appearance => design::DURATION_ROW,
+            Page::Special => -1,
         }
     }
 
@@ -2093,7 +2444,7 @@ impl Panel {
             return true;
         }
         match row {
-            design::ACCESS_ROW => self.access.get().button().is_some(),
+            design::ACCESS_ROW => self.permission_open.get(),
             design::REPOSITION_ROW => self.config.get().anchor == Anchor::Custom,
             _ => true,
         }
@@ -2105,506 +2456,9 @@ impl Panel {
             || startup_available(self.startup.get())
     }
 
-    unsafe fn paint(&self, dc: HDC) {
-        let palette = self.colors();
-        let scale = |value| px(value, self.dpi.get());
-        fill(
-            dc,
-            self.area(0, 0, design::WINDOW_WIDTH, design::WINDOW_HEIGHT),
-            0,
-            palette.background,
-        );
-        fill(
-            dc,
-            self.area(0, 0, design::SIDEBAR_WIDTH, design::WINDOW_HEIGHT),
-            0,
-            palette.sidebar,
-        );
-        let divider = scale(design::SIDEBAR_WIDTH) - 1;
-        fill(
-            dc,
-            rect(divider, 0, divider + 1, scale(design::WINDOW_HEIGHT)),
-            0,
-            palette.sidebar_border,
-        );
-        let [x, y, w, h] = design::HEADING_ICON_RECT;
-        let _ = DrawIconEx(
-            dc,
-            scale(x),
-            scale(y),
-            super::app_icon(),
-            scale(w),
-            scale(h),
-            0,
-            None,
-            DI_NORMAL,
-        );
-        text(
-            dc,
-            self.fonts.get()[0],
-            "GMsg",
-            self.area(x + w + 8, y, 75, h),
-            palette.tab_text,
-            DT_LEFT,
-        );
-        text(
-            dc,
-            self.fonts.get()[2],
-            self.label(Page::LABELS[self.page.get() as usize]),
-            self.design_area(design::HEADING_RECT),
-            palette.tab_text,
-            DT_LEFT,
-        );
-        self.paint_tabs(dc);
-        text(
-            dc,
-            self.fonts.get()[0],
-            concat!("v", env!("CARGO_PKG_VERSION")),
-            self.design_area(design::VERSION_RECT),
-            palette.tertiary,
-            DT_LEFT,
-        );
-    }
-
     fn tabs_bounds(&self) -> RECT {
         let [x, y, width, height] = design::TAB_RECT;
         self.area(x, y, width, height + 2 * design::TAB_STEP)
-    }
-
-    unsafe fn paint_tabs(&self, dc: HDC) {
-        let palette = self.colors();
-        let [x, y, width, height] = design::TAB_RECT;
-        let dpi = self.dpi.get();
-        let inset = design::TAB_INSET;
-        fill(dc, self.tabs_bounds(), 0, palette.sidebar);
-        let mut pill = self.area(x + inset, y + inset, width - 2 * inset, height - 2 * inset);
-        let top_dip = (y + inset) as f32 + self.tab_position.get() * design::TAB_STEP as f32;
-        let top = (top_dip * dpi as f32 / 96.0).round() as i32;
-        let offset = top - pill.top;
-        let _ = OffsetRect(&mut pill, 0, offset);
-        fill(
-            dc,
-            pill,
-            px(2 * (design::ROW_RADIUS - inset), dpi),
-            palette.selection,
-        );
-    }
-
-    unsafe fn paint_page(&self, dc: HDC) {
-        let dpi = self.dpi.get();
-        let saved = SaveDC(dc);
-        let _ = OffsetViewportOrgEx(
-            dc,
-            -px(design::SIDEBAR_WIDTH, dpi),
-            -px(PAGE_TOP, dpi),
-            None,
-        );
-        let palette = self.colors();
-        let scale = |value| px(value, dpi);
-        fill(
-            dc,
-            self.area(
-                design::SIDEBAR_WIDTH,
-                PAGE_TOP,
-                design::WINDOW_WIDTH - design::SIDEBAR_WIDTH,
-                PAGE_HEIGHT,
-            ),
-            0,
-            palette.background,
-        );
-        let padding = scale(design::LIST_PADDING);
-        let paint_group = |first, last| {
-            let mut list = self.row_frame(first);
-            list.bottom = self.row_frame(last).bottom;
-            let _ = InflateRect(&mut list, padding, padding);
-            fill(
-                dc,
-                list,
-                scale(2 * (design::ROW_RADIUS + design::LIST_PADDING)),
-                palette.list,
-            );
-        };
-        if self.page.get() == Page::General {
-            paint_group(0, design::SOUND_ROW);
-            paint_group(design::LANGUAGE_ROW, self.last_row());
-        } else {
-            paint_group(0, self.last_row());
-        }
-        if let HoverTarget::Row(row) = self.hover.get().target {
-            let row = i32::from(row);
-            if row <= self.last_row() && self.row_visible(row) {
-                fill(
-                    dc,
-                    self.row_frame(row),
-                    scale(2 * design::ROW_RADIUS),
-                    self.row_colors(row).background,
-                );
-            }
-        }
-        let custom_position = self.config.get().anchor == Anchor::Custom;
-        let labels: &[(i32, Text)] = match self.page.get() {
-            Page::General => &[
-                (design::REPOSITION_ROW, design::REPOSITION_TITLE),
-                (design::HIDE_BODY_ROW, design::HIDE_BODY_LABEL),
-                (design::STARTUP_ROW, design::STARTUP_LABEL),
-            ],
-            Page::Appearance | Page::Special => &[],
-        };
-        let font = self.fonts.get()[0];
-        for &(row, label) in labels {
-            if row == design::REPOSITION_ROW && !custom_position {
-                continue;
-            }
-            text(
-                dc,
-                font,
-                self.label(label),
-                self.row_area(row, design::ROW_LABEL_RECT),
-                self.row_colors(row).text,
-                DT_LEFT,
-            );
-        }
-        if self.page.get() == Page::General {
-            if self.row_visible(design::ACCESS_ROW) {
-                text(
-                    dc,
-                    font,
-                    self.label(design::ACCESS_LABEL),
-                    self.row_area(design::ACCESS_ROW, design::ROW_LABEL_RECT),
-                    self.row_colors(design::ACCESS_ROW).text,
-                    DT_LEFT,
-                );
-            }
-            let row = design::STATUS_ROW;
-            text(
-                dc,
-                font,
-                self.label(design::NOTIFICATION_SECTION_LABEL),
-                self.row_area(row, design::STATUS_TITLE_RECT),
-                self.row_colors(row).text,
-                DT_LEFT,
-            );
-            fill(
-                dc,
-                self.row_area(row, design::STATUS_DOT_RECT),
-                scale(7),
-                self.access
-                    .get()
-                    .indicator(self.status.get() == self.access.get().status(), palette),
-            );
-        } else if self.page.get() == Page::Special {
-            let row = design::WECHAT_ROW;
-            text(
-                dc,
-                self.fonts.get()[1],
-                self.label(design::WECHAT_ALERTS_LABEL),
-                self.row_area(row, design::ROW_LABEL_RECT),
-                self.row_colors(row).text,
-                DT_LEFT,
-            );
-        }
-        let _ = RestoreDC(dc, saved);
-    }
-
-    unsafe fn draw_switch(
-        &self,
-        drawing: &DRAWITEMSTRUCT,
-        focused: bool,
-        enabled: bool,
-        status: Text,
-    ) {
-        let palette = self.colors();
-        let dc = drawing.hDC;
-        let bounds = drawing.rcItem;
-        let dpi = self.dpi.get();
-        let sx = |value| px(value, dpi);
-        let middle = bounds.bottom / 2;
-        let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
-        let row = self.control_row_colors(drawing.CtlID as u16);
-        let disabled = drawing.itemState.0 & ODS_DISABLED.0 != 0;
-        let opacity = if disabled { 0.58 } else { 1.0 };
-        let color = |foreground| {
-            if disabled {
-                mix(row.background, foreground, opacity)
-            } else {
-                foreground
-            }
-        };
-        fill(dc, bounds, 0, row.background);
-        if focused {
-            draw_focus(dc, bounds, dpi);
-        }
-        let track = if enabled {
-            palette.switch_on
-        } else {
-            palette.switch_off
-        };
-        let right = bounds.right - sx(5);
-        let left = right - sx(40);
-        let knob = sx(8);
-        let center = if enabled {
-            right - sx(11)
-        } else {
-            left + sx(11)
-        };
-        fill(
-            dc,
-            rect(left, middle - sx(11), right, middle + sx(11)),
-            sx(22),
-            color(if pressed {
-                mix(track, palette.pressed, 0.25)
-            } else {
-                track
-            }),
-        );
-        fill(
-            dc,
-            rect(center - knob, middle - knob, center + knob, middle + knob),
-            knob * 2,
-            color(0xffffff),
-        );
-        if !matches!(status, design::STARTUP_ON | design::STARTUP_OFF) {
-            let mut status_bounds = bounds;
-            status_bounds.right = left - sx(8);
-            text(
-                dc,
-                self.fonts.get()[0],
-                self.label(status),
-                status_bounds,
-                if disabled {
-                    color(palette.muted)
-                } else {
-                    row.control_text
-                },
-                DT_RIGHT | DT_END_ELLIPSIS,
-            );
-        }
-    }
-
-    unsafe fn draw_item(&self, drawing: &DRAWITEMSTRUCT) {
-        let palette = self.colors();
-        let dc = drawing.hDC;
-        let bounds = drawing.rcItem;
-        let focused = drawing.itemState.0 & ODS_FOCUS.0 != 0;
-        let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
-        let dpi = self.dpi.get();
-        if let Some(index) = TABS.iter().position(|&tab| tab == drawing.CtlID as u16) {
-            let selected = self.page.get() == Page::ALL[index];
-            let [x, y, _, _] = design::TAB_RECT;
-            let saved = SaveDC(dc);
-            IntersectClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
-            let _ = OffsetViewportOrgEx(
-                dc,
-                -px(x, dpi),
-                -px(y + index as i32 * design::TAB_STEP, dpi),
-                None,
-            );
-            self.paint_tabs(dc);
-            let _ = RestoreDC(dc, saved);
-            let mut label = bounds;
-            label.left += px(15, dpi);
-            text(
-                dc,
-                self.fonts.get()[0],
-                self.label(Page::LABELS[index]),
-                label,
-                if selected {
-                    palette.tab_text
-                } else {
-                    palette.tab_muted
-                },
-                DT_LEFT,
-            );
-            if focused {
-                draw_focus(dc, bounds, dpi);
-            }
-            return;
-        }
-        let id = drawing.CtlID as u16;
-        let row = self.control_row_colors(id);
-        if let Some(index) = VALUE.iter().position(|&value| value == id) {
-            fill(dc, bounds, 0, row.background);
-            tabular_text(
-                dc,
-                self.fonts.get()[1],
-                &self.format_value(index, slider_values(self.config.get())[index]),
-                bounds,
-                row.text,
-            );
-            return;
-        }
-        match id {
-            STARTUP => {
-                let state = self.startup.get();
-                self.draw_switch(drawing, focused, state == startup::State::On, state.label());
-            }
-            WECHAT_ALERTS => {
-                let enabled = self.wechat_alerts.get();
-                self.draw_switch(drawing, focused, enabled, self.wechat_state());
-            }
-            HIDE_BODY => {
-                let enabled = self.card_options.get().hide_body;
-                self.draw_switch(drawing, focused, enabled, switch_state(enabled));
-            }
-            DEMO => {
-                let scale = |value| px(value, dpi);
-                fill(dc, bounds, 0, palette.background);
-                fill(
-                    dc,
-                    bounds,
-                    scale(2 * design::ROW_RADIUS),
-                    if pressed {
-                        palette.brand_hover
-                    } else {
-                        mix(
-                            palette.brand_fill,
-                            palette.brand_hover,
-                            self.hover_progress(HoverTarget::Sample),
-                        )
-                    },
-                );
-                let mut label = bounds;
-                label.right -= scale(22);
-                text(
-                    dc,
-                    self.fonts.get()[0],
-                    self.label(design::SAMPLE_TEST_LABEL),
-                    label,
-                    palette.blue,
-                    DT_RIGHT,
-                );
-                let x = bounds.right - scale(16);
-                let y = bounds.top + scale(6);
-                let point = |dx, dy| POINT {
-                    x: x + scale(dx),
-                    y: y + scale(dy),
-                };
-                let old_color = SetDCPenColor(dc, rgb(palette.blue));
-                let old_pen = SelectObject(dc, GetStockObject(DC_PEN));
-                let _ = Polyline(dc, &[point(2, 10), point(10, 2)]);
-                let _ = Polyline(dc, &[point(5, 2), point(10, 2), point(10, 7)]);
-                SelectObject(dc, old_pen);
-                let _ = SetDCPenColor(dc, old_color);
-                if focused {
-                    draw_focus(dc, bounds, dpi);
-                }
-            }
-            ACCESS | UPDATES | SYSTEM_NOTIFICATIONS | REPOSITION | RESET => {
-                let background = if id == UPDATES {
-                    palette.sidebar
-                } else {
-                    row.background
-                };
-                fill(dc, bounds, 0, background);
-                let (update_label, update_opacity) = if id == UPDATES {
-                    self.update_feedback()
-                } else {
-                    (design::UPDATES_LABEL, 1.0)
-                };
-                let label = match id {
-                    REPOSITION => Some(design::REPOSITION_LABEL),
-                    RESET => Some(design::RESET_APPEARANCE),
-                    SYSTEM_NOTIFICATIONS => Some(design::SYSTEM_NOTIFICATIONS_ACTION),
-                    UPDATES => Some(update_label),
-                    _ => self.access.get().button(),
-                }
-                .map_or("", |label| self.label(label));
-                let fill_color = if pressed { palette.pressed } else { row.field };
-                let mut face = bounds;
-                if id == UPDATES && pressed {
-                    let inset_x = ((bounds.right - bounds.left) as f32 * 0.02).round() as i32;
-                    let inset_y = ((bounds.bottom - bounds.top) as f32 * 0.02).round() as i32;
-                    let _ = InflateRect(&mut face, -inset_x, -inset_y);
-                }
-                fill(dc, face, px(16, dpi), fill_color);
-                if focused {
-                    draw_focus(dc, face, dpi);
-                }
-                let label_color = mix(fill_color, row.control_text, update_opacity);
-                text(dc, self.fonts.get()[0], label, face, label_color, DT_CENTER);
-            }
-            SOURCE_ADD | SOURCE_LAST | SOURCE_HIDE | SOURCE_MUTE | SOURCE_BLOCK | SOURCE_REMOVE => {
-                fill(dc, bounds, 0, row.background);
-                let disabled = drawing.itemState.0 & ODS_DISABLED.0 != 0;
-                let face = if pressed { palette.pressed } else { row.field };
-                fill(dc, bounds, px(14, dpi), face);
-                let mut label = [0; 96];
-                let length = GetWindowTextW(drawing.hwndItem, &mut label) as usize;
-                let color = if disabled {
-                    palette.muted
-                } else {
-                    row.control_text
-                };
-                text(
-                    dc,
-                    self.fonts.get()[0],
-                    &String::from_utf16_lossy(&label[..length]),
-                    bounds,
-                    color,
-                    DT_CENTER,
-                );
-                if focused {
-                    draw_focus(dc, bounds, dpi);
-                }
-            }
-            THEME | DENSITY | POSITION | LANGUAGE | DISPLAY | STACK | SOUND | SOURCE_RULE => {
-                let center = matches!(id, LANGUAGE | DISPLAY);
-                let display_label;
-                let label = if id == DISPLAY && drawing.itemData != 0 {
-                    display_label = match drawing.itemData as u32 {
-                        PRIMARY_DISPLAY => self.label(design::SHOW_PRIMARY).into(),
-                        POINTER_DISPLAY => self.label(design::FOLLOW_POINTER).into(),
-                        number => self.display_label(number),
-                    };
-                    &display_label
-                } else if id == SOURCE_RULE {
-                    let index = WPARAM(drawing.itemID as usize);
-                    let mut buffer = [0; 201];
-                    let length =
-                        SendMessageW(drawing.hwndItem, CB_GETLBTEXTLEN, index, LPARAM(0)).0;
-                    if (0..buffer.len() as isize).contains(&length) {
-                        SendMessageW(
-                            drawing.hwndItem,
-                            CB_GETLBTEXT,
-                            index,
-                            LPARAM(buffer.as_mut_ptr() as isize),
-                        );
-                        display_label = String::from_utf16_lossy(&buffer[..length as usize]);
-                    } else {
-                        display_label = String::new();
-                    }
-                    &display_label
-                } else {
-                    options(id)
-                        .get(drawing.itemID as usize)
-                        .map_or("", |&label| self.label(label))
-                };
-                fill(
-                    dc,
-                    bounds,
-                    0,
-                    if pressed {
-                        palette.selection
-                    } else {
-                        palette.list
-                    },
-                );
-                text(
-                    dc,
-                    self.fonts.get()[0],
-                    label,
-                    rect(
-                        bounds.left + if center { 0 } else { px(10, dpi) },
-                        bounds.top,
-                        bounds.right,
-                        bounds.bottom,
-                    ),
-                    palette.control_text,
-                    if center { DT_CENTER } else { DT_LEFT },
-                );
-            }
-            _ => {}
-        }
     }
 
     unsafe fn changed(&self, hwnd: HWND, dragging: bool) {
@@ -2629,14 +2483,21 @@ impl Panel {
                 .unwrap_or(previous.theme),
         };
         self.config.set(config);
-        if previous.anchor != config.anchor {
+        if (previous.anchor == Anchor::Custom) != (config.anchor == Anchor::Custom) {
             self.update_reposition_button(hwnd);
+            self.place_page(hwnd, false);
+            if let Ok(host) = GetDlgItem(hwnd, PAGE_HOST) {
+                scene::invalidate(host);
+            }
         }
         let was_dragging = self.dragging.replace(dragging);
         if previous == config && was_dragging == dragging {
             return;
         }
         self.values(hwnd, config, Some(previous));
+        if !dragging {
+            self.invalidate_preview(hwnd);
+        }
         if dragging {
             if self.preview_timer.get() {
                 self.pending_preview.set(Some(config));
@@ -2652,6 +2513,7 @@ impl Panel {
     }
 
     unsafe fn preview(&self, hwnd: HWND, config: Config) {
+        self.invalidate_preview(hwnd);
         self.send_change(config, 1);
         self.preview_timer
             .set(SetTimer(hwnd, PREVIEW_TIMER, PREVIEW_INTERVAL_MS, None) != 0);
@@ -2669,6 +2531,7 @@ impl Panel {
     fn format_value(&self, index: usize, value: i32) -> String {
         match index {
             0 => format!("{value} DIP"),
+            1 if value % 10 == 0 => format!("{} {}", value / 10, self.label(design::SECONDS_UNIT)),
             1 => format!(
                 "{}.{} {}",
                 value / 10,
@@ -2687,7 +2550,7 @@ impl Panel {
             }
             if let Ok(control) = control(hwnd, VALUE[index] as i32) {
                 set_text(control, &self.format_value(index, value));
-                let _ = InvalidateRect(control, None, false);
+                scene::invalidate(control);
             }
         }
     }
@@ -2698,7 +2561,7 @@ unsafe fn control(panel: HWND, id: i32) -> windows::core::Result<HWND> {
 }
 
 unsafe fn swap_pages(old: HWND, new: HWND) -> windows::core::Result<()> {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW;
     let batch = BeginDeferWindowPos(2)?;
     let batch = DeferWindowPos(
         batch,
@@ -2717,8 +2580,6 @@ unsafe fn swap_pages(old: HWND, new: HWND) -> windows::core::Result<()> {
 fn choice_page(id: u16) -> Page {
     if matches!(id, LANGUAGE | DISPLAY | POSITION | SOUND) {
         Page::General
-    } else if id == SOURCE_RULE {
-        Page::Special
     } else {
         Page::Appearance
     }
@@ -2750,12 +2611,32 @@ unsafe fn place_control(control: HWND, bounds: RECT, font: HFONT, repaint: bool)
 
 impl Drop for Panel {
     fn drop(&mut self) {
+        smooth::release();
         unsafe {
             for font in self.fonts.get() {
                 let _ = DeleteObject(font);
             }
         }
     }
+}
+
+// Handle the cursor on the control itself, including buttons nested in page hosts.
+unsafe extern "system" fn action_cursor_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass: usize,
+    _: usize,
+) -> LRESULT {
+    match msg {
+        WM_SETCURSOR if super::hand_cursor(hwnd, wparam, lparam) => return LRESULT(1),
+        WM_NCDESTROY => {
+            let _ = RemoveWindowSubclass(hwnd, Some(action_cursor_proc), subclass);
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
 }
 
 unsafe fn child(
@@ -2766,11 +2647,11 @@ unsafe fn child(
     id: u16,
 ) -> windows::core::Result<HWND> {
     let title = wide(title);
-    CreateWindowExW(
+    let hwnd = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         class,
         PCWSTR(title.as_ptr()),
-        WS_CHILD | WS_VISIBLE | style,
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style,
         0,
         0,
         0,
@@ -2779,7 +2660,16 @@ unsafe fn child(
         HMENU(id as usize as *mut _),
         instance(),
         None,
-    )
+    )?;
+    if id != SOURCE_INPUT && !SetWindowSubclass(hwnd, Some(scene::input), 2, 0).as_bool() {
+        let _ = DestroyWindow(hwnd);
+        return Err(windows::core::Error::from_win32());
+    }
+    // Buttons, sliders and choices are tab stops. The sender editor keeps its I-beam.
+    if style.contains(WS_TABSTOP) && id != SOURCE_INPUT {
+        let _ = SetWindowSubclass(hwnd, Some(action_cursor_proc), 1, 0);
+    }
+    Ok(hwnd)
 }
 
 fn options(id: u16) -> &'static [Text] {
@@ -2815,10 +2705,8 @@ fn control_row(id: u16) -> Option<i32> {
         STARTUP => design::STARTUP_ROW,
         ACCESS => design::ACCESS_ROW,
         STATUS | SYSTEM_NOTIFICATIONS => design::STATUS_ROW,
-        WECHAT_ALERTS => design::WECHAT_ROW,
         REPOSITION => design::REPOSITION_ROW,
         HIDE_BODY => design::HIDE_BODY_ROW,
-        RESET => design::RESET_ROW,
         SOURCE_INPUT | SOURCE_ADD | SOURCE_LAST => design::SOURCE_INPUT_ROW,
         SOURCE_HIDE | SOURCE_MUTE | SOURCE_BLOCK | SOURCE_REMOVE => design::SOURCE_ACTION_ROW,
         SOURCE_FEEDBACK => design::SOURCE_FEEDBACK_ROW,
@@ -2841,19 +2729,6 @@ fn control_row(id: u16) -> Option<i32> {
     Some(row)
 }
 
-unsafe fn control_style(hwnd: HWND) -> (&'static Palette, RowColors) {
-    if let Ok(parent) = GetParent(hwnd).and_then(|page| GetParent(page)) {
-        let pointer = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Panel;
-        if let Some(panel) = pointer.as_ref() {
-            return (
-                panel.colors(),
-                panel.control_row_colors(GetDlgCtrlID(hwnd) as u16),
-            );
-        }
-    }
-    (&design::DARK, RowColors::new(&design::DARK, 0.0, true))
-}
-
 unsafe extern "system" fn slider_proc(
     hwnd: HWND,
     msg: u32,
@@ -2863,32 +2738,9 @@ unsafe extern "system" fn slider_proc(
     _: usize,
 ) -> LRESULT {
     match msg {
-        WM_PAINT | WM_PRINTCLIENT if wparam.0 != 0 => {
-            paint_slider(hwnd, HDC(wparam.0 as *mut _));
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            // Windows invalidates only the native thumb. Our track and focus ring can extend past it.
-            let _ = InvalidateRect(hwnd, None, false);
-            let mut paint = PAINTSTRUCT::default();
-            paint_slider(hwnd, BeginPaint(hwnd, &mut paint));
-            let _ = EndPaint(hwnd, &paint);
-            LRESULT(0)
-        }
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETFOCUS | WM_KILLFOCUS => {
-            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let _ = InvalidateRect(hwnd, None, false);
-            result
-        }
-        WM_LBUTTONDOWN | WM_LBUTTONUP => {
-            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let _ = InvalidateRect(hwnd, None, false);
-            result
-        }
         WM_CAPTURECHANGED => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let _ = InvalidateRect(hwnd, None, false);
+            scene::invalidate(hwnd);
             if let Ok(parent) = GetParent(hwnd) {
                 let _ = PostMessageW(
                     parent,
@@ -2907,66 +2759,6 @@ unsafe extern "system" fn slider_proc(
     }
 }
 
-unsafe fn paint_slider(slider: HWND, dc: HDC) {
-    let (palette, row) = control_style(slider);
-    let mut bounds = RECT::default();
-    let _ = GetClientRect(slider, &mut bounds);
-    fill(dc, bounds, 0, row.background);
-    let mut channel = RECT::default();
-    let mut thumb = RECT::default();
-    SendMessageW(
-        slider,
-        TBM_GETCHANNELRECT,
-        WPARAM(0),
-        LPARAM((&mut channel as *mut RECT) as isize),
-    );
-    SendMessageW(
-        slider,
-        TBM_GETTHUMBRECT,
-        WPARAM(0),
-        LPARAM((&mut thumb as *mut RECT) as isize),
-    );
-    let dpi = GetDpiForWindow(slider).max(96);
-    let scale = |value| px(value, dpi);
-    let x = (thumb.left + thumb.right) / 2;
-    let y = (bounds.top + bounds.bottom) / 2;
-    let radius = if GetCapture() == slider {
-        px(7, dpi)
-    } else {
-        scale(6)
-    };
-    let half_track = scale(3);
-    fill(
-        dc,
-        rect(channel.left, y - half_track, channel.right, y + half_track),
-        scale(6),
-        palette.switch_off,
-    );
-    if x > channel.left {
-        fill(
-            dc,
-            rect(channel.left, y - half_track, x, y + half_track),
-            scale(6),
-            palette.blue,
-        );
-    }
-    if GetFocus() == slider {
-        let halo = radius + scale(3);
-        fill(
-            dc,
-            rect(x - halo, y - halo, x + halo, y + halo),
-            halo * 2,
-            palette.focus,
-        );
-    }
-    fill(
-        dc,
-        rect(x - radius, y - radius, x + radius, y + radius),
-        radius * 2,
-        0xffffff,
-    );
-}
-
 unsafe extern "system" fn combo_proc(
     hwnd: HWND,
     msg: u32,
@@ -2975,62 +2767,37 @@ unsafe extern "system" fn combo_proc(
     subclass: usize,
     _: usize,
 ) -> LRESULT {
+    let id = GetDlgCtrlID(hwnd) as u16;
     match msg {
-        WM_PAINT | WM_PRINTCLIENT => {
-            let (_, row) = control_style(hwnd);
-            let mut paint = PAINTSTRUCT::default();
-            let dc = if msg == WM_PAINT {
-                BeginPaint(hwnd, &mut paint)
-            } else {
-                HDC(wparam.0 as *mut _)
-            };
-            let mut bounds = RECT::default();
-            let _ = GetClientRect(hwnd, &mut bounds);
-            let dpi = GetDpiForWindow(hwnd).max(96);
-            let scale = |value| px(value, dpi);
-            let font = HFONT(SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)).0 as *mut _);
-            let is_focused = GetFocus() == hwnd;
-            fill(dc, bounds, 0, row.background);
-            fill(dc, bounds, scale(16), row.field);
-            if is_focused {
-                draw_focus(dc, bounds, dpi);
-            }
-            let mut selected = [0u16; 64];
-            let length = GetWindowTextW(hwnd, &mut selected);
-            if length > 0 {
-                let center = matches!(GetDlgCtrlID(hwnd) as u16, LANGUAGE | DISPLAY);
-                text(
-                    dc,
-                    font,
-                    &String::from_utf16_lossy(&selected[..length as usize]),
-                    rect(
-                        scale(if center { 26 } else { 11 }),
-                        0,
-                        bounds.right - scale(26),
-                        bounds.bottom,
-                    ),
-                    row.control_text,
-                    if center { DT_CENTER } else { DT_LEFT },
-                );
-            }
-            let cx = bounds.right - scale(16);
-            let cy = bounds.bottom / 2;
-            let old_color = SetDCPenColor(dc, rgb(row.detail));
-            let previous = SelectObject(dc, GetStockObject(DC_PEN));
-            let _ = MoveToEx(dc, cx - scale(4), cy - scale(2), None);
-            let _ = LineTo(dc, cx, cy + scale(2));
-            let _ = LineTo(dc, cx + scale(5), cy - scale(3));
-            SelectObject(dc, previous);
-            let _ = SetDCPenColor(dc, old_color);
-            if msg == WM_PAINT {
-                let _ = EndPaint(hwnd, &paint);
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if matches!(id, POSITION | DISPLAY) => {
+            // A double-click may still need to close a menu, but must never reopen it.
+            if msg == WM_LBUTTONDOWN || dropdown::is_open(hwnd) {
+                dropdown::toggle_choice(hwnd, id);
             }
             LRESULT(0)
         }
-        WM_ERASEBKGND => LRESULT(1),
+        WM_KEYDOWN | WM_SYSKEYDOWN
+            if matches!(id, POSITION | DISPLAY)
+                && ((msg == WM_KEYDOWN
+                    && (wparam.0 == VK_F4.0 as usize || wparam.0 == VK_SPACE.0 as usize))
+                    || (msg == WM_SYSKEYDOWN
+                        && (wparam.0 == VK_DOWN.0 as usize || wparam.0 == VK_UP.0 as usize))) =>
+        {
+            if lparam.0 & (1 << 30) == 0 {
+                dropdown::toggle_choice(hwnd, id);
+            }
+            LRESULT(0)
+        }
+        WM_CHAR if matches!(id, POSITION | DISPLAY) && wparam.0 == VK_SPACE.0 as usize => {
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if controls::segmented(id) => {
+            controls::select(hwnd, id, lparam.0 as i16 as i32);
+            LRESULT(0)
+        }
         WM_SETFOCUS | WM_KILLFOCUS | CB_SETCURSEL => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let _ = InvalidateRect(hwnd, None, false);
+            scene::invalidate(hwnd);
             result
         }
         WM_NCDESTROY => {
@@ -3053,40 +2820,6 @@ fn mix(background: u32, foreground: u32, opacity: f32) -> u32 {
     })
 }
 
-unsafe fn tabular_text(dc: HDC, font: HFONT, value: &str, bounds: RECT, color: u32) {
-    let previous = SelectObject(dc, font);
-    let mut glyph = SIZE::default();
-    let _ = GetTextExtentPoint32W(dc, &[u16::from(b'0')], &mut glyph);
-    let digit_width = glyph.cx;
-    let top = bounds.top + (bounds.bottom - bounds.top - glyph.cy) / 2;
-    let text = wide(value);
-    let text = &text[..text.len() - 1];
-    let mut advances = [0; 16];
-    if text.len() <= advances.len() {
-        for (character, advance) in text.iter().zip(advances.iter_mut()) {
-            *advance = if (u16::from(b'0')..=u16::from(b'9')).contains(character) {
-                digit_width
-            } else {
-                let _ = GetTextExtentPoint32W(dc, std::slice::from_ref(character), &mut glyph);
-                glyph.cx
-            };
-        }
-        let _ = SetBkMode(dc, TRANSPARENT);
-        let _ = SetTextColor(dc, rgb(color));
-        let _ = ExtTextOutW(
-            dc,
-            (bounds.right - advances[..text.len()].iter().sum::<i32>()).max(bounds.left),
-            top,
-            ETO_CLIPPED,
-            Some(&bounds),
-            PCWSTR(text.as_ptr()),
-            text.len() as u32,
-            Some(advances.as_ptr()),
-        );
-    }
-    SelectObject(dc, previous);
-}
-
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     RECT {
         left,
@@ -3096,7 +2829,10 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     }
 }
 
-unsafe fn fill(dc: HDC, bounds: RECT, diameter: i32, color: u32) {
+pub(super) unsafe fn fill(dc: HDC, bounds: RECT, diameter: i32, color: u32) {
+    if diameter > 0 && smooth::rounded(dc, bounds, diameter, 0, color) {
+        return;
+    }
     let brush = GetStockObject(DC_BRUSH);
     let previous_color = SetDCBrushColor(dc, rgb(color));
     if diameter == 0 {
@@ -3119,28 +2855,20 @@ unsafe fn fill(dc: HDC, bounds: RECT, diameter: i32, color: u32) {
     let _ = SetDCBrushColor(dc, previous_color);
 }
 
-unsafe fn draw_focus(dc: HDC, mut bounds: RECT, dpi: u32) {
-    let inset = px(3, dpi);
-    let _ = InflateRect(&mut bounds, -inset, -inset);
-    let pen = SelectObject(dc, GetStockObject(DC_PEN));
-    let brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    let color = SetDCPenColor(dc, COLORREF(GetSysColor(COLOR_HIGHLIGHT)));
-    let diameter = px(12, dpi);
-    let _ = RoundRect(
-        dc,
-        bounds.left,
-        bounds.top,
-        bounds.right,
-        bounds.bottom,
-        diameter,
-        diameter,
+// Keep a small keyboard cue inside the button without outlining its perimeter.
+unsafe fn draw_focus(f: Frame, bounds: RECT, dpi: u32) {
+    let middle = (bounds.left + bounds.right) / 2;
+    let bottom = bounds.bottom - px(2, dpi);
+    let half = px(5, dpi);
+    let color = rgb(GetSysColor(COLOR_GRAYTEXT)).0;
+    f.fill(
+        rect(middle - half, bottom - px(2, dpi), middle + half, bottom),
+        px(2, dpi),
+        color,
     );
-    let _ = SetDCPenColor(dc, color);
-    SelectObject(dc, brush);
-    SelectObject(dc, pen);
 }
 
-unsafe fn text(
+pub(super) unsafe fn text(
     dc: HDC,
     font: HFONT,
     value: &str,
@@ -3159,4 +2887,58 @@ unsafe fn text(
         DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | alignment,
     );
     SelectObject(dc, previous);
+}
+
+impl Panel {
+    unsafe fn draw_list_item(&self, drawing: &DRAWITEMSTRUCT) {
+        let palette = self.colors();
+        let dc = drawing.hDC;
+        let id = drawing.CtlID as u16;
+        let bounds = drawing.rcItem;
+        let dpi = self.dpi.get();
+        let pressed = drawing.itemState.0 & ODS_SELECTED.0 != 0;
+        match id {
+            THEME | DENSITY | POSITION | LANGUAGE | DISPLAY | STACK | SOUND => {
+                let (label_bounds, alignment) = match id {
+                    POSITION | DISPLAY => (dropdown::label_area(bounds, dpi), DT_CENTER),
+                    LANGUAGE => (bounds, DT_CENTER),
+                    _ => (
+                        RECT {
+                            left: bounds.left + px(10, dpi),
+                            ..bounds
+                        },
+                        DT_LEFT,
+                    ),
+                };
+                let display_label: String;
+                let label: &str = if id == DISPLAY && drawing.itemData != 0 {
+                    display_label = self.display_label(drawing.itemData as u32);
+                    &display_label
+                } else {
+                    options(id)
+                        .get(drawing.itemID as usize)
+                        .map_or("", |&label| self.label(label))
+                };
+                fill(
+                    dc,
+                    bounds,
+                    0,
+                    if pressed {
+                        palette.selection
+                    } else {
+                        palette.list
+                    },
+                );
+                text(
+                    dc,
+                    self.fonts.get()[4],
+                    label,
+                    label_bounds,
+                    palette.control_text,
+                    alignment | DT_END_ELLIPSIS,
+                );
+            }
+            _ => {}
+        }
+    }
 }

@@ -1,5 +1,5 @@
 /* ==========================================================================
-  GMsg v0.3.0 Interactive Prototype — Self-Contained Utility Classes
+  GMsg v0.3.1 Interactive Prototype — Self-Contained Utility Classes
   (Zero external CDN dependency for reliable offline & GitHub Pages loading)
   ========================================================================== */
 .hidden { display: none !important; }
@@ -87,7 +87,7 @@
 .duration-200 { transition-duration: 200ms; }
 
 /* ==========================================================================
-  GMsg v0.3.0 Apple HIG Design Tokens & Component Styles
+  GMsg v0.3.1 Apple HIG Design Tokens & Component Styles
   ========================================================================== */
 * {
   box-sizing: border-box;
@@ -253,7 +253,7 @@ body {
   height: 34px;
   border-radius: 9px;
   background: var(--nav-active-bg);
-  transition: transform 200ms cubic-bezier(0.2, 0.85, 0.25, 1);
+  transition: transform 240ms cubic-bezier(0.28, 0.46, 0.24, 1);
   pointer-events: none;
 }
 
@@ -456,7 +456,7 @@ select:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2.5px var(--accent-tint-hover), 0 0 0 1px var(--accent) !important;
+  filter: brightness(1.15);
 }
 
 .mini-seg-thumb {
@@ -639,6 +639,7 @@ input:focus-visible,
 }
 
 .apple-select {
+  --label-inset: 0 30px 0 10px;
   width: 100%;
   height: 100%;
   appearance: none;
@@ -648,7 +649,7 @@ input:focus-visible,
   color: var(--ink-primary);
   font-size: 12.5px;
   font-weight: 450;
-  padding: 0 30px 0 10px;
+  padding: var(--label-inset);
   text-align: center;
   text-align-last: center;
   cursor: pointer;
@@ -661,6 +662,8 @@ input:focus-visible,
 }
 
 /* Follow the native picker, including Escape and click-away dismissal. */
+.apple-select:disabled { cursor: default; opacity: 1; }
+.select-wrap > .apple-select:disabled + svg { visibility: hidden; }
 .select-wrap > .apple-select + svg {
   transform: translateY(-50%) rotate(0deg);
   transition: transform 160ms ease;
@@ -670,12 +673,62 @@ input:focus-visible,
 }
 
 .apple-select option {
-  background: #1C1C1E;
-  color: #F5F5F7;
+  font: inherit;
+  text-align: center;
+  background: var(--menu-bg);
+  color: var(--ink-primary);
 }
-.apple-light .apple-select option {
-  background: #FFFFFF;
-  color: #1D1D1F;
+
+/* Reserve the same space for the chevron in the closed field and every row. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .apple-select,
+  .apple-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .apple-select::picker-icon,
+  .apple-select option::checkmark {
+    display: none;
+  }
+
+  .apple-select::picker(select) {
+    width: anchor-size(width);
+    margin-block: 4px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 10px;
+    background: var(--menu-bg);
+    box-shadow: inset 0 0 0 1px var(--tray-border), var(--card-shadow);
+    font: inherit;
+  }
+
+  .apple-select,
+  .apple-select option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    line-height: 18px;
+  }
+
+  .apple-select option {
+    min-height: 32px;
+    margin-inline: 4px;
+    padding: var(--label-inset);
+    border-radius: 6px;
+    background: transparent;
+    white-space: normal;
+  }
+
+  .apple-select option:checked {
+    background: var(--nav-active-bg);
+    color: var(--accent);
+  }
+
+  .apple-select option:is(:hover, :focus-visible) {
+    background: var(--control-hover);
+    outline: none;
+  }
 }
 
 /* Slider (aligned with 190px 3-segment grid: 142px + 10px gap + 38px value) */
@@ -734,13 +787,14 @@ input:focus-visible,
   transition: top 180ms ease, bottom 180ms ease, left 180ms ease, right 180ms ease, opacity 150ms ease, transform 160ms ease;
 }
 
-.toast-layer.pos-br { right: 20px; bottom: 68px; }
+/* The preview tray occupies 16px + 36px at the bottom. */
+.toast-layer.pos-br { right: 0; bottom: calc(16px + 36px + 5px); }
 .toast-layer.pos-br.is-yielding { opacity: 0; transform: translateY(10px) scale(0.97); }
 .toast-layer.pos-br.is-yielding .card-stack,
 .toast-layer.pos-br.is-yielding .notif-card { pointer-events: none; }
 .toast-layer:is(.pos-br, .pos-bl, .expand-up) { --spread: -1; }
 .toast-layer.pos-tr { right: 20px; top: 20px; }
-.toast-layer.pos-bl { left: 20px; bottom: 20px; }
+.toast-layer.pos-bl { left: 0; bottom: 5px; }
 .toast-layer.pos-tl { left: 20px; top: 20px; }
 .toast-layer .card-stack {
   transition: opacity 160ms ease, transform 160ms ease;
@@ -782,8 +836,7 @@ input:focus-visible,
 }
 
 .toast-layer .notif-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), var(--card-shadow);
+  box-shadow: var(--card-shadow);
 }
 
 /* Hover close "×" button */
@@ -1057,7 +1110,7 @@ input:focus-visible,
 }
 
 .apple-input:focus {
-  border-color: var(--accent);
+  background: var(--control-hover);
 }
 
 .quick-chip {

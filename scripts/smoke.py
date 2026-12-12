@@ -172,14 +172,14 @@ def exercise(binary):
         wait_for(lambda: sample not in visible_cards(), "header sample dismissal")
         assert not get_control(panel, 100), "General should not mount appearance controls"
         assert post(panel, 0x0111, 132, 0), "Could not open the GMsg page"
-        wait_for(lambda: (wechat := get_control(panel, 126)) and is_visible(wechat), "GMsg page")
+        wait_for(lambda: (add_app := get_control(panel, 165)) and is_visible(add_app), "GMsg page")
         assert get_control(panel, 121) == demo and is_visible(demo)
         assert not get_control(panel, 101) and not get_control(panel, 100)
         assert post(panel, 0x0111, 131, 0), "Could not open Appearance"
         wait_for(lambda: (width := get_control(panel, 100)) and is_visible(width), "Appearance page")
         duration = get_control(panel, 101)
         assert duration and is_visible(duration), "Appearance should show the duration slider"
-        assert not get_control(panel, 126)
+        assert not get_control(panel, 165)
         assert get_control(panel, 121) == demo and is_visible(demo)
         assert get_class_property(panel, -14) and get_class_property(panel, -34), "Missing window icons"
         panel_memory = memory(process)

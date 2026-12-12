@@ -1,8 +1,10 @@
 use crate::design;
 
+pub mod stack;
+
 pub const LIMIT: usize = 3;
-pub const ENTER_MS: u64 = 160;
-pub const FADE_MS: u64 = 180;
+pub const ENTER_MS: u64 = 180;
+pub const FADE_MS: u64 = 160;
 pub const OVERFLOW_MS: u64 = 120;
 pub const CLICK_GUARD_MS: u64 = 300;
 
@@ -16,7 +18,7 @@ pub struct CardOptions {
 impl Default for CardOptions {
     fn default() -> Self {
         Self {
-            limit: LIMIT,
+            limit: 1,
             hide_body: false,
             sound_off: false,
         }
@@ -88,7 +90,7 @@ impl Default for Config {
             width: design::DEFAULT_WIDTH,
             duration_tenths: design::DEFAULT_DURATION,
             opacity: design::DEFAULT_OPACITY,
-            single: true,
+            single: false,
             anchor: Anchor::BottomRight,
             theme: Theme::System,
         }
@@ -184,7 +186,11 @@ pub fn px(dip: i32, dpi: u32) -> i32 {
 }
 
 pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement {
-    let margin = px(design::CARD_MARGIN, dpi);
+    let margin = if config.anchor.bottom() {
+        0
+    } else {
+        px(design::CARD_MARGIN, dpi)
+    };
     let width = px(config.width, dpi).min((work.right - work.left - 2 * margin).max(1));
     let height = px(config.height(), dpi);
     let offset = (height + px(design::CARD_GAP, dpi)) * slot as i32;
@@ -193,7 +199,7 @@ pub fn placement(config: Config, work: Rect, dpi: u32, slot: usize) -> Placement
         _ => work.right - margin - width,
     };
     let y = if config.anchor.bottom() {
-        work.bottom - margin - height - offset
+        work.bottom - px(design::CARD_BOTTOM_GAP, dpi) - height - offset
     } else {
         work.top + margin + offset
     };
@@ -367,7 +373,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(CardOptions::default().limit, LIMIT);
+        assert_eq!(CardOptions::default().limit, 1);
     }
 
     #[test]
@@ -375,7 +381,7 @@ mod tests {
         let defaults = Config::default();
         assert_eq!(
             (defaults.width, defaults.single, defaults.anchor),
-            (276, true, Anchor::BottomRight)
+            (276, false, Anchor::BottomRight)
         );
         for anchor in Anchor::ALL {
             let config = Config {
@@ -404,6 +410,8 @@ mod tests {
             Config::decode(legacy),
             Some(Config {
                 width: 312,
+                duration_tenths: 40,
+                opacity: 94,
                 single: false,
                 ..Config::default()
             })
@@ -453,7 +461,7 @@ mod tests {
         let second = placement(config, work, 144, 1);
         assert_eq!(
             (base.x, base.y, base.width, base.height),
-            (-489, 944, 468, 75)
+            (-468, 951, 468, 81)
         );
         assert!(second.y < base.y);
         let top = Config {
@@ -461,7 +469,7 @@ mod tests {
             single: true,
             ..config
         };
-        assert_eq!(placement(top, work, 96, 0).x, -326);
+        assert_eq!(placement(top, work, 96, 0).x, -332);
         assert!(placement(top, work, 96, 1).y > placement(top, work, 96, 0).y);
     }
 
@@ -493,11 +501,11 @@ mod tests {
             left: 0,
             top: 0,
             right: 300,
-            bottom: 132,
+            bottom: 194,
         };
         let positions = [0, 1, 2]
-            .map(|slot| custom_placement(config, short, 96, slot, Point { x: 150, y: 66 }).y);
-        assert_eq!(positions, [49, 90, 8]);
+            .map(|slot| custom_placement(config, short, 96, slot, Point { x: 150, y: 97 }).y);
+        assert_eq!(positions, [70, 132, 8]);
     }
 
     #[test]
@@ -545,8 +553,8 @@ mod tests {
         let mut life = Lifetime::new(1, 3000);
         assert!(life.frame(1, true).slide > 0.0);
         assert_eq!(life.frame(1, false).slide, 0.0);
-        assert_eq!(life.frame(161, true).next, Some(3001));
-        assert_eq!(life.frame(3091, true).alpha, 128);
-        assert!(life.frame(3181, true).done);
+        assert_eq!(life.frame(1 + ENTER_MS, true).next, Some(3001));
+        assert_eq!(life.frame(3001 + FADE_MS / 2, true).alpha, 128);
+        assert!(life.frame(3001 + FADE_MS, true).done);
     }
 }

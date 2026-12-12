@@ -29,7 +29,7 @@ const partNames = {
   position: ['位置下拉框', 'Position menu'],
   status: ['通知状态提示', 'Notification status'],
   demo: ['样张测试', 'Test sample'],
-  wechat: ['微信消息提醒', 'WeChat alerts'],
+  sources: ['通知来源', 'Notification sources'],
   access: ['通知访问按钮', 'Notification access button'],
   startup: ['开机自启按钮', 'Auto-start button'],
   system: ['系统通知设置按钮', 'Windows settings button'],
@@ -82,8 +82,6 @@ const runtimeValues = new Map();
 let model;
 let revision;
 let startupOn = false;
-let wechatAlerts = false;
-let wechatSample = false;
 let theme = '0';
 let density = '1';
 let activeTab = tabs[0];
@@ -165,7 +163,7 @@ function renderSettings() {
   studio.style.setProperty('--windows-display-face', JSON.stringify(value('UI_DISPLAY_FACE')));
   const width = value('WINDOW_WIDTH');
   studio.style.setProperty('--window-width', `${width}px`);
-  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'WECHAT_LABEL_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING', 'SIDEBAR_WIDTH']) {
+  for (const key of ['WINDOW_HEIGHT', 'SETTINGS_FONT', 'VALUE_FONT', 'HEADING_FONT', 'TAB_INSET', 'ROW_RADIUS', 'LIST_PADDING', 'SIDEBAR_WIDTH']) {
     studio.style.setProperty(`--${key.toLowerCase().replaceAll('_', '-')}`, `${value(key) * 100 / width}cqw`);
   }
   studio.style.setProperty('--hover-duration', `${value('HOVER_MS')}ms`);
@@ -239,7 +237,6 @@ function renderPageControls() {
   }
   if (activeTab === tabs[0]) renderGeneral();
   if (activeTab === tabs[1]) renderAppearance();
-  if (activeTab === tabs[2]) renderWechatSwitch();
 }
 
 function renderAppearance() {
@@ -289,16 +286,8 @@ function renderDisplayOptions() {
   const select = byId('notification-display');
   if (!select) return;
   const displays = dualDisplays() ? ['1', '2'] : ['1'];
-  select.replaceChildren(...displays.map(number => new Option(`${value('DISPLAY_NAME')} ${number}`, number)));
+  select.replaceChildren(...displays.map(number => new Option(number === '1' ? value('SHOW_PRIMARY') : `${value('DISPLAY_NAME')} ${number}`, number)));
   select.value = dualDisplays() ? selectedDisplay : displays[0];
-}
-
-function renderWechatSwitch() {
-  const button = byId('wechat-alerts');
-  button.setAttribute('aria-label', value('WECHAT_ALERTS_LABEL'));
-  button.setAttribute('aria-checked', wechatAlerts);
-  button.classList.toggle('on', wechatAlerts);
-  byId('wechat-state').textContent = value(wechatAlerts ? 'STARTUP_ON' : 'STARTUP_OFF');
 }
 
 function renderCard() {
@@ -311,16 +300,15 @@ function renderCard() {
   card.style.borderRadius = `${single ? height / 2 : value('DOUBLE_RADIUS')}px`;
   card.style.setProperty('--card-opacity', `${opacity}%`);
   studio.style.setProperty('--card-margin', `${value('CARD_MARGIN')}px`);
+  studio.style.setProperty('--card-bottom-gap', `${value('CARD_BOTTOM_GAP')}px`);
   card.classList.toggle('double', !single);
   card.classList.toggle('low-opacity', opacity < 80);
   byId('card-title').style.fontSize = `${value(`${variant}_TITLE_FONT`)}px`;
   byId('card-body').style.fontSize = `${value(`${variant}_BODY_FONT`)}px`;
-  byId('card-title').textContent = wechatSample ? (single ? value('WECHAT_SAMPLE_SENDER')
-    : `${value('WECHAT_NAME')} · ${value('WECHAT_SAMPLE_SENDER')}`)
-    : single ? value('SAMPLE_TITLE') : `${value('SAMPLE_APP')} · ${value('SAMPLE_TITLE')}`;
-  byId('card-body').textContent = value(wechatSample ? 'WECHAT_SAMPLE_BODY' : 'SAMPLE_BODY');
+  byId('card-title').textContent = single ? value('SAMPLE_TITLE') : `${value('SAMPLE_APP')} · ${value('SAMPLE_TITLE')}`;
+  byId('card-body').textContent = value('SAMPLE_BODY');
   if (hideBody) {
-    byId('card-title').textContent = value(wechatSample ? 'WECHAT_NAME' : 'SAMPLE_APP');
+    byId('card-title').textContent = value('SAMPLE_APP');
     byId('card-body').textContent = value('HIDDEN_BODY');
   }
   placeCard();
@@ -550,20 +538,14 @@ settings.addEventListener('click', ({ target }) => {
       renderCard();
       break;
     case 'demo':
-      showSample(false);
-      break;
-    case 'wechat-alerts':
-      wechatAlerts = !wechatAlerts;
-      renderWechatSwitch();
-      showSample(wechatAlerts);
+      showSample();
       break;
     case 'updates':
       if (!updateTimer) showUpdateFeedback(button);
       break;
   }
 });
-function showSample(wechat) {
-  wechatSample = wechat;
+function showSample() {
   renderCard();
   if (!reducedMotion.matches) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
 }

@@ -2,11 +2,16 @@ mod dnd;
 mod icon;
 mod listener;
 mod notification_center;
+mod popover;
 mod position_picker;
+#[cfg(feature = "preview")]
+mod readme;
 mod render;
 mod rules;
 mod settings;
+mod stack_window;
 mod startup;
+mod tray;
 
 use std::{
     cell::RefCell,
@@ -26,8 +31,8 @@ use windows::{
             LibraryLoader::GetModuleHandleW,
             ProcessStatus::EmptyWorkingSet,
             Registry::*,
-            SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime, GetTickCount64},
-            Threading::GetCurrentProcess,
+            SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime},
+            Threading::{CreateMutexW, GetCurrentProcess, ReleaseMutex, WaitForSingleObject},
             Time::{FileTimeToSystemTime, SystemTimeToFileTime, TzSpecificLocalTimeToSystemTimeEx},
             WinRT::*,
         },
@@ -44,23 +49,32 @@ use crate::core::{
 };
 use crate::design::{self, Language, Text};
 use icon::{AppIcon, Icon};
-use listener::{Listener, Notice, WechatWatch};
+use listener::{Listener, Notice};
 
 const CLASS: PCWSTR = w!("GMsg.Controller.1");
+#[cfg(feature = "preview")]
+const NAME: PCWSTR = w!("GMsg 体验版 10");
+#[cfg(not(feature = "preview"))]
 const NAME: PCWSTR = w!("GMsg");
+#[cfg(feature = "preview")]
+const PORTABLE_CONTROLLER: PCWSTR = w!("GMsg.Preview.Current");
+#[cfg(not(feature = "preview"))]
 const PORTABLE_CONTROLLER: PCWSTR = w!("GMsg.Portable");
 const PACKAGED_CONTROLLER: PCWSTR = w!("GMsg.Packaged");
 // Preserve preferences written by previous releases.
+#[cfg(feature = "preview")]
+const REGISTRY: PCWSTR = w!("Software\\GlanceNotifyPreviewCurrent");
+#[cfg(not(feature = "preview"))]
 const REGISTRY: PCWSTR = w!("Software\\GlanceNotify");
 const PREFERENCES: PCWSTR = w!("Preferences");
 const LANGUAGE: PCWSTR = w!("Language");
 const CUSTOM_POSITION: PCWSTR = w!("CustomPosition");
 const CUSTOM_OFFSET: PCWSTR = w!("CustomPositionOffset");
 const NOTIFICATION_DISPLAY: PCWSTR = w!("NotificationDisplay");
-const WECHAT_ALERTS: PCWSTR = w!("WeChatAlerts");
 const CARD_OPTIONS: PCWSTR = w!("CardOptions");
 const TIMER: usize = 1;
 const PAUSE_TIMER: usize = 2;
+const TRAY_CLICK_TIMER: usize = 3;
 const TRAY: u32 = WM_APP + 1;
 const NEW_NOTICE: u32 = WM_APP + 2;
 const ACCESS_CHANGED: u32 = WM_APP + 3;
@@ -78,22 +92,62 @@ const TOGGLE_STARTUP: u32 = WM_APP + 14;
 const STARTUP_READY: u32 = WM_APP + 15;
 const CHECK_UPDATES: u32 = WM_APP + 16;
 const OPEN_SYSTEM_NOTIFICATIONS: u32 = WM_APP + 17;
-const NOTIFICATION_CENTER_OPENED: u32 = WM_APP + 18;
+const NAVIGATION_FINISHED: u32 = WM_APP + 18;
 const POSITION_PICKED: u32 = WM_APP + 19;
 const LANGUAGE_CHANGED: u32 = WM_APP + 21;
-const WECHAT_ALERTS_CHANGED: u32 = WM_APP + 22;
-const NEW_WECHAT_NOTICE: u32 = WM_APP + 23;
 const DISPLAY_CHANGED: u32 = WM_APP + 24;
 const CARD_OPTIONS_CHANGED: u32 = WM_APP + 25;
 const TIMED_PAUSE: u32 = WM_APP + 26;
 const RECENT_READ: u32 = WM_APP + 27;
 const RECENT_OPEN: u32 = WM_APP + 28;
+const POPUP_ACTION: u32 = WM_APP + 29;
+const RULES_UPDATED: u32 = WM_APP + 30;
+const SAVED: u32 = WM_APP + 31;
+const REFRESH_SETTINGS: u32 = WM_APP + 33;
 const RECENT_LIMIT: usize = 8;
 const PRIMARY_DISPLAY: u32 = 0x7fff_fffe;
-const POINTER_DISPLAY: u32 = 0x7fff_ffff;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
-thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    // A nested COM dispatch can run while App is borrowed. Each of these
+    // signals has one producer slot or drains a bounded inbox.
+    static DEFERRED: std::cell::Cell<Deferred> = std::cell::Cell::new(Deferred::default());
+}
+
+#[derive(Default, Clone, Copy)]
+struct Deferred {
+    notices: bool,
+    navigation: Option<(WPARAM, LPARAM)>,
+    closed: Option<WPARAM>,
+}
+
+impl Deferred {
+    fn retain(msg: u32, w: WPARAM, l: LPARAM) -> bool {
+        let mut queue = DEFERRED.get();
+        match msg {
+            NEW_NOTICE => queue.notices = true,
+            NAVIGATION_FINISHED => queue.navigation = Some((w, l)),
+            CLOSED_SETTINGS => queue.closed = Some(w),
+            _ => return false,
+        }
+        DEFERRED.set(queue);
+        true
+    }
+
+    unsafe fn dispatch(hwnd: HWND) {
+        let pending = DEFERRED.take();
+        if let Some(w) = pending.closed {
+            let _ = SendMessageW(hwnd, CLOSED_SETTINGS, w, LPARAM(0));
+        }
+        if let Some((w, l)) = pending.navigation {
+            let _ = SendMessageW(hwnd, NAVIGATION_FINISHED, w, l);
+        }
+        if pending.notices {
+            let _ = SendMessageW(hwnd, NEW_NOTICE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
 
 pub fn run() -> i32 {
     let mut args = std::env::args_os().skip(1);
@@ -119,6 +173,11 @@ pub fn run() -> i32 {
             command
         };
         let result = match command {
+            #[cfg(feature = "preview")]
+            "--export-readme" => args
+                .next()
+                .map(|path| i32::from(readme::export(Path::new(&path)).is_err()))
+                .unwrap_or(2),
             "--export-media" => args
                 .next()
                 .map(|path| export_media(Path::new(&path)))
@@ -130,6 +189,37 @@ pub fn run() -> i32 {
         };
         RoUninitialize();
         result
+    }
+}
+
+// Serialize discovery and creation, not the message loop. Keep the package,
+// portable and preview controllers separate because their permissions differ.
+struct StartupGate(HANDLE);
+
+impl StartupGate {
+    unsafe fn enter() -> Result<Self> {
+        let handle = CreateMutexW(None, false, w!("Local\\GMsg.Controller.Startup"))?;
+        match WaitForSingleObject(handle, 5000) {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(handle)),
+            status => {
+                let error = if status == WAIT_TIMEOUT {
+                    windows::core::Error::from_hresult(ERROR_TIMEOUT.to_hresult())
+                } else {
+                    windows::core::Error::from_win32()
+                };
+                let _ = CloseHandle(handle);
+                Err(error)
+            }
+        }
+    }
+}
+
+impl Drop for StartupGate {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
     }
 }
 
@@ -146,6 +236,7 @@ unsafe fn desktop(command: &str) -> Result<()> {
     } else {
         PORTABLE_CONTROLLER
     };
+    let gate = StartupGate::enter()?;
     if let Ok(existing) = FindWindowW(CLASS, name) {
         if action != 0 {
             if action == OPEN_SETTINGS {
@@ -175,12 +266,18 @@ unsafe fn desktop(command: &str) -> Result<()> {
         instance(),
         None,
     )?;
+    // Posted commands wait in the queue until App is initialized.
+    drop(gate);
     APP.with_borrow_mut(|state| *state = Some(App::new(hwnd)));
     if action != 0 {
         let _ = PostMessageW(hwnd, action, WPARAM(0), LPARAM(0));
     }
     let mut message = MSG::default();
     loop {
+        // Only the outer pump runs tray commands. Nested Win32/COM callbacks
+        // may queue another command, but never borrow App during a restore.
+        Deferred::dispatch(hwnd);
+        tray::dispatch(hwnd);
         let status = GetMessageW(&mut message, None, 0, 0).0;
         if status <= 0 {
             break;
@@ -188,6 +285,9 @@ unsafe fn desktop(command: &str) -> Result<()> {
         let panel = APP.with_borrow(|app| app.as_ref().map(|app| app.panel).unwrap_or_default());
         if !panel.is_invalid() && matches!(message.message, WM_MOUSEMOVE | WM_MOUSELEAVE) {
             settings::pointer_message(panel, &message);
+        }
+        if !panel.is_invalid() && settings::composer_key(panel, &message) {
+            continue;
         }
         if panel.is_invalid() || !IsDialogMessageW(panel, &mut message).as_bool() {
             let _ = TranslateMessage(&message);
@@ -229,7 +329,8 @@ pub fn instance() -> HINSTANCE {
 
 unsafe fn register_classes() {
     let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-    let classes: [(PCWSTR, WNDPROC, HBRUSH); 5] = [
+    let classes: [(PCWSTR, WNDPROC, HBRUSH); 6] = [
+        (popover::CLASS, Some(popover::procedure), HBRUSH::default()),
         (CLASS, Some(controller), HBRUSH::default()),
         (render::CLASS, Some(card), HBRUSH::default()),
         (
@@ -240,7 +341,7 @@ unsafe fn register_classes() {
         (
             settings::CLASS,
             Some(settings::procedure),
-            GetSysColorBrush(COLOR_BTNFACE),
+            HBRUSH::default(),
         ),
         (
             settings::PAGE_CLASS,
@@ -286,15 +387,23 @@ unsafe extern "system" fn controller(
         return LRESULT(0);
     }
     if msg == TRAY {
-        match lparam.0 as u16 as u32 {
-            WM_CONTEXTMENU | WM_RBUTTONUP => tray_popup(hwnd, false),
-            NIN_SELECT | NIN_KEYSELECT => tray_popup(hwnd, true),
-            _ => {}
-        }
+        tray::input(hwnd, lparam.0 as u16 as u32);
+        return LRESULT(0);
+    }
+    if msg == WM_TIMER && wparam.0 == TRAY_CLICK_TIMER {
+        tray::timeout(hwnd);
+        return LRESULT(0);
+    }
+    if msg == OPEN_SETTINGS {
+        tray::settings(hwnd, false);
         return LRESULT(0);
     }
     let handled = APP.with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else {
+            if Deferred::retain(msg, wparam, lparam) {
+                let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+                return true;
+            }
             return false;
         };
         state
@@ -324,6 +433,12 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     };
     match msg {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_SETCURSOR
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 as i32 == 0
+                && hand_cursor(hwnd, wparam, lparam) =>
+        {
+            LRESULT(1)
+        }
         WM_MOUSEMOVE => {
             if track_hover(hwnd) {
                 notify(1);
@@ -364,6 +479,21 @@ unsafe extern "system" fn card(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
+// WM_SETCURSOR is also forwarded to parents. Only claim our own client area.
+unsafe fn hand_cursor(hwnd: HWND, target: WPARAM, hit: LPARAM) -> bool {
+    if target.0 != hwnd.0 as usize
+        || hit.0 as u16 != HTCLIENT as u16
+        || !IsWindowEnabled(hwnd).as_bool()
+    {
+        return false;
+    }
+    let Ok(cursor) = LoadCursorW(None, IDC_HAND) else {
+        return false;
+    };
+    SetCursor(cursor);
+    true
+}
+
 unsafe fn track_hover(hwnd: HWND) -> bool {
     if !GetPropW(hwnd, w!("GMsg.Hover")).is_invalid() {
         return false;
@@ -383,19 +513,23 @@ unsafe fn track_hover(hwnd: HWND) -> bool {
 struct Card {
     hwnd: HWND,
     notice: Notice,
-    life: Lifetime,
+    born: u64,
+    history: VecDeque<String>,
+    expanded_text: Option<String>,
+    measured: Option<(i32, u32, render::CardStyle, i32)>,
+    bar_pixels: Vec<u32>,
+    bar: i32,
+    filler: bool,
     surface: Option<(i32, i32, u32, render::CardStyle, render::Bitmap)>,
     presented: Option<(i32, i32, u8)>,
     left_down: bool,
-    slot: usize,
-    slide: f32,
     arrivals: u16,
     latest_arrival: u64,
     merged_events: [u64; LIMIT],
 }
 
 impl Card {
-    fn new(owner: HWND, config: Config, notice: Notice, now: u64, preview: bool) -> Result<Self> {
+    fn new(owner: HWND, notice: Notice, now: u64, preview: bool) -> Result<Self> {
         let mut extended = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         if preview {
             extended |= WS_EX_TRANSPARENT;
@@ -418,17 +552,39 @@ impl Card {
         };
         Ok(Self {
             hwnd,
+            arrivals: 1,
             notice,
-            life: Lifetime::new(now, config.duration_ms()),
+            born: now,
+            history: VecDeque::new(),
+            expanded_text: None,
+            measured: None,
+            bar_pixels: Vec::new(),
+            bar: 0,
+            filler: false,
             surface: None,
             presented: None,
             left_down: false,
-            slot: 0,
-            slide: 0.0,
-            arrivals: 1,
             latest_arrival: now,
             merged_events: [0; LIMIT],
         })
+    }
+
+    fn height(
+        &mut self,
+        canvas: &render::Canvas,
+        width: i32,
+        dpi: u32,
+        style: render::CardStyle,
+    ) -> i32 {
+        if let Some((w, d, s, h)) = self.measured {
+            if (w, d, s) == (width, dpi, style) {
+                return h;
+            }
+        }
+        let body = self.expanded_text.as_deref().unwrap_or(&self.notice.body);
+        let height = canvas.height(style, &self.notice, body, width, dpi);
+        self.measured = Some((width, dpi, style, height));
+        height
     }
 
     fn present(
@@ -436,50 +592,55 @@ impl Card {
         canvas: &render::Canvas,
         place: Placement,
         dpi: u32,
-        config: Config,
         style: render::CardStyle,
-        (alpha, slide): (u8, f32),
+        alpha: u8,
+        progress: i32,
+        accent: u32,
+        expanded: bool,
     ) -> Result<()> {
         let key = (place.width, place.height, dpi, style);
         let repaint = self
             .surface
             .as_ref()
-            .is_none_or(|(w, h, d, old, _)| (*w, *h, *d, *old) != key);
+            .is_none_or(|(w, h, d, s, _)| (*w, *h, *d, *s) != key);
         if repaint {
-            match self.surface.as_mut() {
-                Some((w, h, old_dpi, old, bitmap))
-                    if (*w, *h, *old_dpi) == (key.0, key.1, key.2) =>
-                {
-                    canvas.paint_into(bitmap, place, dpi, style, &self.notice)?;
-                    *old = style;
-                }
-                _ => {
-                    self.surface = Some((
-                        key.0,
-                        key.1,
-                        key.2,
-                        key.3,
-                        canvas.paint(place, dpi, style, &self.notice)?,
-                    ));
-                }
-            }
+            let bitmap = match self.surface.take() {
+                Some((w, h, d, _, b)) if (w, h, d) == (key.0, key.1, key.2) => b,
+                _ => render::Bitmap::new(place.width, place.height)?,
+            };
+            let body = if expanded {
+                self.expanded_text.as_deref()
+            } else {
+                None
+            };
+            canvas.paint_body(
+                &bitmap,
+                place,
+                dpi,
+                style,
+                &self.notice,
+                body.unwrap_or(&self.notice.body),
+            )?;
+            self.surface = Some((key.0, key.1, key.2, style, bitmap));
+            self.bar_pixels.clear();
         }
-        let shift = (slide * px(10, dpi) as f32).round() as i32
-            * if config.anchor.bottom() { 1 } else { -1 };
-        let frame = (place.x, place.y + shift, alpha);
-        if repaint || self.presented != Some(frame) {
-            if let Some((_, _, _, _, surface)) = self.surface.as_ref() {
-                surface.present(self.hwnd, frame.0, frame.1, frame.2)?;
+        let frame = (place.x, place.y, alpha);
+        if repaint || self.presented != Some(frame) || self.bar != progress {
+            if let Some((_, _, _, _, surface)) = self.surface.as_mut() {
+                if progress != 0 || (!repaint && self.bar != 0) {
+                    surface.progress(&mut self.bar_pixels, dpi, progress, accent);
+                }
+                surface.present(self.hwnd, frame.0, frame.1, alpha)?;
             }
             if self.presented.is_none() {
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 }
-                self.life = Lifetime::new(tick(), config.duration_ms());
+                self.born = tick();
             }
+            self.bar = progress;
             self.presented = Some(frame);
         }
-        self.slide = slide;
         Ok(())
     }
 }
@@ -499,25 +660,32 @@ struct IconJob {
 }
 
 struct Recent {
+    target: Option<listener::Destination>,
     id: u32,
     app: String,
     body: String,
     sender: String,
-    local_wechat: bool,
+    time: String,
 }
 
 impl Recent {
     fn from_notice(id: u32, notice: &Notice, hide_body: bool) -> Self {
         Self {
             id,
+            target: notice.destination(),
             app: notice.app.clone(),
             sender: notice.rule_sender().into(),
             body: if hide_body {
                 String::new()
-            } else {
+            } else if notice.title.is_empty() {
                 notice.body.clone()
+            } else {
+                format!("{} · {}", notice.title, notice.body)
             },
-            local_wechat: notice.id.is_none(),
+            time: unsafe {
+                let time = GetLocalTime();
+                format!("{:02}:{:02}", time.wHour, time.wMinute)
+            },
         }
     }
 }
@@ -533,34 +701,37 @@ struct App {
     light: bool,
     language: Language,
     persisted_language: Language,
-    wechat_alerts: bool,
-    persisted_wechat_alerts: bool,
     persisted: Config,
     custom_offset: Option<Point>,
     persisted_offset: Option<Point>,
     listener: Option<Listener>,
-    wechat_watch: Option<WechatWatch>,
     dnd_watch: Option<dnd::Watch>,
     startup: startup::State,
     access_state: settings::Access,
     paused: bool,
     pause_until: Option<u64>,
     canvas: Option<render::Canvas>,
-    animated: bool,
+    clock: core::stack::Clock,
+    hovered: HWND,
+    popup: HWND,
+    menu_card: HWND,
+    tray_open: bool,
+    reorder: bool,
     cards: [Option<Card>; LIMIT],
     recent: VecDeque<Recent>,
     recent_sequence: u32,
     rules: Vec<rules::Rule>,
     last_sender: String,
     icon_job: Option<IconJob>,
-    navigation: Option<std::thread::JoinHandle<()>>,
-    pending: Option<Notice>,
+    navigation: notification_center::Navigator,
+    pending: VecDeque<Notice>,
     preview: Option<Card>,
     preview_end: Option<u64>,
     area: Option<(Rect, u32)>,
     motion: bool,
     hooked: HWINEVENTHOOK,
     tray: NOTIFYICONDATAW,
+    tray_badge: Option<(bool, usize, Language)>,
     taskbar_created: u32,
     sample: usize,
 }
@@ -569,11 +740,17 @@ impl App {
     fn new(hwnd: HWND) -> Self {
         let mut config = read_config();
         let display = read_dword(REGISTRY, NOTIFICATION_DISPLAY)
-            .filter(|&number| number != 0)
-            .unwrap_or(design::DEFAULT_DISPLAY as u32);
+            .filter(|&number| number > 0 && number <= PRIMARY_DISPLAY)
+            .unwrap_or(PRIMARY_DISPLAY);
         let card_options = read_dword(REGISTRY, CARD_OPTIONS)
             .and_then(CardOptions::decode)
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                let mut options = CardOptions::default();
+                if cfg!(feature = "preview") {
+                    options.limit = LIMIT;
+                }
+                options
+            });
         let persisted_offset = read_point(CUSTOM_OFFSET);
         let custom_offset = persisted_offset.or_else(|| {
             let point = read_point(CUSTOM_POSITION)?;
@@ -594,7 +771,6 @@ impl App {
         });
         let language =
             Language::from_setting(read_dword(REGISTRY, LANGUAGE).unwrap_or_default() as usize);
-        let wechat_alerts = read_dword(REGISTRY, WECHAT_ALERTS) == Some(1);
         if config.anchor == Anchor::Custom && custom_offset.is_none() {
             config.anchor = Anchor::BottomRight;
         }
@@ -609,40 +785,42 @@ impl App {
             light: light_theme(config.theme),
             language,
             persisted_language: language,
-            wechat_alerts,
-            persisted_wechat_alerts: wechat_alerts,
             persisted: config,
             custom_offset,
             persisted_offset,
             listener: None,
-            wechat_watch: None,
             dnd_watch: dnd::Watch::new(hwnd),
             startup: startup::State::Unavailable,
             access_state: settings::Access::Preview,
             paused: false,
             pause_until: None,
             canvas: None,
-            animated: false,
+            clock: Default::default(),
+            hovered: HWND::default(),
+            popup: HWND::default(),
+            menu_card: HWND::default(),
+            tray_open: false,
+            reorder: false,
             cards: [const { None }; LIMIT],
             recent: VecDeque::new(),
             recent_sequence: 0,
             rules: rules::read(),
             last_sender: String::new(),
             icon_job: None,
-            navigation: None,
-            pending: None,
+            navigation: notification_center::Navigator::default(),
+            pending: VecDeque::new(),
             preview: None,
             preview_end: None,
             area: None,
             motion: animations_enabled(),
             hooked: HWINEVENTHOOK::default(),
             tray: NOTIFYICONDATAW::default(),
+            tray_badge: None,
             taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             sample: 0,
         };
         app.add_tray();
         app.refresh_access();
-        app.update_wechat_watch();
         trim();
         app
     }
@@ -653,7 +831,9 @@ impl App {
         }
         match msg {
             WM_CLOSE => unsafe {
-                self.wechat_watch.take();
+                self.navigation.cancel();
+                tray::reset(self.hwnd);
+                self.dismiss_popup();
                 self.dnd_watch.take();
                 let _ = Shell_NotifyIconW(NIM_DELETE, &self.tray);
                 let _ = DestroyWindow(self.hwnd);
@@ -665,6 +845,7 @@ impl App {
                 }
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+                self.dismiss_popup();
                 if msg != WM_DISPLAYCHANGE {
                     self.update_appearance();
                 }
@@ -672,14 +853,35 @@ impl App {
                 self.area = None;
                 self.suppress_existing();
             }
-            OPEN_SETTINGS => self.show_settings(),
+            REFRESH_SETTINGS
+                if self.panel.0 as usize == wparam.0
+                    && unsafe { IsWindow(self.panel).as_bool() } =>
+            {
+                if self.access_state != settings::Access::Waiting {
+                    self.refresh_access();
+                }
+                if Listener::packaged() {
+                    self.request_startup(false);
+                }
+            }
             SEND_DEMO => {
-                if !self.paused && !dnd::active() {
-                    let notice = Notice::sample(self.sample, self.language);
+                if self.paused
+                    || dnd::active()
+                    || matches!(
+                        self.access_state,
+                        settings::Access::NeedsConsent
+                            | settings::Access::Denied
+                            | settings::Access::Retry
+                    )
+                {
+                    tray::settings(self.hwnd, true);
+                } else {
+                    let notice = Notice::sample([0, 4, 1, 2, 3][self.sample % 5], self.language);
                     self.sample = self.sample.wrapping_add(1);
                     self.push(notice);
                 }
             }
+            POPUP_ACTION => self.popup_action(HWND(wparam.0 as *mut _), lparam.0),
             TOGGLE_PAUSE => self.set_pause(!self.paused, None),
             TIMED_PAUSE => {
                 let duration = if wparam.0 == 1 {
@@ -691,27 +893,23 @@ impl App {
                     self.set_pause(true, Some(tick() + duration));
                 }
             }
-            RECENT_OPEN | RECENT_READ => {
-                if msg == RECENT_OPEN {
-                    if let Some(index) = self
-                        .recent
-                        .iter()
-                        .position(|item| item.id == wparam.0 as u32)
-                    {
-                        self.recent.remove(index);
-                        notification_center::open(
-                            None,
-                            self.hwnd,
-                            HWND::default(),
-                            &mut self.navigation,
-                        );
-                    }
-                } else {
-                    self.recent.clear();
+            RECENT_OPEN => {
+                let id = wparam.0 as u32;
+                if let Some(target) = self
+                    .recent
+                    .iter()
+                    .find(|r| r.id == id)
+                    .and_then(|r| r.target.clone())
+                {
+                    self.navigation.open(
+                        self.hwnd,
+                        target,
+                        notification_center::Origin::Recent(id),
+                    );
                 }
-                if self.recent.is_empty() {
-                    self.recent = VecDeque::new();
-                }
+            }
+            RECENT_READ => {
+                self.recent = VecDeque::new();
                 self.update_tray_tip();
             }
             TOGGLE_STARTUP => {
@@ -733,7 +931,7 @@ impl App {
                 }
                 self.refresh_access();
             }
-            NEW_NOTICE | NEW_WECHAT_NOTICE => self.notifications(),
+            NEW_NOTICE => self.notifications(),
             ICON_READY => self.icon_ready(),
             DND_CHANGED => {
                 self.sync_status();
@@ -745,31 +943,36 @@ impl App {
                 }
             }
             LANGUAGE_CHANGED => self.change_language(Language::from_setting(wparam.0)),
-            WECHAT_ALERTS_CHANGED => self.set_wechat_alerts(wparam.0 != 0),
             DISPLAY_CHANGED if wparam.0 as u32 != 0 => {
                 self.display = wparam.0 as u32;
                 self.area = None;
                 self.persist();
-                self.live_preview(false);
+                self.live_preview();
             }
             CARD_OPTIONS_CHANGED => {
                 if let Some(options) = CardOptions::decode(wparam.0 as u32) {
                     let preview = options.hide_body != self.card_options.hide_body;
+                    let grow = options.limit > self.card_options.limit;
                     self.card_options = options;
                     if options.hide_body {
+                        self.dismiss_popup();
                         for item in &mut self.recent {
                             item.body = String::new();
                         }
                     }
+                    if grow && !self.clock.held {
+                        self.fill_samples(tick());
+                    }
                     self.persist();
                     self.refresh();
                     if preview {
-                        self.live_preview(false);
+                        self.live_preview();
                     }
                 }
             }
             CHANGED => {
                 if let Some(config) = Config::decode(wparam.0 as u32) {
+                    let anchor_changed = self.config.anchor != config.anchor;
                     let theme_changed = self.config.theme != config.theme;
                     self.config = config;
                     if theme_changed {
@@ -778,8 +981,10 @@ impl App {
                     if lparam.0 != 1 {
                         self.persist();
                     }
-                    if lparam.0 != 0 {
-                        self.live_preview(lparam.0 == 1);
+                    if lparam.0 == 2 && self.config.anchor != Anchor::Custom && anchor_changed {
+                        self.live_preview();
+                    } else {
+                        self.refresh();
                     }
                 }
             }
@@ -790,21 +995,32 @@ impl App {
                 });
                 self.config.anchor = Anchor::Custom;
                 self.persist();
-                self.live_preview(false);
+                self.live_preview();
             }
-            CLOSED_SETTINGS if wparam.0 == self.panel.0 as usize => {
+            CLOSED_SETTINGS
+                if wparam.0 == self.panel.0 as usize
+                    && !unsafe { IsWindow(self.panel).as_bool() } =>
+            {
                 self.settings_closed();
             }
             CARD_EVENT => self.card_input(HWND(wparam.0 as *mut _), lparam.0),
-            NOTIFICATION_CENTER_OPENED => {
-                let hwnd = HWND(wparam.0 as *mut _);
-                if let Some(slot) = self
-                    .cards
-                    .iter_mut()
-                    .find(|slot| slot.as_ref().is_some_and(|card| card.hwnd == hwnd))
-                {
-                    *slot = None;
-                    self.refresh();
+            NAVIGATION_FINISHED => {
+                use notification_center::Origin;
+                match self.navigation.finish(self.hwnd, wparam.0, lparam.0 != 0) {
+                    Some(Origin::Card(hwnd, born)) => {
+                        if let Some(slot) = self.cards.iter_mut().find(|slot| {
+                            slot.as_ref()
+                                .is_some_and(|card| card.hwnd == hwnd && card.born == born)
+                        }) {
+                            *slot = None;
+                            self.refresh();
+                        }
+                    }
+                    Some(Origin::Recent(id)) => {
+                        self.recent.retain(|item| item.id != id);
+                        self.update_tray_tip();
+                    }
+                    _ => {}
                 }
             }
             FOREGROUND_CHANGED => self.suppress_existing(),
@@ -814,16 +1030,21 @@ impl App {
         true
     }
 
-    fn show_settings(&mut self) {
-        if !self.panel.is_invalid() && !unsafe { IsWindow(self.panel).as_bool() } {
+    fn prepare_settings(&mut self) -> (HWND, Option<settings::Initial>) {
+        if !self.popup.is_invalid() {
+            self.dismiss_popup();
+            self.refresh();
+        }
+        if !self.panel.is_invalid() {
+            if unsafe { IsWindow(self.panel).as_bool() } {
+                return (self.panel, None);
+            }
             self.settings_closed();
         }
-        if self.access_state != settings::Access::Waiting {
-            self.refresh_access();
-        }
-        if self.panel.is_invalid() {
-            self.update_appearance();
-            self.panel = settings::show(settings::Initial {
+        self.update_appearance();
+        (
+            HWND::default(),
+            Some(settings::Initial {
                 controller: self.hwnd,
                 config: self.config,
                 card_options: self.card_options,
@@ -834,20 +1055,8 @@ impl App {
                 status: self.visible_status(),
                 access: self.access_state,
                 startup: self.startup,
-                wechat_alerts: self.wechat_alerts,
-                wechat_preview_ready: self.wechat_preview_ready(),
-            })
-            .unwrap_or_default();
-        }
-        if !self.panel.is_invalid() {
-            unsafe {
-                let _ = ShowWindow(self.panel, SW_RESTORE);
-                let _ = SetForegroundWindow(self.panel);
-            }
-            if Listener::packaged() {
-                self.request_startup(false);
-            }
-        }
+            }),
+        )
     }
 
     fn update_appearance(&mut self) {
@@ -863,12 +1072,16 @@ impl App {
             return;
         }
         self.language = language;
+        self.update_tray_tip();
         for card in self.cards.iter_mut().flatten().chain(self.preview.as_mut()) {
             if card.notice.localize_sample(language) {
                 card.surface = None;
+                card.measured = None;
+                card.history.clear();
+                card.expanded_text = None;
             }
         }
-        if let Some(notice) = self.pending.as_mut() {
+        for notice in &mut self.pending {
             notice.localize_sample(language);
         }
         self.persist();
@@ -884,51 +1097,6 @@ impl App {
         if self.canvas.is_none() {
             trim();
         }
-    }
-
-    fn set_wechat_alerts(&mut self, enabled: bool) {
-        if self.wechat_alerts == enabled {
-            return;
-        }
-        self.wechat_alerts = enabled;
-        self.update_wechat_watch();
-        if let Some(listener) = self.listener.as_ref() {
-            listener.set_wechat_alerts(enabled);
-        }
-        if !enabled {
-            self.recent.retain(|entry| !entry.local_wechat);
-            if self.recent.is_empty() {
-                self.recent = VecDeque::new();
-            }
-            self.update_tray_tip();
-            if self.pending.as_ref().is_some_and(Notice::is_wechat) {
-                self.pending = None;
-            }
-            for card in &mut self.cards {
-                if card.as_ref().is_some_and(|card| card.notice.is_wechat()) {
-                    *card = None;
-                }
-            }
-            self.refresh();
-        }
-        self.persist();
-    }
-
-    fn update_wechat_watch(&mut self) {
-        if self.wechat_alerts && !self.paused {
-            if self.wechat_watch.is_none() {
-                self.wechat_watch = WechatWatch::start(self.hwnd);
-            }
-        } else {
-            self.wechat_watch.take();
-        }
-        settings::set_wechat_preview_ready(self.panel, self.wechat_preview_ready());
-    }
-
-    fn wechat_preview_ready(&self) -> bool {
-        self.wechat_watch
-            .as_ref()
-            .is_some_and(WechatWatch::preview_ready)
     }
 
     fn request_startup(&mut self, toggle: bool) {
@@ -964,7 +1132,7 @@ impl App {
         use settings::Access;
         let packaged = Listener::packaged();
         if self.listener.is_none() && packaged {
-            self.listener = Listener::new(self.wechat_alerts).ok();
+            self.listener = Listener::new().ok();
             if let Some(listener) = self.listener.as_ref() {
                 listener.set_paused(self.paused);
             }
@@ -981,10 +1149,8 @@ impl App {
             _ => Access::Retry,
         };
         if !matches!(self.access_state, Access::Connected) {
-            self.recent.retain(|entry| entry.local_wechat);
-            if self.recent.is_empty() {
-                self.recent = VecDeque::new();
-            }
+            self.recent = VecDeque::new();
+            self.navigation.cancel();
             self.update_tray_tip();
         }
         self.sync_status();
@@ -1028,21 +1194,14 @@ impl App {
     }
 
     fn notifications(&mut self) {
-        settings::set_wechat_preview_ready(self.panel, self.wechat_preview_ready());
-        let system = self.listener.as_ref().map(Listener::take_new);
-        let wechat = self
-            .wechat_watch
-            .as_ref()
-            .map(|watch| watch.take(self.language))
-            .unwrap_or_default();
-        if (system.as_ref().is_none_or(|notices| notices[0].is_none()) && wechat.is_empty())
-            || self.paused
-            || quiet()
-        {
+        let Some(system) = self.listener.as_ref().map(Listener::take_new) else {
+            return;
+        };
+        if system[0].is_none() || self.paused || quiet() {
             return;
         }
-
-        for notice in system.into_iter().flatten().flatten().chain(wechat) {
+        let before = self.recent_sequence;
+        for notice in system.into_iter().flatten() {
             if !notice.rule_sender().is_empty() && self.last_sender != notice.rule_sender() {
                 self.last_sender.clear();
                 self.last_sender.push_str(notice.rule_sender());
@@ -1052,46 +1211,21 @@ impl App {
             {
                 continue;
             }
-            let matches = |other| {
-                notice.is_duplicate_of(other) || notice.matches_wechat_from_other_source(other)
-            };
+            let matches = |other| notice.is_duplicate_of(other);
             let duplicate = self.cards.iter().flatten().any(|card| {
                 matches(&card.notice)
                     || card.arrivals > 1
                         && notice
                             .event_fingerprint()
                             .is_some_and(|id| card.merged_events.contains(&id))
-            }) || self.pending.as_ref().is_some_and(matches);
-            if !duplicate {
-                self.push_received(notice);
+            }) || self.pending.iter().any(matches);
+            if duplicate {
+                continue;
             }
-        }
-    }
-
-    fn push_received(&mut self, mut notice: Notice) {
-        let now = tick();
-        self.sync_hover(now);
-        let candidate = self.cards.iter_mut().flatten().find(|card| {
-            now.saturating_sub(card.latest_arrival) <= 1_000
-                && !card.life.is_hovered()
-                && !card.life.is_exiting()
-                && card.notice.can_group_with(&notice)
-        });
-        if let Some(card) = candidate {
-            if let Some(id) = card.notice.event_fingerprint() {
-                card.merged_events.rotate_right(1);
-                card.merged_events[0] = id;
-            }
-            // The icon belongs to the same source, and may have an in-flight lookup.
-            std::mem::swap(&mut notice.icon, &mut card.notice.icon);
-            card.notice = notice;
-            card.arrivals = card.arrivals.saturating_add(1);
-            card.latest_arrival = now;
-            card.life = Lifetime::new(now, self.config.duration_ms());
-            card.left_down = false;
-            self.refresh();
-        } else {
             self.push(notice);
+        }
+        if self.recent_sequence != before {
+            self.update_tray_tip();
         }
     }
 
@@ -1101,10 +1235,20 @@ impl App {
         save: bool,
     ) -> bool {
         let mut next = self.rules.clone();
-        if !update(&mut next) || save && !rules::write(&next) {
+        if !update(&mut next) {
+            return false;
+        }
+        if save && !rules::write(&next) {
+            self.save_feedback(false);
             return false;
         }
         self.rules = next;
+        if save {
+            self.save_feedback(true);
+        }
+        if self.tray_open {
+            self.dismiss_popup();
+        }
         let now = tick();
         let hidden =
             |sender: &str| rules::find(&self.rules, sender).is_some_and(|rule| rule.hide_body);
@@ -1119,13 +1263,7 @@ impl App {
                 *card = None;
             }
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|notice| blocked(notice.rule_sender()))
-        {
-            self.pending = None;
-        }
+        self.pending.retain(|notice| !blocked(notice.rule_sender()));
         for item in &mut self.recent {
             if hidden(item.sender.as_str()) {
                 item.body = String::new();
@@ -1135,16 +1273,7 @@ impl App {
         true
     }
 
-    fn push(&mut self, notice: Notice) {
-        self.sync_hover(tick());
-        self.preview = None;
-        self.preview_end = None;
-        self.pending = Some(notice);
-        self.refresh();
-    }
-
     fn insert(&mut self, mut notice: Notice, now: u64) {
-        let play_sound = notice.is_live() && notice.id.is_none() && !self.card_options.sound_off;
         if !notice.app_id.is_empty() {
             for card in self
                 .cards
@@ -1158,15 +1287,10 @@ impl App {
                 }
             }
         }
-        if let Ok(card) = Card::new(self.hwnd, self.config, notice, now, false) {
+        if let Ok(card) = Card::new(self.hwnd, notice, now, false) {
+            self.reorder = true;
             self.cards.rotate_right(1);
             self.cards[0] = Some(card);
-            if play_sound {
-                // WinRT Toasters and Phone Link already use their own Windows sounds.
-                unsafe {
-                    let _ = MessageBeep(MB_OK);
-                }
-            }
         }
     }
 
@@ -1178,6 +1302,7 @@ impl App {
             .cards
             .iter_mut()
             .flatten()
+            .take(if self.clock.expanded { LIMIT } else { 1 })
             .find(|card| matches!(card.notice.icon, Icon::Pending(_)))
         else {
             return;
@@ -1233,12 +1358,9 @@ impl App {
             }
         }
         self.refresh();
-        if self.canvas.is_none() && self.panel.is_invalid() {
-            trim();
-        }
     }
 
-    fn live_preview(&mut self, dragging: bool) {
+    fn live_preview(&mut self) {
         if self.paused || dnd::active() {
             return;
         }
@@ -1250,278 +1372,11 @@ impl App {
         }
         let now = tick();
         if self.preview.is_none() {
-            self.preview = Card::new(
-                self.hwnd,
-                self.config,
-                Notice::sample(0, self.language),
-                now,
-                true,
-            )
-            .ok();
+            self.preview = Card::new(self.hwnd, Notice::sample(0, self.language), now, true).ok();
         }
-        self.preview_end = if dragging {
-            None
-        } else {
-            Some(now + self.config.duration_ms() + core::FADE_MS)
-        };
+        self.preview_end =
+            Some(now + self.config.duration_ms() + if self.motion { core::stack::EXIT } else { 0 });
         self.refresh();
-    }
-
-    fn card_input(&mut self, hwnd: HWND, event: isize) {
-        let now = tick();
-        if matches!(event, 1 | 2) {
-            self.sync_hover(now);
-            self.refresh();
-            return;
-        }
-        for slot in &mut self.cards {
-            let Some(card) = slot.as_mut().filter(|card| card.hwnd == hwnd) else {
-                continue;
-            };
-            match event {
-                3 | 6 => {
-                    if std::mem::take(&mut card.left_down) && card.life.can_click(now) {
-                        if event == 6 && card.life.is_hovered() {
-                            *slot = None;
-                        } else if card.notice.id.is_some() {
-                            notification_center::open(
-                                (card.arrivals == 1).then_some(&card.notice),
-                                self.hwnd,
-                                hwnd,
-                                &mut self.navigation,
-                            );
-                        }
-                    }
-                }
-                5 => card.left_down = card.life.can_click(now),
-                4 => *slot = None,
-                _ => {}
-            }
-            break;
-        }
-        self.refresh();
-    }
-
-    fn sync_hover(&mut self, now: u64) {
-        let mut point = POINT::default();
-        let Ok(()) = (unsafe { GetCursorPos(&mut point) }) else {
-            return;
-        };
-        let hovered = unsafe { WindowFromPoint(point) };
-        for card in self.cards.iter_mut().flatten() {
-            let inside = card.hwnd == hovered
-                && unsafe {
-                    !GetPropW(hovered, w!("GMsg.Hover")).is_invalid() || track_hover(hovered)
-                };
-            card.life.hover(now, inside);
-            if !inside {
-                card.left_down = false;
-            }
-        }
-    }
-
-    fn suppress_existing(&mut self) {
-        if self
-            .cards
-            .iter()
-            .flatten()
-            .any(|card| card.notice.is_live())
-            && quiet()
-        {
-            for card in &mut self.cards {
-                if card.as_ref().is_some_and(|card| card.notice.is_live()) {
-                    *card = None;
-                }
-            }
-            if self.pending.as_ref().is_some_and(Notice::is_live) {
-                self.pending = None;
-            }
-        }
-        self.refresh();
-    }
-
-    fn refresh(&mut self) {
-        unsafe {
-            let _ = KillTimer(self.hwnd, TIMER);
-        }
-        if (self.preview.is_some()
-            || self.pending.is_some()
-            || self.cards.iter().any(Option::is_some))
-            && dnd::active()
-        {
-            self.clear();
-            return;
-        }
-        let now = tick();
-        if self.preview_end.is_some_and(|end| now >= end) {
-            self.preview = None;
-            self.preview_end = None;
-        }
-        let mut next = self.preview_end;
-        let mut new_recent = false;
-        for card in &mut self.cards {
-            if card
-                .as_mut()
-                .is_some_and(|card| card.life.frame(now, self.motion).done)
-            {
-                if let Some(expired) = card.take().filter(|card| card.notice.is_live()) {
-                    if self.recent.len() == RECENT_LIMIT {
-                        self.recent.pop_back();
-                    }
-                    self.recent_sequence = self.recent_sequence.wrapping_add(1);
-                    let hide = self.card_options.hide_body
-                        || rules::find(&self.rules, expired.notice.rule_sender())
-                            .is_some_and(|rule| rule.hide_body);
-                    let mut recent =
-                        Recent::from_notice(self.recent_sequence, &expired.notice, hide);
-                    if !hide && expired.arrivals > 1 {
-                        recent.body = design::group_summary(expired.arrivals, self.language);
-                    }
-                    self.recent.push_front(recent);
-                    new_recent = true;
-                }
-            }
-        }
-        if new_recent {
-            self.update_tray_tip();
-        }
-        self.compact();
-        let count = self.cards.iter().position(Option::is_none).unwrap_or(LIMIT);
-        let limit = self.card_options.limit;
-        if count < limit {
-            if let Some(notice) = self.pending.take() {
-                self.insert(notice, now);
-            }
-        } else if (count > limit || self.pending.is_some())
-            && !self
-                .cards
-                .iter()
-                .flatten()
-                .any(|card| card.life.is_exiting())
-        {
-            if let Some(card) = self
-                .cards
-                .iter_mut()
-                .rev()
-                .flatten()
-                .find(|card| !card.life.is_hovered())
-            {
-                card.life.evict(now);
-            }
-        }
-        if self.cards[0].is_none() && self.preview.is_none() {
-            self.release();
-            return;
-        }
-        if self.area.is_none() {
-            self.area = monitor_area(notification_monitor(self.display));
-        }
-        if self.canvas.is_none() {
-            self.canvas = render::Canvas::new().ok();
-        }
-        let (Some((work, dpi)), Some(canvas)) = (self.area, self.canvas.as_ref()) else {
-            self.clear();
-            return;
-        };
-        let hovered = self.cards.iter().enumerate().find_map(|(index, card)| {
-            let card = card.as_ref()?;
-            card.life
-                .is_hovered()
-                .then_some((index, card.slot, card.slide))
-        });
-        let slots = core::stack_slots(hovered.map(|(index, slot, _)| (index, slot)));
-        let config = self.config;
-        let custom = self
-            .custom_offset
-            .filter(|_| config.anchor == Anchor::Custom)
-            .map(|offset| point_with_offset(work, offset));
-        let style = render::CardStyle::new(config, self.light);
-        let hidden_body = self
-            .card_options
-            .hide_body
-            .then(|| design::HIDDEN_BODY.get(self.language));
-        let hidden_text = design::HIDDEN_BODY.get(self.language);
-        let placement = |slot| match custom {
-            Some(point) => core::custom_placement(config, work, dpi, slot, point),
-            None => core::placement(config, work, dpi, slot),
-        };
-        let mut animating = false;
-        for (card, slot) in self.cards.iter_mut().zip(slots) {
-            let Some(value) = card.as_mut() else {
-                break;
-            };
-            let frame = value.life.frame(now, self.motion);
-            let place = placement(slot);
-            let slide = if custom.is_some() {
-                0.0
-            } else {
-                hovered.map_or(frame.slide, |(_, _, slide)| slide)
-            };
-            let hidden_body = hidden_body.or_else(|| {
-                rules::find(&self.rules, value.notice.rule_sender())
-                    .is_some_and(|rule| rule.hide_body)
-                    .then_some(hidden_text)
-            });
-            let style = style
-                .with_state(hidden_body, value.life.is_hovered())
-                .with_group(value.arrivals, self.language);
-            if value
-                .present(canvas, place, dpi, config, style, (frame.alpha, slide))
-                .is_err()
-            {
-                *card = None;
-                continue;
-            }
-            value.slot = slot;
-            earlier(&mut next, frame.next);
-            animating |= frame.next.is_some_and(|deadline| deadline <= now + 16);
-        }
-        if let Some(card) = self.preview.as_mut() {
-            let life = self.preview_end.map_or(255, |end| {
-                (end.saturating_sub(now).min(core::FADE_MS) * 255 / core::FADE_MS) as u8
-            });
-            let place = placement(0);
-            if card
-                .present(
-                    canvas,
-                    place,
-                    dpi,
-                    config,
-                    style.with_state(hidden_body, false),
-                    (life, 0.0),
-                )
-                .is_err()
-            {
-                self.preview = None;
-                self.preview_end = None;
-            } else if life < 255 {
-                earlier(&mut next, Some(now + 16));
-            } else if let Some(end) = self.preview_end {
-                earlier(&mut next, Some(end - core::FADE_MS));
-            }
-        }
-        self.compact();
-        if self.cards[0].is_none() && self.preview.is_none() {
-            self.clear();
-            return;
-        }
-        let has_real = self
-            .cards
-            .iter()
-            .flatten()
-            .any(|card| card.notice.is_live());
-        self.watch_foreground(has_real);
-        self.start_icon_lookup();
-        if self.animated && !animating && self.panel.is_invalid() && self.preview.is_none() {
-            trim();
-        }
-        self.animated = animating;
-        if let Some(next) = next {
-            let delay = next.saturating_sub(tick()).clamp(10, u32::MAX as u64) as u32;
-            unsafe {
-                SetTimer(self.hwnd, TIMER, delay, None);
-            }
-        }
     }
 
     fn compact(&mut self) {
@@ -1537,7 +1392,7 @@ impl App {
     fn clear(&mut self) {
         self.cards = [const { None }; LIMIT];
         self.preview = None;
-        self.pending = None;
+        self.pending.clear();
         self.preview_end = None;
         self.release();
     }
@@ -1545,10 +1400,13 @@ impl App {
     fn release(&mut self) {
         self.watch_foreground(false);
         self.area = None;
-        self.animated = false;
-        if self.canvas.take().is_some() && self.panel.is_invalid() {
-            trim();
+        self.clock = Default::default();
+        self.hovered = HWND::default();
+        self.close_card_menu();
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER);
         }
+        self.canvas.take();
     }
 
     fn watch_foreground(&mut self, enabled: bool) {
@@ -1581,11 +1439,6 @@ impl App {
         {
             self.persisted_language = self.language;
         }
-        if self.wechat_alerts != self.persisted_wechat_alerts
-            && write_preference(WECHAT_ALERTS, u32::from(self.wechat_alerts))
-        {
-            self.persisted_wechat_alerts = self.wechat_alerts;
-        }
         if self.display != self.persisted_display
             && write_preference(NOTIFICATION_DISPLAY, self.display)
         {
@@ -1607,6 +1460,7 @@ impl App {
                 )
             };
             if status != ERROR_SUCCESS {
+                self.save_feedback(false);
                 return;
             }
             // Save the point before the mode so a first-time write never points to missing data.
@@ -1615,9 +1469,23 @@ impl App {
         if self.config != self.persisted && write_preference(PREFERENCES, self.config.encode()) {
             self.persisted = self.config;
         }
+        self.save_feedback(
+            self.card_options == self.persisted_card_options
+                && self.language == self.persisted_language
+                && self.display == self.persisted_display
+                && self.config == self.persisted,
+        );
+    }
+    fn save_feedback(&self, ok: bool) {
+        if !self.panel.is_invalid() {
+            unsafe {
+                let _ = PostMessageW(self.panel, SAVED, WPARAM(ok as usize), LPARAM(0));
+            }
+        }
     }
 
     fn add_tray(&mut self) {
+        tray::reset(self.hwnd);
         unsafe {
             let mut data = NOTIFYICONDATAW {
                 cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -1634,6 +1502,7 @@ impl App {
             data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
             self.tray = data;
+            self.tray_badge = None;
         }
         self.update_tray_tip();
     }
@@ -1642,13 +1511,22 @@ impl App {
         if self.tray.cbSize == 0 {
             return;
         }
+        let state = (self.paused, self.recent.len(), self.language);
+        if self.tray_badge == Some(state) {
+            return;
+        }
+        let brand = if cfg!(feature = "preview") {
+            "GMsg 体验版 10"
+        } else {
+            "GMsg"
+        };
         let caption = if self.paused {
-            format!("GMsg · {}", design::RESUME_LABEL.get(self.language))
+            format!("{brand} · {}", design::RESUME_LABEL.get(self.language))
         } else if self.recent.is_empty() {
-            "GMsg".to_owned()
+            brand.to_owned()
         } else {
             format!(
-                "GMsg · {} ({})",
+                "{brand} · {} ({})",
                 design::RECENT_LABEL.get(self.language),
                 self.recent.len()
             )
@@ -1674,7 +1552,9 @@ impl App {
             data.hIcon = icon;
         }
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+            if Shell_NotifyIconW(NIM_MODIFY, &data).as_bool() {
+                self.tray_badge = Some(state);
+            }
             if let Some(icon) = badge {
                 let _ = DestroyIcon(icon);
             }
@@ -1690,11 +1570,11 @@ impl App {
         if let Some(deadline) = deadline {
             self.arm_pause(deadline);
         }
-        self.update_wechat_watch();
         if let Some(listener) = self.listener.as_ref() {
             listener.set_paused(self.paused);
         }
         if self.paused {
+            self.dismiss_popup();
             self.clear();
         }
         self.sync_status();
@@ -1753,13 +1633,16 @@ fn load_app_icon(width: i32, height: i32) -> HICON {
     }
 }
 
-unsafe fn tray_popup(hwnd: HWND, recent: bool) {
+unsafe fn tray_popup(hwnd: HWND) {
     let Ok(menu) = CreatePopupMenu() else {
         return;
     };
-    const RECENT_FIRST: usize = 100;
-    let mut recent_ids = [0; RECENT_LIMIT];
-    APP.with_borrow(|state| {
+    APP.with_borrow_mut(|state| {
+        if let Some(app) = state {
+            app.dismiss_popup();
+            app.tray_open = true;
+            app.refresh();
+        }
         let Some(app) = state.as_ref() else {
             return;
         };
@@ -1771,42 +1654,22 @@ unsafe fn tray_popup(hwnd: HWND, recent: bool) {
         let separator = || {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         };
-        if recent {
-            if app.recent.is_empty() {
-                entry(0, design::RECENT_EMPTY.get(app.language), MF_GRAYED);
-            } else {
-                for (index, item) in app.recent.iter().enumerate() {
-                    recent_ids[index] = item.id;
-                    let body = if item.body.is_empty() {
-                        design::HIDDEN_BODY.get(app.language)
-                    } else {
-                        &item.body
-                    };
-                    let body: String = body
-                        .chars()
-                        .take(48)
-                        .map(|ch| if ch.is_control() { ' ' } else { ch })
-                        .collect();
-                    let label = format!("{} · {body}", item.app).replace('&', "&&");
-                    entry(RECENT_FIRST + index, &label, MENU_ITEM_FLAGS(0));
-                }
-                add(7, design::RECENT_READ);
-            }
-            separator();
-            add(1, design::HEADING);
+        add(1, design::HEADING);
+        if app.paused {
+            add(3, design::RESUME_LABEL);
         } else {
-            add(1, design::HEADING);
-            add(2, design::DEMO_LABEL);
-            if app.paused {
-                add(3, design::RESUME_LABEL);
-            } else {
-                add(5, design::PAUSE_HOUR);
-                add(6, design::PAUSE_TODAY);
-                add(3, design::PAUSE_UNTIL_RESUMED);
-            }
-            separator();
-            add(4, design::QUIT_LABEL);
+            add(5, design::PAUSE_HOUR);
+            add(6, design::PAUSE_TODAY);
+            add(3, design::PAUSE_UNTIL_RESUMED);
         }
+        separator();
+        add(2, design::SAMPLE_TEST_LABEL);
+        add(7, design::UPDATES_LABEL);
+        if !app.panel.is_invalid() {
+            add(8, Text("隐藏窗口", "Hide window"));
+        }
+        separator();
+        add(4, design::QUIT_LABEL);
     });
     let mut cursor = POINT::default();
     let _ = GetCursorPos(&mut cursor);
@@ -1826,6 +1689,15 @@ unsafe fn tray_popup(hwnd: HWND, recent: bool) {
     let command = TrackPopupMenu(menu, flags, cursor.x, cursor.y, 0, hwnd, None).0 as usize;
     let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
     let _ = DestroyMenu(menu);
+    APP.with_borrow_mut(|state| {
+        if let Some(app) = state {
+            app.tray_open = false;
+            if command == 8 && !app.panel.is_invalid() {
+                let _ = PostMessageW(app.panel, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            app.refresh();
+        }
+    });
     let (msg, argument) = match command {
         1 => (OPEN_SETTINGS, 0),
         2 => (SEND_DEMO, 0),
@@ -1833,10 +1705,7 @@ unsafe fn tray_popup(hwnd: HWND, recent: bool) {
         4 => (WM_CLOSE, 0),
         5 => (TIMED_PAUSE, 1),
         6 => (TIMED_PAUSE, 2),
-        7 => (RECENT_READ, 0),
-        id if (RECENT_FIRST..RECENT_FIRST + RECENT_LIMIT).contains(&id) => {
-            (RECENT_OPEN, recent_ids[id - RECENT_FIRST] as usize)
-        }
+        7 => (CHECK_UPDATES, 0),
         _ => return,
     };
     let _ = PostMessageW(hwnd, msg, WPARAM(argument), LPARAM(0));
@@ -1844,6 +1713,7 @@ unsafe fn tray_popup(hwnd: HWND, recent: bool) {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.dismiss_popup();
         self.clear();
         if !self.panel.is_invalid() {
             unsafe {
@@ -1877,7 +1747,11 @@ unsafe extern "system" fn foreground_event(
 }
 
 fn tick() -> u64 {
-    unsafe { GetTickCount64() }
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    1 + START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 fn trim() {
     unsafe {
@@ -2055,13 +1929,7 @@ fn notification_display_prefers_the_saved_number_then_the_primary() {
 }
 
 fn notification_monitor(number: u32) -> HMONITOR {
-    if number == POINTER_DISPLAY {
-        let mut point = POINT::default();
-        if unsafe { GetCursorPos(&mut point) }.is_ok() {
-            return unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
-        }
-    }
-    if matches!(number, PRIMARY_DISPLAY | POINTER_DISPLAY) {
+    if number == PRIMARY_DISPLAY {
         return unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
     }
     let displays = displays();

@@ -4,9 +4,10 @@ version = 4
 
 [[package]]
 name = "gmsg"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -1,6 +1,12 @@
+mod direct;
+
 use std::{
     mem::size_of,
-    thread::{self, JoinHandle},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    thread,
     time::{Duration, Instant},
 };
 use windows::{
@@ -17,44 +23,120 @@ use windows::{
 };
 
 use super::{
-    listener::{compact, window_image, Notice, OpenTarget, TEXT_LIMIT},
-    NOTIFICATION_CENTER_OPENED,
+    listener::{compact, window_image, Destination, OpenTarget, TEXT_LIMIT},
+    NAVIGATION_FINISHED,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 const SHORTCUT_WAIT: Duration = Duration::from_millis(350);
 
-pub(super) fn open(
-    notice: Option<&Notice>,
-    controller: HWND,
-    card: HWND,
-    job: &mut Option<JoinHandle<()>>,
-) {
-    if job.as_ref().is_some_and(|job| !job.is_finished()) {
-        return;
-    }
-    let target = notice.and_then(Notice::open_target);
-    let (controller, card) = (controller.0 as usize, card.0 as usize);
-    *job = thread::Builder::new()
-        .name("GMsg notification click".into())
-        .spawn(move || unsafe {
-            if RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
-                let _ = navigate(target.as_ref(), HWND(controller as *mut _), card);
-                RoUninitialize();
-            } else {
-                let _ = show_notification_center();
-            }
-        })
-        .ok();
+pub(super) enum Origin {
+    Card(HWND, u64),
+    Recent(u32),
 }
 
-unsafe fn navigate(target: Option<&OpenTarget>, controller: HWND, card: usize) -> Result<()> {
+// One worker at a time. A newer click cancels pending actions on the old
+// window and replaces the one queued request. Idle state has no thread.
+#[derive(Default)]
+pub(super) struct Navigator {
+    sequence: Arc<AtomicUsize>,
+    running: Option<usize>,
+    next: Option<(Destination, bool)>,
+    origin: Option<Origin>,
+}
+
+impl Navigator {
+    pub(super) fn open(&mut self, controller: HWND, target: Destination, origin: Origin) {
+        self.sequence.fetch_add(1, Ordering::Relaxed);
+        self.origin = Some(origin);
+        // Capture the modifier at click time, before this request waits on a worker.
+        let original = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) < 0 };
+        self.next = Some((target, original));
+        self.start(controller);
+    }
+
+    fn start(&mut self, controller: HWND) {
+        if self.running.is_some() {
+            return;
+        }
+        let Some((target, original)) = self.next.take() else {
+            return;
+        };
+        let controller = controller.0 as usize;
+        let sequence = self.sequence.clone();
+        let id = sequence.load(Ordering::Acquire);
+        if thread::Builder::new()
+            .name("GMsg navigation".into())
+            .spawn(move || unsafe {
+                let current = || sequence.load(Ordering::Acquire) == id;
+                let mut opened = false;
+                if current() && RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
+                    let record = target.resolve();
+                    let direct = if original {
+                        None
+                    } else {
+                        direct::open(&target.app_id, record.as_ref(), &current)
+                    };
+                    opened = match direct {
+                        Some(reached) => reached,
+                        None => navigate(record.as_ref(), current).unwrap_or(false),
+                    };
+                    RoUninitialize();
+                }
+                let _ = PostMessageW(
+                    HWND(controller as *mut _),
+                    NAVIGATION_FINISHED,
+                    WPARAM(id),
+                    LPARAM(opened as isize),
+                );
+            })
+            .is_ok()
+        {
+            self.running = Some(id);
+        } else {
+            self.origin = None;
+        }
+    }
+
+    pub(super) fn finish(&mut self, controller: HWND, id: usize, success: bool) -> Option<Origin> {
+        if self.running != Some(id) {
+            return None;
+        }
+        self.running = None;
+        if self.next.is_some() {
+            self.start(controller);
+            return None;
+        }
+        self.origin
+            .take()
+            .filter(|_| success && self.sequence.load(Ordering::Acquire) == id)
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.sequence.fetch_add(1, Ordering::Release);
+        self.next = None;
+        self.origin = None;
+    }
+}
+
+impl Drop for Navigator {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+unsafe fn navigate(target: Option<&OpenTarget>, current: impl Fn() -> bool) -> Result<bool> {
+    if !current() {
+        return Ok(false);
+    }
     let deadline = Instant::now() + TIMEOUT;
     let automation: IUIAutomation2 =
         match CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) {
             Ok(automation) => automation,
             Err(error) => {
-                let _ = show_notification_center();
+                if current() {
+                    let _ = show_notification_center();
+                }
                 return Err(error);
             }
         };
@@ -73,7 +155,7 @@ unsafe fn navigate(target: Option<&OpenTarget>, controller: HWND, card: usize) -
             .map(|pane| (hwnd, pane))
     };
     let wait_for_pane = |until: Instant| {
-        while Instant::now() < until {
+        while current() && Instant::now() < until {
             if let Some(pane) = find() {
                 return Some(pane);
             }
@@ -82,31 +164,22 @@ unsafe fn navigate(target: Option<&OpenTarget>, controller: HWND, card: usize) -
         None
     };
     let mut pane = find();
-    if pane.is_none() && show_notification_center() {
+    if pane.is_none() && current() && show_notification_center() {
         pane = wait_for_pane(deadline.min(Instant::now() + SHORTCUT_WAIT));
     }
     if pane.is_none() {
         pane = find();
-        if pane.is_none() && Instant::now() < deadline {
+        if pane.is_none() && current() && Instant::now() < deadline {
             open_clock(&automation, || {
-                Instant::now() >= deadline || find().is_some()
+                !current() || Instant::now() >= deadline || find().is_some()
             })?;
             pane = wait_for_pane(deadline);
         }
     }
-    let Some((host, pane)) = pane else {
-        return Ok(());
+    let (Some((host, pane)), Some(target)) = (pane, target) else {
+        return Ok(false);
     };
-    let _ = PostMessageW(
-        controller,
-        NOTIFICATION_CENTER_OPENED,
-        WPARAM(card),
-        LPARAM(0),
-    );
-    if let Some(target) = target {
-        invoke(&automation, &pane, host, target, deadline)?;
-    }
-    Ok(())
+    invoke(&automation, &pane, host, target, deadline, current)
 }
 
 unsafe fn open_clock(
@@ -145,18 +218,18 @@ unsafe fn invoke(
     host: HWND,
     target: &OpenTarget,
     deadline: Instant,
-) -> Result<()> {
+    current: impl Fn() -> bool,
+) -> Result<bool> {
     let list_id = by_id(automation, "MainListView")?;
     let list = loop {
-        if Instant::now() >= deadline || GetForegroundWindow() != host {
-            return Ok(());
+        if !current() || Instant::now() >= deadline || GetForegroundWindow() != host {
+            return Ok(false);
         }
         if let Ok(list) = pane.FindFirst(TreeScope_Descendants, &list_id) {
             break list;
         }
         thread::sleep(Duration::from_millis(25));
     };
-    let mut focus = automation.GetFocusedElement()?;
     let title = by_id(automation, "Title")?;
     let content = by_id(automation, "Content")?;
     let groups = automation.CreatePropertyCondition(
@@ -167,25 +240,36 @@ unsafe fn invoke(
         UIA_ControlTypePropertyId,
         &VARIANT::from(UIA_ListItemControlTypeId.0),
     )?;
-    let groups = list.FindAll(TreeScope_Children, &groups)?;
-    let mut sender = None;
-    for i in 0..groups.Length()? {
-        if Instant::now() >= deadline {
-            return Ok(());
+    // The shell creates its list before the grouped rows, especially on a
+    // cold open. A single empty snapshot does not mean the notification is gone.
+    let until = deadline.min(Instant::now() + Duration::from_millis(550));
+    let group = loop {
+        if !current() || GetForegroundWindow() != host || Instant::now() >= until {
+            return Ok(false);
         }
-        let group = groups.GetElement(i)?;
-        if name(&group, TreeScope_Children, &title).as_deref() == Some(&target.app) {
-            if sender.is_some() {
-                return Ok(());
+        let visible = list.FindAll(TreeScope_Children, &groups)?;
+        let mut sender = None;
+        for i in 0..visible.Length()? {
+            if !current() || Instant::now() >= deadline {
+                return Ok(false);
             }
-            sender = Some(group);
+            let group = visible.GetElement(i)?;
+            if name(&group, TreeScope_Children, &title).as_deref() == Some(&target.app) {
+                if sender.is_some() {
+                    return Ok(false);
+                }
+                sender = Some(group);
+            }
         }
-    }
-    let Some(group) = sender else {
-        return Ok(());
+        if let Some(group) = sender {
+            break group;
+        }
+        thread::sleep(Duration::from_millis(60));
     };
+    let mut focus = automation.GetFocusedElement()?;
     let still_active = || {
-        Instant::now() < deadline
+        current()
+            && Instant::now() < deadline
             && GetForegroundWindow() == host
             && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_ESCAPE]
                 .into_iter()
@@ -218,9 +302,32 @@ unsafe fn invoke(
             }
         }
     }
+    let until = deadline.min(Instant::now() + Duration::from_millis(300));
+    while item.is_none() && still_active() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(60));
+        item = find_item()?;
+    }
     let Some(item) = item else {
-        return Ok(());
+        return Ok(false);
     };
+    if item.CurrentIsOffscreen()?.as_bool()
+        && still_active()
+        && same_focus(&focus)
+        && target.still_unique(deadline)?
+        && still_active()
+    {
+        if let Ok(scroll) =
+            item.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+        {
+            scroll.ScrollIntoView()?;
+            for _ in 0..5 {
+                if !still_active() || !item.CurrentIsOffscreen()?.as_bool() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+        }
+    }
     // The accessibility row has no toast ID. Recheck the Windows records before invoking it.
     if still_active()
         && !item.CurrentIsOffscreen()?.as_bool()
@@ -232,9 +339,10 @@ unsafe fn invoke(
         // A pointer move leaves focus alone. Navigation to another control cancels this click.
         if same_focus(&focus) && still_active() {
             invoke.Invoke()?;
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 unsafe fn find_row(

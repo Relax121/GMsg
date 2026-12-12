@@ -1,4 +1,4 @@
-// GMsg v0.3.0 Interactive UI Prototype — Application Logic
+// GMsg v0.3.1 Interactive UI Prototype — Application Logic
 
 const DEFAULTS = {
   themeMode: 'system',
@@ -17,7 +17,7 @@ const I18N = {
     systemGroup: '系统设置',
     preview: '实时预览',
     sources: '通知来源',
-    rules: '默认显示所有通知。关闭开关仅影响该应用的 GMsg 弹窗。',
+    rules: '仅显示 Windows 原生通知。规则只影响 GMsg 弹窗。',
     autoSave: '更改自动保存到此浏览器',
     saved: '已保存',
     unsaved: '保存失败，仅本次有效',
@@ -48,7 +48,9 @@ const I18N = {
     optCustom: '自定义…',
     display: '显示屏幕',
     dispPrimary: '主屏幕',
-    dispCursor: '跟随鼠标',
+    dispMore: '选择其他屏幕…',
+    dispNumber: '显示器 ',
+    dispDenied: '无法获取屏幕列表，预览保留在当前页面。',
     hideBody: '隐藏正文',
     hiddenPreview: '收到一条新消息',
     sound: '提示音',
@@ -69,9 +71,9 @@ const I18N = {
     addApp: '添加应用',
     addBtn: '添加',
     addPlaceholder: '应用名或进程，如 QQ.exe',
-    appAdded: '已接入提醒',
+    appAdded: '已添加应用规则',
     emptyTitle: '尚未添加自定义应用',
-    emptySub: '系统已接入的应用会自动提醒，可在此补充未接入的软件',
+    emptySub: '添加应用可单独设置其 Windows 通知规则',
     errEmpty: '请输入应用名或进程名',
     errInvalid: '名称不能包含 / \\ : * ? " < > |',
     errDuplicate: '该应用已在列表中',
@@ -105,26 +107,20 @@ const I18N = {
     mutedAppMsg: '已暂停 1 小时',
     blockedAppMsg: '已关闭提醒',
     mergedSuffix: '条新消息',
-    checkingUpdate: '检查中…',
-    updateAvailable: '↑ 更新 v0.4.0',
-    downloading: '下载中',
-    verifying: '校验中…',
-    upToDate: '已是最新',
-    updatedToast: '已更新至 v0.4.0',
-    pickerApp: '微信',
+    pickerApp: '团队协作',
     pickerHint: '点击确认位置',
     openedSettings: '网页仅模拟权限，不读取系统通知。',
     permRestored: '已模拟恢复通知权限',
     posUpdated: '位置已更新',
     posSet: '已设为此位置',
     resetDone: '已恢复默认外观',
-    liveApp: '微信',
+    liveApp: '团队协作',
     liveSender: '张三',
     liveBody: '下午三点会议室见',
     demos: [
-      ['wechat', '微信', '在吗？', 'team', '张三'],
-      ['wechat', '微信', '下午三点会议室见', 'team', '张三'],
-      ['wechat', '微信', '记得带电脑', 'team', '张三'],
+      ['team-chat', '团队协作', '在吗？', 'team', '张三'],
+      ['team-chat', '团队协作', '下午三点会议室见', 'team', '张三'],
+      ['team-chat', '团队协作', '记得带电脑', 'team', '张三'],
       ['mail', '邮件', '明天下午的项目评审会改到周五上午十点，请提前准备好项目资料和最新的设计稿。'],
       ['calendar', '日历', '15 分钟后开始产品周会'],
       ['messages', '企业协作超长应用名称测试', '验证码 482910（5 分钟有效）']
@@ -137,7 +133,7 @@ const I18N = {
     systemGroup: 'System',
     preview: 'Live preview',
     sources: 'Notification sources',
-    rules: 'All alerts appear by default. Switches affect only GMsg pop-ups.',
+    rules: 'Only Windows notifications are shown. Rules affect GMsg pop-ups only.',
     autoSave: 'Changes are saved in this browser',
     saved: 'Saved',
     unsaved: 'Not saved · session only',
@@ -168,7 +164,9 @@ const I18N = {
     optCustom: 'Custom…',
     display: 'Display',
     dispPrimary: 'Primary',
-    dispCursor: 'Follow Cursor',
+    dispMore: 'Choose another display…',
+    dispNumber: 'Display ',
+    dispDenied: 'Display list unavailable. Previews stay on this page.',
     hideBody: 'Hide Preview',
     hiddenPreview: 'New message',
     sound: 'Sound',
@@ -189,9 +187,9 @@ const I18N = {
     addApp: 'Add App',
     addBtn: 'Add',
     addPlaceholder: 'App name or .exe (e.g. QQ.exe)',
-    appAdded: 'Alert source added',
+    appAdded: 'App rule added',
     emptyTitle: 'No custom apps yet',
-    emptySub: 'System alerts work automatically; add unhooked desktop apps here',
+    emptySub: 'Add an app to customize its Windows notifications.',
     errEmpty: 'Enter an app or process name',
     errInvalid: 'Cannot contain / \\ : * ? " < > |',
     errDuplicate: 'This app is already in the list',
@@ -225,26 +223,20 @@ const I18N = {
     mutedAppMsg: 'muted for 1h',
     blockedAppMsg: 'alerts disabled',
     mergedSuffix: 'new messages',
-    checkingUpdate: 'Checking…',
-    updateAvailable: '↑ Update v0.4.0',
-    downloading: 'Downloading',
-    verifying: 'Verifying…',
-    upToDate: 'Up to date',
-    updatedToast: 'Updated to v0.4.0',
-    pickerApp: 'WeChat',
+    pickerApp: 'Team chat',
     pickerHint: 'Click to place',
     openedSettings: 'This preview cannot read Windows alerts.',
     permRestored: 'Simulated access restored',
     posUpdated: 'Position updated',
     posSet: 'Custom position saved',
     resetDone: 'Appearance defaults restored',
-    liveApp: 'WeChat',
+    liveApp: 'Team chat',
     liveSender: 'Sam',
     liveBody: 'Meeting at 3 PM in Room B',
     demos: [
-      ['wechat', 'WeChat', 'Are you free?', 'team', 'Sam'],
-      ['wechat', 'WeChat', 'Meeting at 3 PM in Room B', 'team', 'Sam'],
-      ['wechat', 'WeChat', 'Bring your laptop', 'team', 'Sam'],
+      ['team-chat', 'Team chat', 'Are you free?', 'team', 'Sam'],
+      ['team-chat', 'Team chat', 'Meeting at 3 PM in Room B', 'team', 'Sam'],
+      ['team-chat', 'Team chat', 'Bring your laptop', 'team', 'Sam'],
       ['mail', 'Mail', 'The project review has moved to Friday at 10 AM. Please bring your notes and the latest designs.'],
       ['calendar', 'Calendar', 'Product sync in 15 minutes'],
       ['messages', 'Very Long Enterprise Workspace App', 'Code 482910 (5 min)']
@@ -278,12 +270,7 @@ const state = {
   ctxToastItem: null,
   appMutedUntil: {}, // { iconKey: timestamp }
   blockedApps: new Set(),
-  customApps: [
-    { id: 'wechat', zh: '微信', en: 'WeChat', proc: 'WeChat.exe', enabled: true, hideBody: false }
-  ],
-  version: 'v0.3.0',
-  updateStage: 'idle',
-  downloadPct: 0
+  customApps: []
 };
 
 const PRESET_APPS = [
@@ -344,8 +331,6 @@ function applyLanguage() {
     optTl: 'optTl',
     optCustom: 'optCustom',
     txtDisplay: 'display',
-    txtDispPrimary: 'dispPrimary',
-    txtDispCursor: 'dispCursor',
     txtHideBody: 'hideBody',
     txtSound: 'sound',
     txtSoundSys: 'soundSys',
@@ -392,6 +377,7 @@ function applyLanguage() {
     const el = document.getElementById(id);
     if (el) el.textContent = t(key);
   });
+  renderDisplays();
   const input = document.getElementById('inputAppName');
   if (input) input.placeholder = t('addPlaceholder');
   document.getElementById('mutePill').title = t('pauseMenu');
@@ -408,7 +394,6 @@ function applyLanguage() {
   });
   syncSectionTitle();
   syncPermUI();
-  renderUpdateBtn();
   syncMuteUI();
 }
 
@@ -417,91 +402,20 @@ function syncSectionTitle() {
   if (el) el.textContent = t('tab' + state.tab);
 }
 
-// ---------- Lightweight Self-Update (GitHub Releases latest.json + SHA-256) ----------
-let updateTimer = null;
-
-function renderUpdateBtn() {
-  const btn = document.getElementById('btnUpdate');
-  if (!btn) return;
-  const s = state.updateStage;
-  btn.classList.toggle('has-update', s === 'available' || s === 'downloading' || s === 'verifying');
-  if (s === 'idle') btn.textContent = state.version;
-  else if (s === 'checking') btn.textContent = t('checkingUpdate');
-  else if (s === 'available') btn.textContent = t('updateAvailable');
-  else if (s === 'downloading') btn.textContent = `${t('downloading')} ${state.downloadPct}%`;
-  else if (s === 'verifying') btn.textContent = t('verifying');
-  else if (s === 'latest') btn.textContent = t('upToDate');
-}
-
-function onUpdateBtnClick() {
-  if (state.updateStage === 'idle') {
-    checkForUpdates();
-  } else if (state.updateStage === 'available') {
-    startSelfUpdate();
-  }
-}
-
+// Match the desktop app and let GitHub handle the download.
 function checkForUpdates() {
-  if (state.updateStage === 'checking' || state.updateStage === 'downloading' || state.updateStage === 'verifying') return;
-  clearTimeout(updateTimer);
-  state.updateStage = 'checking';
-  renderUpdateBtn();
-  updateTimer = setTimeout(() => {
-    if (state.version === 'v0.3.0') {
-      state.updateStage = 'available';
-      renderUpdateBtn();
-    } else {
-      state.updateStage = 'latest';
-      renderUpdateBtn();
-      updateTimer = setTimeout(() => {
-        state.updateStage = 'idle';
-        renderUpdateBtn();
-      }, 1500);
-    }
-  }, 650);
-}
-
-function startSelfUpdate() {
-  state.updateStage = 'downloading';
-  state.downloadPct = 0;
-  renderUpdateBtn();
-  const iv = setInterval(() => {
-    state.downloadPct = Math.min(100, state.downloadPct + 20);
-    renderUpdateBtn();
-    if (state.downloadPct >= 100) {
-      clearInterval(iv);
-      state.updateStage = 'verifying';
-      renderUpdateBtn();
-      setTimeout(() => {
-        const win = document.getElementById('gmsgWindow');
-        win.classList.remove('win-restarting');
-        void win.offsetWidth;
-        win.classList.add('win-restarting');
-        state.version = 'v0.4.0';
-        state.updateStage = 'idle';
-        renderUpdateBtn();
-        if (!isSuppressed()) spawnToast(t('updatedToast'), 'GMsg');
-      }, 480);
-    }
-  }, 150);
-}
-
-function resetDemoVersion(e) {
-  e.preventDefault();
-  state.version = 'v0.3.0';
-  state.updateStage = 'idle';
-  renderUpdateBtn();
+  window.open('https://github.com/Relax121/GMsg/releases/latest', '_blank', 'noopener,noreferrer');
 }
 
 // ---------- Authentic Per-App Vector Icons ----------
-const KNOWN_APP_ICONS = new Set(['wechat', 'mail', 'calendar', 'messages', 'qq', 'telegram', 'feishu', 'dingtalk', 'discord']);
+const KNOWN_APP_ICONS = new Set(['mail', 'calendar', 'messages', 'qq', 'telegram', 'feishu', 'dingtalk', 'discord']);
 const FALLBACK_COLORS = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5856D6', '#00C7BE'];
 
 function resolveIconKey(nameOrKey) {
   const s = String(nameOrKey || '').toLowerCase();
   if (s === 'gmsg') return 'gmsg';
+  if (s === 'team-chat') return 'messages';
   if (KNOWN_APP_ICONS.has(s)) return s;
-  if (s.includes('微信') || s.includes('wechat')) return 'wechat';
   if (s.includes('邮件') || s.includes('mail')) return 'mail';
   if (s.includes('日历') || s.includes('calendar')) return 'calendar';
   if (s.includes('信息') || s.includes('message')) return 'messages';
@@ -702,7 +616,7 @@ function addPresetApp(preset) {
   toggleAddComposer(false);
   updateSource(preset.id);
   savePreferences();
-  if (!isSuppressed()) spawnToast(t('appAdded'), getAppDisplayName(preset), preset.id);
+  showSnackbar(t('appAdded'));
 }
 
 function addCustomAppFromInput() {
@@ -747,7 +661,7 @@ function addCustomAppFromInput() {
   toggleAddComposer(false);
   updateSource(id);
   savePreferences();
-  if (!isSuppressed()) spawnToast(t('appAdded'), displayName, id);
+  showSnackbar(t('appAdded'));
 }
 
 function toggleCustomApp(id, btn) {
@@ -1118,23 +1032,61 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-function setDisplayTarget(target, idx) {
-  state.displayTarget = target;
-  document.getElementById('displayThumb').style.transform = `translateX(${idx * 68}px)`;
-  document.querySelectorAll('[data-display-idx]').forEach(b => {
-    const active = Number(b.dataset.displayIdx) === idx;
-    b.classList.toggle('active', active);
-    b.setAttribute('aria-checked', String(active));
-  });
-  savePreferences();
+// The demo can list real displays with permission. Cards stay in this tab.
+let screenDetails = null;
+const displaySelect = document.getElementById('displaySelect');
+
+function renderDisplays() {
+  displaySelect.replaceChildren(new Option(t('dispPrimary'), 'primary'));
+  if (screenDetails) {
+    screenDetails.screens.forEach((screen, index) => {
+      if (!screen.isPrimary) {
+        displaySelect.add(new Option(t('dispNumber') + (index + 1), 'screen-' + index));
+      }
+    });
+  } else if (window.getScreenDetails && window.screen.isExtended !== false) {
+    displaySelect.add(new Option(t('dispMore'), 'more'));
+  }
+  displaySelect.value = state.displayTarget;
+  if (!displaySelect.value) displaySelect.value = 'primary';
+  displaySelect.disabled = displaySelect.options.length === 1;
 }
+
+async function loadDisplays() {
+  if (screenDetails) return;
+  try {
+    screenDetails = await window.getScreenDetails();
+    screenDetails.addEventListener('screenschange', renderDisplays);
+  } catch {
+    showSnackbar(t('dispDenied'));
+  }
+  renderDisplays();
+}
+
+displaySelect.addEventListener('change', async () => {
+  if (displaySelect.value === 'more') {
+    displaySelect.value = 'primary';
+    await loadDisplays();
+    if (displaySelect.options.length > 1 && screenDetails) {
+      displaySelect.focus();
+      if (navigator.userActivation?.isActive) {
+        try { displaySelect.showPicker?.(); } catch { /* Embedded preview may disallow it. */ }
+      }
+    }
+    return;
+  }
+  state.displayTarget = displaySelect.value;
+  savePreferences();
+});
+
+window.screen.addEventListener('change', renderDisplays);
 
 function onHideBodyToggle(btn) {
   flipSwitch(btn);
   state.hideBody = btn.getAttribute('aria-checked') === 'true';
   refreshToasts();
   if (!isSuppressed() && state.toasts.length === 0) {
-    spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview', t('liveSender'));
+    spawnToast(t('liveBody'), t('liveApp'), 'team-chat', false, 'preview', t('liveSender'));
   }
   savePreferences();
 }
@@ -1587,7 +1539,7 @@ function showLiveAdjustmentToast(msg, appName, iconKey) {
     }
     return;
   }
-  const item = spawnToast(msg || t('liveBody'), appName || t('liveApp'), iconKey || 'wechat', true, 'preview', msg ? undefined : t('liveSender'));
+  const item = spawnToast(msg || t('liveBody'), appName || t('liveApp'), iconKey || 'team-chat', true, 'preview', msg ? undefined : t('liveSender'));
   if (item) state.livePreviewToastId = item.id;
 }
 
@@ -2019,7 +1971,7 @@ function restorePreferences() {
       saveHint('autoSave');
       setTimeout(() => {
         if (!state.seq && !state.minimized && !document.hidden && !isSuppressed()) {
-          spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview', t('liveSender'));
+          spawnToast(t('liveBody'), t('liveApp'), 'team-chat', false, 'preview', t('liveSender'));
         }
       }, 650);
     }
@@ -2033,8 +1985,11 @@ function restorePreferences() {
   document.getElementById('toggleHideBody').setAttribute('aria-checked', String(state.hideBody));
   document.getElementById('toggleStartup').setAttribute('aria-checked', String(p.startup !== false));
   if (Array.isArray(p.customApps)) {
-    // Validate labels and IDs before using the existing app-row templates.
-    state.customApps = p.customApps.filter(a => a && typeof a.id === 'string' &&
+    // Older previews inserted a bilingual example. Keep manually named or customized rules.
+    const oldExample = a => a.id === 'wechat' && a.proc === 'WeChat.exe' &&
+      a.zh === '微信' && a.en === 'WeChat' && a.enabled === true && a.hideBody === false &&
+      !p.appMutedUntil?.[a.id] && !(Array.isArray(p.blockedApps) && p.blockedApps.includes(a.id));
+    state.customApps = p.customApps.filter(a => a && typeof a.id === 'string' && !oldExample(a) &&
       /^[a-z0-9-]+$/.test(a.id) && [a.en, a.zh, a.proc].every(v =>
         typeof v === 'string' && v.length <= 84 && !/[<>"]/.test(v)))
       .map(({ id, en, zh, proc, enabled, hideBody }) =>
@@ -2054,11 +2009,19 @@ function restorePreferences() {
   }
   document.getElementById('posSelect').value = state.position;
   if (p.soundMode === 'off') setSoundMode('off', 1);
-  if (p.displayTarget === 'cursor') setDisplayTarget('cursor', 1);
+  if (/^screen-\d+$/.test(p.displayTarget) && window.getScreenDetails) {
+    state.displayTarget = p.displayTarget;
+    // Never prompt for display access when loading the page.
+    navigator.permissions?.query({ name: 'window-management' })
+      .then(permission => { if (permission.state === 'granted') loadDisplays(); })
+      .catch(() => {});
+  }
   applyAppearance(p);
 }
 
 restorePreferences();
+const requestedLanguage = new URLSearchParams(location.search).get('lang');
+if (requestedLanguage === 'zh' || requestedLanguage === 'en') state.lang = requestedLanguage;
 applyResolvedTheme();
 applyToastPosition();
 setLanguage(state.lang, state.lang === 'zh' ? 0 : 1);

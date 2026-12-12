@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css?v=chevron2" />
+  <title>GMsg v0.3.1</title>
+  <link rel="stylesheet" href="./styles.css?v=0.3.1" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -36,17 +36,6 @@
       </symbol>
 
       <!-- Per-App Authentic Vector Icons (so app alerts use their own icon, never GMsg's owl) -->
-      <symbol id="app-icon-wechat" viewBox="0 0 64 64">
-        <rect width="64" height="64" rx="15" fill="#07C160"/>
-        <ellipse cx="26" cy="28" rx="14" ry="11.5" fill="#FFFFFF"/>
-        <path d="M16 37L14 42L21 38.5Z" fill="#FFFFFF"/>
-        <circle cx="21.5" cy="26.5" r="1.8" fill="#07C160"/>
-        <circle cx="30.5" cy="26.5" r="1.8" fill="#07C160"/>
-        <ellipse cx="40.5" cy="38" rx="11.5" ry="9.5" fill="#E8FFF1" stroke="#07C160" stroke-width="1.5"/>
-        <path d="M47 45.5L49.5 49.5L43.5 46.5Z" fill="#E8FFF1"/>
-        <circle cx="37" cy="37" r="1.5" fill="#07C160"/>
-        <circle cx="44" cy="37" r="1.5" fill="#07C160"/>
-      </symbol>
 
       <symbol id="app-icon-mail" viewBox="0 0 64 64">
         <rect width="64" height="64" rx="15" fill="#0A84FF"/>
@@ -150,7 +139,7 @@
 
         <!-- Sidebar Bottom: Quiet Version / Dynamic Update Pill -->
         <div class="sidebar-footer px-1">
-          <button id="btnUpdate" class="ver-btn" onclick="onUpdateBtnClick()" oncontextmenu="resetDemoVersion(event)">v0.3.0</button>
+          <button id="btnUpdate" class="ver-btn" onclick="checkForUpdates()">v0.3.1</button>
         </div>
       </aside>
 
@@ -199,10 +188,13 @@
 
           <div id="rowDisplayScreen" class="row">
             <span id="txtDisplay" class="row-label">显示屏幕</span>
-            <div class="mini-seg mini-seg-2-wide" role="radiogroup" aria-label="显示屏幕" onkeydown="onSegKeydown(event)">
-              <div id="displayThumb" class="mini-seg-thumb" style="width: 68px;"></div>
-              <button id="txtDispPrimary" class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setDisplayTarget('primary', 0)" data-display-idx="0">主屏幕</button>
-              <button id="txtDispCursor" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setDisplayTarget('cursor', 1)" data-display-idx="1">跟随鼠标</button>
+            <div class="select-wrap">
+              <select id="displaySelect" aria-labelledby="txtDisplay" class="apple-select">
+                <option value="primary">主屏幕</option>
+              </select>
+              <svg class="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" style="color: var(--ink-secondary);" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M4.5 6.5L8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
             </div>
           </div>
 
@@ -338,7 +330,7 @@
         <div class="group">
           <div id="appEmptyState" class="hidden px-3 py-5 text-center space-y-1">
             <div id="txtEmptyTitle" class="text-[13px] font-medium" style="color: var(--ink-secondary);">尚未添加自定义应用</div>
-            <div id="txtEmptySub" class="text-xs" style="color: var(--ink-tertiary);">系统已接入的应用会自动提醒，可在此补充未接入的软件</div>
+            <div id="txtEmptySub" class="text-xs" style="color: var(--ink-tertiary);">添加应用可单独设置其 Windows 通知规则</div>
           </div>
 
           <div id="appSourceList" class="flex flex-col gap-0.5"></div>
@@ -463,15 +455,15 @@
     <!-- Custom Position Picker Overlay -->
     <div id="pickerOverlay" class="picker-overlay hidden" onmousemove="movePickerGhost(event)" onclick="confirmCustomPos(event)">
       <div id="pickerGhost" class="picker-ghost notif-card" style="width: 276px; opacity: 1;">
-        <svg class="w-6 h-6 flex-shrink-0" aria-label="WeChat"><use href="#app-icon-wechat"/></svg>
+        <svg class="w-6 h-6 flex-shrink-0" aria-label="团队协作"><use href="#app-icon-messages"/></svg>
         <div class="min-w-0 flex-1">
-          <div id="txtPickerApp" class="text-xs truncate" style="color: var(--ink-secondary);">微信</div>
+          <div id="txtPickerApp" class="text-xs truncate" style="color: var(--ink-secondary);">团队协作</div>
           <div id="txtPickerHint" class="text-[13px] font-medium truncate" style="color: var(--ink-heading);">点击确认位置</div>
         </div>
       </div>
     </div>
 
   </div>
-  <script src="./app.js?v=tray2"></script>
+  <script src="./app.js?v=0.3.1"></script>
 </body>
 </html>
