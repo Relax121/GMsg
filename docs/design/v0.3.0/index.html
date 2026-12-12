@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GMsg v0.3.0</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
+  <svg width="0" height="0" style="position:absolute; width:0; height:0; overflow:hidden;" aria-hidden="true">
+    <defs>
+      <symbol id="gmsg-owl-logo" viewBox="0 0 256 256">
+        <!-- Deep twilight squircle backdrop -->
+        <rect width="256" height="256" rx="56" fill="#1F1836"/>
+        <!-- Side wings -->
+        <path d="M 42 118 C 20 144, 24 186, 48 212 C 53 216, 59 211, 64 202 C 74 182, 74 146, 56 122 Z" fill="#8E331E"/>
+        <path d="M 214 118 C 236 144, 232 186, 208 212 C 203 216, 197 211, 192 202 C 182 182, 182 146, 200 122 Z" fill="#8E331E"/>
+        <!-- Owl head & body -->
+        <path d="M 128 22 C 147 22, 161 27, 171 32 C 184 26, 196 19, 203 14 C 206 12, 208 17, 207 25 C 206 34, 202 42, 196 49 C 212 67, 219 88, 216 108 C 213 125, 203 139, 193 150 C 185 160, 186 176, 192 192 C 196 203, 198 214, 194 224 C 190 232, 182 234, 174 234 L 82 234 C 74 234, 66 232, 62 224 C 58 214, 60 203, 64 192 C 70 176, 71 160, 63 150 C 53 139, 43 125, 40 108 C 37 88, 44 67, 60 49 C 54 42, 50 34, 49 25 C 48 17, 50 12, 53 14 C 60 19, 72 26, 85 32 C 95 27, 109 22, 128 22 Z" fill="#C0512C"/>
+        <!-- Cream heart-shaped facial disc -->
+        <path d="M 128 77 C 117 58, 99 50, 82 52 C 60 55, 47 75, 49 98 C 51 122, 71 139, 97 136 C 110 134, 120 129, 128 122 C 136 129, 146 134, 159 136 C 185 139, 205 122, 207 98 C 209 75, 196 55, 174 52 C 157 50, 139 58, 128 77 Z" fill="#FBEBD2"/>
+        <!-- Eyes -->
+        <circle cx="94" cy="94" r="15.5" fill="#2D0E36"/>
+        <circle cx="162" cy="94" r="15.5" fill="#2D0E36"/>
+        <!-- Golden diamond beak -->
+        <path d="M 128 100 Q 135 107 140.5 114.5 Q 135 126 128 135.5 Q 121 126 115.5 114.5 Q 121 107 128 100 Z" fill="#F1A226"/>
+        <!-- Sky-blue envelope + navy V fold -->
+        <rect x="68" y="176" width="120" height="69" rx="10" fill="#93CAFA"/>
+        <path d="M 68 186 L 128 218 L 188 186 L 188 196 L 128 228 L 68 196 Z" fill="#0B2764"/>
+        <!-- Golden claws gripping envelope -->
+        <ellipse cx="85" cy="175" rx="7.8" ry="11" fill="#FBB944" stroke="#B64926" stroke-width="1.2"/>
+        <ellipse cx="99.5" cy="175" rx="7.8" ry="11" fill="#FBB944" stroke="#B64926" stroke-width="1.2"/>
+        <ellipse cx="156.5" cy="175" rx="7.8" ry="11" fill="#FBB944" stroke="#B64926" stroke-width="1.2"/>
+        <ellipse cx="171" cy="175" rx="7.8" ry="11" fill="#FBB944" stroke="#B64926" stroke-width="1.2"/>
+      </symbol>
+
+      <!-- Per-App Authentic Vector Icons (so app alerts use their own icon, never GMsg's owl) -->
+      <symbol id="app-icon-wechat" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#07C160"/>
+        <ellipse cx="26" cy="28" rx="14" ry="11.5" fill="#FFFFFF"/>
+        <path d="M16 37L14 42L21 38.5Z" fill="#FFFFFF"/>
+        <circle cx="21.5" cy="26.5" r="1.8" fill="#07C160"/>
+        <circle cx="30.5" cy="26.5" r="1.8" fill="#07C160"/>
+        <ellipse cx="40.5" cy="38" rx="11.5" ry="9.5" fill="#E8FFF1" stroke="#07C160" stroke-width="1.5"/>
+        <path d="M47 45.5L49.5 49.5L43.5 46.5Z" fill="#E8FFF1"/>
+        <circle cx="37" cy="37" r="1.5" fill="#07C160"/>
+        <circle cx="44" cy="37" r="1.5" fill="#07C160"/>
+      </symbol>
+
+      <symbol id="app-icon-mail" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#0A84FF"/>
+        <rect x="13" y="19" width="38" height="26" rx="4.5" fill="#FFFFFF"/>
+        <path d="M15 21.5L32 34.5L49 21.5" fill="none" stroke="#0A84FF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+
+      <symbol id="app-icon-calendar" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#FFFFFF"/>
+        <path d="M0 15C0 6.7 6.7 0 15 0H49C57.3 0 64 6.7 64 15V22H0V15Z" fill="#FF3B30"/>
+        <text x="32" y="49" text-anchor="middle" font-size="26" font-weight="700" fill="#1D1D1F" font-family="-apple-system, sans-serif">11</text>
+      </symbol>
+
+      <symbol id="app-icon-messages" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#34C759"/>
+        <path d="M32 15C21 15 12 22.3 12 31.3C12 36.2 14.7 40.6 19 43.6L16.5 50.5L24.5 46.8C26.9 47.4 29.4 47.7 32 47.7C43 47.7 52 40.4 52 31.3C52 22.3 43 15 32 15Z" fill="#FFFFFF"/>
+      </symbol>
+
+      <symbol id="app-icon-qq" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#18A0FB"/>
+        <ellipse cx="32" cy="31" rx="14" ry="16" fill="#1D1D1F"/>
+        <ellipse cx="32" cy="36" rx="9.5" ry="10.5" fill="#FFFFFF"/>
+        <ellipse cx="27.5" cy="25" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+        <ellipse cx="36.5" cy="25" rx="2.4" ry="3.2" fill="#FFFFFF"/>
+        <circle cx="28" cy="25.5" r="1.2" fill="#1D1D1F"/>
+        <circle cx="36" cy="25.5" r="1.2" fill="#1D1D1F"/>
+        <path d="M26 30Q32 34 38 30Q32 27.5 26 30Z" fill="#FF9F0A"/>
+        <path d="M21 34Q32 39 43 34L41.5 38Q32 42 22.5 38Z" fill="#FF3B30"/>
+      </symbol>
+
+      <symbol id="app-icon-telegram" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#26A5E4"/>
+        <path d="M47 19L15.5 31.5C14 32.1 14.1 34.2 15.6 34.7L24 37.3L42 25.5L28 38.8L27.5 46.5L32.8 41.3L40.5 46.8C41.8 47.7 43.6 47 44 45.4L49.2 21.3C49.6 19.6 48.2 18.5 47 19Z" fill="#FFFFFF"/>
+      </symbol>
+
+      <symbol id="app-icon-feishu" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#3370FF"/>
+        <path d="M16 20L48 31L29 37L16 20Z" fill="#00D6B9"/>
+        <path d="M16 20L29 37L24 47L16 20Z" fill="#FFFFFF"/>
+        <path d="M29 37L48 31L33 47L29 37Z" fill="#82E9FF"/>
+      </symbol>
+
+      <symbol id="app-icon-dingtalk" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#0089FF"/>
+        <path d="M18 19C26 24 38 25 46 21C44 29 39 36 33 40L37 40L27 50L30 41H25C20 36 17 27 18 19Z" fill="#FFFFFF"/>
+      </symbol>
+
+      <symbol id="app-icon-discord" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#5865F2"/>
+        <path d="M44 21C41 19.6 37.8 18.7 34.5 18.2L33.4 20.5C32.5 20.4 31.5 20.4 30.6 20.5L29.5 18.2C26.2 18.7 23 19.6 20 21C16 27 15 33 15.8 39C19 41.5 22.5 43 26.2 44L27.8 41.3C26.8 41 25.8 40.5 24.9 40L25.6 39.4C29.7 41.3 34.3 41.3 38.4 39.4L39.1 40C38.2 40.5 37.2 41 36.2 41.3L37.8 44C41.5 43 45 41.5 48.2 39C49.2 32.5 47.6 26.5 44 21Z" fill="#FFFFFF"/>
+        <circle cx="26.5" cy="33" r="3" fill="#5865F2"/>
+        <circle cx="37.5" cy="33" r="3" fill="#5865F2"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div id="app" class="stage apple-light">
+
+    <!-- Main GMsg Window (macOS Split-Pane Sidebar Layout) -->
+    <main id="gmsgWindow" class="gmsg-window">
+
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="space-y-4">
+          <!-- Brand Mark -->
+          <div class="flex items-center gap-2.5 px-2">
+            <svg class="w-6 h-6 flex-shrink-0" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>
+            <span class="text-[14.5px] font-semibold tracking-tight" style="color: var(--ink-heading);">GMsg</span>
+          </div>
+
+          <!-- Vertical Navigation -->
+          <nav class="sidebar-nav" role="tablist">
+            <div id="navThumb" class="nav-thumb"></div>
+            <button class="nav-item active" role="tab" onclick="switchTab(0)" data-tab="0">
+              <svg class="nav-icon nav-icon-general" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="7" x2="20" y2="7"/>
+                <circle class="knob-top" cx="9" cy="7" r="2.1" fill="currentColor"/>
+                <line x1="4" y1="17" x2="20" y2="17"/>
+                <circle class="knob-bot" cx="15" cy="17" r="2.1" fill="currentColor"/>
+              </svg>
+              <span id="txtTab0">通用</span>
+            </button>
+            <button class="nav-item" role="tab" onclick="switchTab(1)" data-tab="1">
+              <svg class="nav-icon nav-icon-appearance" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="8.5"/>
+                <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>
+              </svg>
+              <span id="txtTab1">外观</span>
+            </button>
+            <button class="nav-item" role="tab" onclick="switchTab(2)" data-tab="2">
+              <svg class="nav-icon nav-icon-apps" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect class="tile tile-tl" x="4" y="4" width="6.5" height="6.5" rx="1.6"/>
+                <rect class="tile tile-tr" x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/>
+                <rect class="tile tile-bl" x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+                <rect class="tile tile-br" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+              </svg>
+              <span id="txtTab2">应用</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Sidebar Bottom: Quiet Version / Dynamic Update Pill -->
+        <div class="sidebar-footer px-1">
+          <button id="btnUpdate" class="ver-btn" onclick="onUpdateBtnClick()" oncontextmenu="resetDemoVersion(event)">v0.3.0</button>
+        </div>
+      </aside>
+
+      <!-- Right Content Pane -->
+      <div class="content-pane">
+        <div class="content-body">
+          <!-- Content Header: Active Section Title + Global Windows Mute Pill + Minimize ("—") -->
+          <header class="flex items-center justify-between gap-2 px-0.5">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span id="txtSectionTitle" class="text-[16px] font-semibold tracking-tight whitespace-nowrap" style="color: var(--ink-heading);">通用</span>
+
+              <!-- Global Windows Silence / DND Status Indicator (#5 Timed Mute Menu) -->
+              <button id="mutePill" class="mute-pill" onclick="toggleMuteMenu(event)" aria-haspopup="menu" aria-expanded="false">
+                <span id="muteDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+                <span id="muteText">正常</span>
+              </button>
+            </div>
+
+            <button id="btnMinimize" class="min-btn" onclick="minimizeToTray()" aria-label="最小化">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="3" y1="8" x2="13" y2="8"/>
+              </svg>
+            </button>
+          </header>
+
+      <!-- TAB 0: 通用（拆为两组：提醒行为 / 系统 #16） -->
+      <section id="tab0" class="space-y-3 tab-enter">
+        <!-- Group 1: 提醒行为 -->
+        <div class="group">
+          <div class="row">
+            <span id="txtPosition" class="row-label">显示位置</span>
+            <div class="select-wrap">
+              <select id="posSelect" class="apple-select" onchange="onPosChange()">
+                <option id="optBr" value="br">右下角</option>
+                <option id="optTr" value="tr">右上角</option>
+                <option id="optBl" value="bl">左下角</option>
+                <option id="optTl" value="tl">左上角</option>
+                <option id="optCustom" value="custom">自定义…</option>
+              </select>
+              <svg class="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" style="color: var(--ink-secondary);" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M4.5 6.5L8 10l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+
+          <div id="rowDisplayScreen" class="row">
+            <span id="txtDisplay" class="row-label">显示屏幕</span>
+            <div class="mini-seg mini-seg-2-wide" role="radiogroup" aria-label="显示屏幕" onkeydown="onSegKeydown(event)">
+              <div id="displayThumb" class="mini-seg-thumb" style="width: 68px;"></div>
+              <button id="txtDispPrimary" class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setDisplayTarget('primary', 0)" data-display-idx="0">主屏幕</button>
+              <button id="txtDispCursor" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setDisplayTarget('cursor', 1)" data-display-idx="1">跟随鼠标</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <span id="txtHideBody" class="row-label">隐藏正文</span>
+            <button id="toggleHideBody" class="toggle" role="switch" aria-checked="false" onclick="onHideBodyToggle(this)">
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
+
+          <div class="row">
+            <span id="txtSound" class="row-label">提示音</span>
+            <div class="mini-seg mini-seg-2" role="radiogroup" aria-label="提示音" onkeydown="onSegKeydown(event)">
+              <div id="soundThumb" class="mini-seg-thumb" style="width: 68px;"></div>
+              <button id="txtSoundSys" class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setSoundMode('system', 0)" data-sound-idx="0">跟随系统</button>
+              <button id="txtSoundOff" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setSoundMode('off', 1)" data-sound-idx="1">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 2: 系统 -->
+        <div class="group">
+          <div class="row">
+            <span id="txtLanguage" class="row-label">语言</span>
+            <div class="mini-seg mini-seg-2" role="radiogroup" aria-label="语言" onkeydown="onSegKeydown(event)">
+              <div id="langThumb" class="mini-seg-thumb" style="width: 68px;"></div>
+              <button class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setLanguage('zh', 0)" data-lang-idx="0">中文</button>
+              <button class="mini-seg-btn" role="radio" aria-checked="false" onclick="setLanguage('en', 1)" data-lang-idx="1">EN</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="txtSysNotif" class="row-label truncate">Windows 通知权限</span>
+              <button id="btnPermStatus" class="perm-dot-btn" onclick="cyclePermState()" title="点击切换权限正常/异常态预览">
+                <span id="permDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+                <span id="txtConnected">已开启</span>
+              </button>
+            </div>
+            <button id="btnSysSettings" class="ctrl-btn" onclick="onPermAction()">设置</button>
+          </div>
+
+          <div class="row">
+            <span id="txtStartup" class="row-label">开机自启</span>
+            <button id="toggleStartup" class="toggle" role="switch" aria-checked="true" onclick="flipSwitch(this)">
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: 外观（统一右栏栅格 #17、背景透明不降文字对比度 #18、1s 步进 #19） -->
+      <section id="tab1" class="hidden space-y-3 tab-enter">
+        <div class="group">
+          <div class="row">
+            <span id="txtThemeMode" class="row-label">主题模式</span>
+            <div class="mini-seg mini-seg-3" role="radiogroup" aria-label="主题模式" onkeydown="onSegKeydown(event)">
+              <div id="themeThumb" class="mini-seg-thumb" style="width: 62px;"></div>
+              <button id="txtThemeSys" class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setThemeMode('system', 0)" data-theme-idx="0">跟随系统</button>
+              <button id="txtThemeLight" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setThemeMode('light', 1)" data-theme-idx="1">浅色</button>
+              <button id="txtThemeDark" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setThemeMode('dark', 2)" data-theme-idx="2">深色</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <span id="txtCardStyle" class="row-label">卡片样式</span>
+            <div class="mini-seg mini-seg-2" role="radiogroup" aria-label="卡片样式" onkeydown="onSegKeydown(event)">
+              <div id="styleThumb" class="mini-seg-thumb" style="width: 68px; transform: translateX(68px);"></div>
+              <button id="txtSingle" class="mini-seg-btn" role="radio" aria-checked="false" onclick="setCardDensity(true, 0)" data-style-idx="0">单行</button>
+              <button id="txtDouble" class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setCardDensity(false, 1)" data-style-idx="1">双行</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <span id="txtMaxStack" class="row-label">最多显示</span>
+            <div class="mini-seg mini-seg-3-sm" role="radiogroup" aria-label="最多显示" onkeydown="onSegKeydown(event)">
+              <div id="stackThumb" class="mini-seg-thumb" style="width: 45.33px;"></div>
+              <button class="mini-seg-btn active" role="radio" aria-checked="true" onclick="setMaxStack(1, 0)" data-stack-idx="0">1</button>
+              <button class="mini-seg-btn" role="radio" aria-checked="false" onclick="setMaxStack(2, 1)" data-stack-idx="1">2</button>
+              <button class="mini-seg-btn" role="radio" aria-checked="false" onclick="setMaxStack(3, 2)" data-stack-idx="2">3</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="row">
+            <span id="txtWidth" class="row-label">宽度</span>
+            <div class="slider-group">
+              <input id="slWidth" type="range" min="220" max="340" step="2" value="276" class="apple-slider"
+                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+              <span id="outWidth" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">276</span>
+            </div>
+          </div>
+
+          <div class="row">
+            <span id="txtOpacity" class="row-label">背景不透明度</span>
+            <div class="slider-group">
+              <input id="slOpacity" type="range" min="60" max="100" step="1" value="100" class="apple-slider"
+                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+              <span id="outOpacity" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">100%</span>
+            </div>
+          </div>
+
+          <div class="row">
+            <span id="txtDuration" class="row-label">停留时长</span>
+            <div class="slider-group">
+              <input id="slDuration" type="range" min="1" max="8" step="1" value="5" class="apple-slider"
+                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+              <span id="outDuration" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">5s</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 应用（支持展开二级设置 #7、空态 #9、输入校验 #11） -->
+      <section id="tab2" class="hidden space-y-3 tab-enter">
+        <div class="group">
+          <div id="appEmptyState" class="hidden px-3 py-5 text-center space-y-1">
+            <div id="txtEmptyTitle" class="text-[13px] font-medium" style="color: var(--ink-secondary);">尚未添加自定义应用</div>
+            <div id="txtEmptySub" class="text-xs" style="color: var(--ink-tertiary);">系统已接入的应用会自动提醒，可在此补充未接入的软件</div>
+          </div>
+
+          <div id="appSourceList" class="flex flex-col gap-0.5"></div>
+
+          <!-- Inline Add Trigger -->
+          <button id="btnShowAddApp" class="row w-full text-left cursor-pointer" style="border: none;" onclick="toggleAddComposer(true)">
+            <span class="inline-flex items-center gap-2 text-[13.5px] font-medium" style="color: var(--accent);">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="8" y1="3" x2="8" y2="13"/>
+                <line x1="3" y1="8" x2="13" y2="8"/>
+              </svg>
+              <span id="txtAddApp">添加应用</span>
+            </span>
+          </button>
+
+          <!-- Inline Minimalist Custom App Composer -->
+          <div id="addAppComposer" class="hidden px-3 py-2.5 space-y-2">
+            <div class="flex items-center gap-2">
+              <input id="inputAppName" class="apple-input" type="text" placeholder="应用名或进程，如 QQ.exe"
+                     oninput="clearAppError()"
+                     onkeydown="if(event.key==='Enter') addCustomAppFromInput(); if(event.key==='Escape') toggleAddComposer(false);" />
+              <button id="btnConfirmAdd" class="accent-btn" style="height:30px; padding:0 12px;" onclick="addCustomAppFromInput()">添加</button>
+              <button class="ghost-btn" style="height:30px; padding:0 8px;" onclick="toggleAddComposer(false)" aria-label="取消">×</button>
+            </div>
+            <div id="appInputError" class="hidden text-xs px-0.5" style="color: var(--red);"></div>
+            <div id="quickAppChips" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+        </div>
+      </section>
+
+        </div>
+
+        <!-- Minimal Content Footer (#10 恢复外观默认 / #12 测试通知) -->
+        <footer class="flex items-center justify-between gap-2 pt-1">
+          <button id="btnReset" class="ghost-btn hidden" onclick="resetAppearanceDefaults()">恢复外观默认</button>
+          <div class="flex items-center gap-2.5 ml-auto">
+            <span id="footerWhisper" class="text-xs opacity-0 transition-opacity duration-200" style="color: var(--amber);">静音不弹窗</span>
+            <button id="btnSample" class="accent-btn" onclick="handleSampleClick()">测试通知</button>
+          </div>
+        </footer>
+      </div>
+
+    </main>
+
+    <!-- Quit Placeholder (so user can relaunch cleanly after testing Quit #15) -->
+    <div id="quitOverlay" class="hidden flex flex-col items-center gap-3 text-center">
+      <svg class="w-12 h-12 opacity-80" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>
+      <div id="txtQuitState" class="text-sm font-medium" style="color: var(--ink-secondary);">GMsg 已退出</div>
+      <button id="btnRelaunch" class="accent-btn" onclick="relaunchApp()">重新启动</button>
+    </div>
+
+    <!-- Real-Position Floating Notification Stack (#23 aria-live) -->
+    <div id="toastLayer" class="toast-layer pos-br" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- Bottom-Right System Tray Icon with Unread Badge (#2) -->
+    <div id="trayDock" class="tray-dock">
+      <button id="trayBtn" class="tray-btn relative" onclick="onTrayClick(event)" oncontextmenu="onTrayContextMenu(event)" aria-label="GMsg 托盘">
+        <svg class="w-5 h-5 flex-shrink-0" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>
+        <span id="trayStatusDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--green);"></span>
+        <span id="trayBadge" class="tray-badge hidden">0</span>
+      </button>
+    </div>
+
+    <!-- Recent Missed Notifications Popover (#2) -->
+    <div id="recentPopover" class="recent-popover hidden">
+      <div class="flex items-center justify-between px-1 pb-2 mb-1.5" style="border-bottom: 1px solid var(--sidebar-border);">
+        <span id="txtRecentTitle" class="text-xs font-semibold" style="color: var(--ink-heading);">最近通知</span>
+        <div class="flex items-center gap-2">
+          <button id="btnMarkAllRead" class="text-xs cursor-pointer" style="color: var(--accent); background:none; border:none;" onclick="clearRecentMessages()">全部已读</button>
+          <button id="btnRecentOpen" class="text-xs cursor-pointer" style="color: var(--ink-secondary); background:none; border:none;" onclick="restoreFromTray(); closeRecentPopover();">设置</button>
+        </div>
+      </div>
+      <div id="recentList" class="space-y-1 max-h-60 overflow-y-auto"></div>
+    </div>
+
+    <!-- System Tray Context Menu (#15 隐藏改普通色 + 新增红色「退出 GMsg」) -->
+    <div id="trayMenu" class="tray-menu hidden">
+      <button id="trayOpenItem" class="tray-menu-item" onclick="restoreFromTray(); closeTrayMenu();">打开设置</button>
+      <button id="trayMuteItem" class="tray-menu-item" onclick="setMuteMode(state.muteMode ? null : 'untilOff'); closeTrayMenu();">开启静音</button>
+      <button id="traySampleItem" class="tray-menu-item" onclick="handleSampleClick(); closeTrayMenu();">测试通知</button>
+      <button id="trayUpdateItem" class="tray-menu-item" onclick="restoreFromTray(); checkForUpdates(); closeTrayMenu();">检查更新</button>
+      <button id="trayHideItem" class="tray-menu-item" onclick="minimizeToTray(); closeTrayMenu();">隐藏窗口</button>
+      <button id="trayQuitItem" class="tray-menu-item" style="color: var(--red);" onclick="quitApp(); closeTrayMenu();">退出 GMsg</button>
+    </div>
+
+    <!-- Timed Mute Popover Menu (#5) -->
+    <div id="muteMenu" class="pop-menu hidden" role="menu">
+      <button id="muteOpt1h" class="tray-menu-item" role="menuitem" onclick="setMuteMode('1h')">静音 1 小时</button>
+      <button id="muteOptToday" class="tray-menu-item" role="menuitem" onclick="setMuteMode('today')">今天静音</button>
+      <button id="muteOptUntil" class="tray-menu-item" role="menuitem" onclick="setMuteMode('untilOff')">直到我关闭</button>
+      <button id="muteOptResume" class="tray-menu-item hidden" role="menuitem" style="color: var(--accent);" onclick="setMuteMode(null)">恢复通知</button>
+    </div>
+
+    <!-- Toast Right-Click Context Menu (#1) -->
+    <div id="toastCtxMenu" class="pop-menu hidden" role="menu">
+      <button id="ctxMute1h" class="tray-menu-item" role="menuitem" onclick="ctxActionMute1h()">此应用静音 1 小时</button>
+      <button id="ctxBlockApp" class="tray-menu-item" role="menuitem" style="color: var(--red);" onclick="ctxActionBlockApp()">不再提醒此应用</button>
+    </div>
+
+    <!-- Bottom Undo / Jump Action Snackbar (#1 & #4) -->
+    <div id="undoBar" class="undo-bar hidden" role="status">
+      <span id="undoText"></span>
+      <button id="undoActionBtn" class="hidden text-xs font-semibold cursor-pointer" style="color: var(--accent); background:none; border:none;" onclick="undoRemoveApp()">撤销</button>
+    </div>
+
+    <!-- Custom Position Picker Overlay -->
+    <div id="pickerOverlay" class="picker-overlay hidden" onmousemove="movePickerGhost(event)" onclick="confirmCustomPos(event)">
+      <div id="pickerGhost" class="picker-ghost notif-card" style="width: 276px; opacity: 1;">
+        <svg class="w-6 h-6 flex-shrink-0" aria-label="WeChat"><use href="#app-icon-wechat"/></svg>
+        <div class="min-w-0 flex-1">
+          <div id="txtPickerApp" class="text-xs truncate" style="color: var(--ink-secondary);">微信</div>
+          <div id="txtPickerHint" class="text-[13px] font-medium truncate" style="color: var(--ink-heading);">点击确认位置</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

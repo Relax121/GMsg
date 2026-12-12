@@ -1,0 +1,1445 @@
+// GMsg v0.3.0 Interactive UI Prototype — Application Logic
+
+const DEFAULTS = {
+  themeMode: 'system',
+  singleLine: false,
+  maxStack: 1,
+  width: 276,
+  opacity: 100,
+  duration: 5 // UX research optimal default: 5s (peripheral detect + saccade + glance reading)
+};
+
+const I18N = {
+  zh: {
+    title: '通知设置',
+    normal: '正常',
+    muted1h: '静音 1 小时',
+    mutedToday: '今天静音',
+    mutedUntil: '已静音',
+    muteOpt1h: '静音 1 小时',
+    muteOptToday: '今天静音',
+    muteOptUntil: '直到我关闭',
+    muteOptResume: '恢复通知',
+    tab0: '通用',
+    tab1: '外观',
+    tab2: '应用',
+    startup: '开机自启',
+    sysNotif: 'Windows 通知权限',
+    permOn: '已开启',
+    permOff: '未授权',
+    settings: '设置',
+    permEnableBtn: '去开启',
+    position: '显示位置',
+    optBr: '右下角',
+    optTr: '右上角',
+    optBl: '左下角',
+    optTl: '左上角',
+    optCustom: '自定义…',
+    display: '显示屏幕',
+    dispPrimary: '主屏幕',
+    dispCursor: '跟随鼠标',
+    hideBody: '隐藏正文',
+    hiddenPreview: '收到一条新消息',
+    sound: '提示音',
+    soundSys: '跟随系统',
+    soundOff: '关闭',
+    language: '语言',
+    themeMode: '主题模式',
+    themeSys: '跟随系统',
+    themeLight: '浅色',
+    themeDark: '深色',
+    cardStyle: '卡片样式',
+    single: '单行',
+    double: '双行',
+    maxStack: '最多显示',
+    width: '宽度',
+    opacity: '背景不透明度',
+    duration: '停留时长',
+    addApp: '添加应用',
+    addBtn: '添加',
+    addPlaceholder: '应用名或进程，如 QQ.exe',
+    appAdded: '已接入提醒',
+    emptyTitle: '尚未添加自定义应用',
+    emptySub: '系统已接入的应用会自动提醒，可在此补充未接入的软件',
+    errEmpty: '请输入应用名或进程名',
+    errInvalid: '名称不能包含 / \\ : * ? " < > |',
+    errDuplicate: '该应用已在列表中',
+    subHideBody: '隐藏该应用正文',
+    subMute1h: '临时静音 1 小时',
+    subMutedTag: '已静音 1 小时',
+    removeAria: '移除',
+    removedPrefix: '已移除',
+    undo: '撤销',
+    reset: '恢复外观默认',
+    whisperMuted: '静音不弹窗',
+    whisperNoPerm: '请先开启通知权限',
+    sample: '测试通知',
+    recentTitle: '最近通知',
+    recentEmpty: '暂无未读通知',
+    markAllRead: '全部已读',
+    trayOpen: '打开设置',
+    trayMuteOn: '开启静音',
+    trayMuteOff: '恢复通知',
+    trayUpdate: '检查更新',
+    trayHide: '隐藏窗口',
+    trayQuit: '退出 GMsg',
+    quitState: 'GMsg 已退出',
+    relaunch: '重新启动',
+    ctxMute1h: '此应用静音 1 小时',
+    ctxBlockApp: '不再提醒此应用',
+    jumpedTo: '已跳转至',
+    mutedAppMsg: '已静音 1 小时',
+    blockedAppMsg: '已关闭提醒',
+    mergedSuffix: '条新消息',
+    checkingUpdate: '检查中…',
+    updateAvailable: '↑ 更新 v0.4.0',
+    downloading: '下载中',
+    verifying: '校验中…',
+    upToDate: '已是最新',
+    updatedToast: '已更新至 v0.4.0',
+    pickerApp: '微信',
+    pickerHint: '点击确认位置',
+    openedSettings: '已打开 Windows 通知权限设置',
+    permRestored: '通知权限已开启',
+    posUpdated: '位置已更新',
+    posSet: '已设为此位置',
+    resetDone: '已恢复外观默认',
+    liveApp: '微信',
+    liveBody: '下午三点会议室见',
+    demos: [
+      ['wechat', '微信', '下午三点会议室见'],
+      ['wechat', '微信', '📎 Q4-设计终稿.fig'],
+      ['mail', '邮件', '🎉 视觉方案已通过评审'],
+      ['calendar', '日历', '15 分钟后开始产品周会'],
+      ['messages', '企业协作超长应用名称测试', '验证码 482910（5 分钟有效）']
+    ]
+  },
+  en: {
+    title: 'Notifications',
+    normal: 'Active',
+    muted1h: 'Muted 1h',
+    mutedToday: 'Muted Today',
+    mutedUntil: 'Muted',
+    muteOpt1h: 'Mute for 1 Hour',
+    muteOptToday: 'Mute for Today',
+    muteOptUntil: 'Until I Turn Off',
+    muteOptResume: 'Resume Alerts',
+    tab0: 'General',
+    tab1: 'Appearance',
+    tab2: 'Apps',
+    startup: 'Launch at Login',
+    sysNotif: 'Windows Permission',
+    permOn: 'Enabled',
+    permOff: 'Not Allowed',
+    settings: 'Settings',
+    permEnableBtn: 'Enable',
+    position: 'Position',
+    optBr: 'Bottom Right',
+    optTr: 'Top Right',
+    optBl: 'Bottom Left',
+    optTl: 'Top Left',
+    optCustom: 'Custom…',
+    display: 'Display',
+    dispPrimary: 'Primary',
+    dispCursor: 'Follow Cursor',
+    hideBody: 'Hide Preview',
+    hiddenPreview: 'New message',
+    sound: 'Sound',
+    soundSys: 'System',
+    soundOff: 'Off',
+    language: 'Language',
+    themeMode: 'Theme',
+    themeSys: 'Auto',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    cardStyle: 'Layout',
+    single: '1-Line',
+    double: '2-Line',
+    maxStack: 'Max Alerts',
+    width: 'Width',
+    opacity: 'Bg Opacity',
+    duration: 'Duration',
+    addApp: 'Add App',
+    addBtn: 'Add',
+    addPlaceholder: 'App name or .exe (e.g. QQ.exe)',
+    appAdded: 'Alert source added',
+    emptyTitle: 'No custom apps yet',
+    emptySub: 'System alerts work automatically; add unhooked desktop apps here',
+    errEmpty: 'Enter an app or process name',
+    errInvalid: 'Cannot contain / \\ : * ? " < > |',
+    errDuplicate: 'This app is already in the list',
+    subHideBody: 'Hide preview for this app',
+    subMute1h: 'Mute for 1 hour',
+    subMutedTag: 'Muted 1h',
+    removeAria: 'Remove',
+    removedPrefix: 'Removed',
+    undo: 'Undo',
+    reset: 'Reset Appearance',
+    whisperMuted: 'Alerts Paused',
+    whisperNoPerm: 'Enable Windows permission first',
+    sample: 'Test Alert',
+    recentTitle: 'Recent Alerts',
+    recentEmpty: 'No unread alerts',
+    markAllRead: 'Clear All',
+    trayOpen: 'Open Settings',
+    trayMuteOn: 'Mute Alerts',
+    trayMuteOff: 'Resume Alerts',
+    trayUpdate: 'Check for Updates',
+    trayHide: 'Hide Window',
+    trayQuit: 'Quit GMsg',
+    quitState: 'GMsg is closed',
+    relaunch: 'Relaunch',
+    ctxMute1h: 'Mute App for 1h',
+    ctxBlockApp: 'Stop Alerts from App',
+    jumpedTo: 'Switched to',
+    mutedAppMsg: 'muted for 1h',
+    blockedAppMsg: 'alerts disabled',
+    mergedSuffix: 'new messages',
+    checkingUpdate: 'Checking…',
+    updateAvailable: '↑ Update v0.4.0',
+    downloading: 'Downloading',
+    verifying: 'Verifying…',
+    upToDate: 'Up to date',
+    updatedToast: 'Updated to v0.4.0',
+    pickerApp: 'WeChat',
+    pickerHint: 'Click to place',
+    openedSettings: 'Windows notification settings opened',
+    permRestored: 'Notification permission enabled',
+    posUpdated: 'Position updated',
+    posSet: 'Custom position saved',
+    resetDone: 'Appearance defaults restored',
+    liveApp: 'WeChat',
+    liveBody: 'Meeting at 3 PM in Room B',
+    demos: [
+      ['wechat', 'WeChat', 'Meeting at 3 PM in Room B'],
+      ['wechat', 'WeChat', '📎 Q4-Final-Spec.fig'],
+      ['mail', 'Mail', '🎉 Visual design approved'],
+      ['calendar', 'Calendar', 'Product sync in 15 minutes'],
+      ['messages', 'Very Long Enterprise Workspace App', 'Code 482910 (5 min)']
+    ]
+  }
+};
+
+const state = {
+  lang: 'zh',
+  themeMode: DEFAULTS.themeMode,
+  isDark: false,
+  tab: 0,
+  minimized: false,
+  quit: false,
+  muteMode: null, // null | '1h' | 'today' | 'untilOff'
+  permGranted: true,
+  soundMode: 'system', // 'system' | 'off'
+  singleLine: DEFAULTS.singleLine,
+  maxStack: DEFAULTS.maxStack,
+  displayTarget: 'primary',
+  hideBody: false,
+  position: 'br',
+  customCoords: { x: 24, y: 24 },
+  toasts: [],
+  recentMessages: [],
+  seq: 0,
+  livePreviewToastId: null,
+  expandedAppId: null,
+  lastRemovedApp: null,
+  ctxToastItem: null,
+  appMutedUntil: {}, // { iconKey: timestamp }
+  blockedApps: new Set(),
+  customApps: [
+    { id: 'wechat', zh: '微信', en: 'WeChat', proc: 'WeChat.exe', enabled: true, hideBody: false }
+  ],
+  version: 'v0.3.0',
+  updateStage: 'idle',
+  downloadPct: 0
+};
+
+const PRESET_APPS = [
+  { id: 'qq', zh: 'QQ', en: 'QQ', proc: 'QQ.exe' },
+  { id: 'telegram', zh: 'Telegram', en: 'Telegram', proc: 'Telegram.exe' },
+  { id: 'feishu', zh: '飞书', en: 'Lark', proc: 'Feishu.exe' },
+  { id: 'dingtalk', zh: '钉钉', en: 'DingTalk', proc: 'DingTalk.exe' },
+  { id: 'discord', zh: 'Discord', en: 'Discord', proc: 'Discord.exe' }
+];
+
+function t(key) {
+  return I18N[state.lang][key];
+}
+
+function setLanguage(lang, idx) {
+  state.lang = lang;
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('langThumb').style.transform = `translateX(${idx * 68}px)`;
+  document.querySelectorAll('[data-lang-idx]').forEach(b => {
+    const active = Number(b.dataset.langIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  applyLanguage();
+}
+
+/* Arrow-key accessibility for all role="radiogroup" segmented controls (#21) */
+function onSegKeydown(e) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const group = e.currentTarget;
+  const btns = Array.from(group.querySelectorAll('[role="radio"]'));
+  const cur = btns.indexOf(document.activeElement);
+  if (cur === -1) return;
+  e.preventDefault();
+  const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
+  btns[next].focus();
+  btns[next].click();
+}
+
+function applyLanguage() {
+  const map = {
+    txtTitle: 'title',
+    txtTab0: 'tab0',
+    txtTab1: 'tab1',
+    txtTab2: 'tab2',
+    txtStartup: 'startup',
+    txtSysNotif: 'sysNotif',
+    txtPosition: 'position',
+    optBr: 'optBr',
+    optTr: 'optTr',
+    optBl: 'optBl',
+    optTl: 'optTl',
+    optCustom: 'optCustom',
+    txtDisplay: 'display',
+    txtDispPrimary: 'dispPrimary',
+    txtDispCursor: 'dispCursor',
+    txtHideBody: 'hideBody',
+    txtSound: 'sound',
+    txtSoundSys: 'soundSys',
+    txtSoundOff: 'soundOff',
+    txtLanguage: 'language',
+    txtThemeMode: 'themeMode',
+    txtThemeSys: 'themeSys',
+    txtThemeLight: 'themeLight',
+    txtThemeDark: 'themeDark',
+    txtCardStyle: 'cardStyle',
+    txtSingle: 'single',
+    txtDouble: 'double',
+    txtMaxStack: 'maxStack',
+    txtWidth: 'width',
+    txtOpacity: 'opacity',
+    txtDuration: 'duration',
+    txtAddApp: 'addApp',
+    btnConfirmAdd: 'addBtn',
+    txtEmptyTitle: 'emptyTitle',
+    txtEmptySub: 'emptySub',
+    btnReset: 'reset',
+    btnSample: 'sample',
+    txtRecentTitle: 'recentTitle',
+    btnMarkAllRead: 'markAllRead',
+    btnRecentOpen: 'settings',
+    trayOpenItem: 'trayOpen',
+    traySampleItem: 'sample',
+    trayUpdateItem: 'trayUpdate',
+    trayHideItem: 'trayHide',
+    trayQuitItem: 'trayQuit',
+    txtQuitState: 'quitState',
+    btnRelaunch: 'relaunch',
+    muteOpt1h: 'muteOpt1h',
+    muteOptToday: 'muteOptToday',
+    muteOptUntil: 'muteOptUntil',
+    muteOptResume: 'muteOptResume',
+    ctxMute1h: 'ctxMute1h',
+    ctxBlockApp: 'ctxBlockApp',
+    undoActionBtn: 'undo',
+    txtPickerApp: 'pickerApp',
+    txtPickerHint: 'pickerHint'
+  };
+  Object.entries(map).forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = t(key);
+  });
+  const input = document.getElementById('inputAppName');
+  if (input) input.placeholder = t('addPlaceholder');
+  syncSectionTitle();
+  syncPermUI();
+  renderAppSources();
+  renderRecentList();
+  renderUpdateBtn();
+  syncMuteUI();
+}
+
+function syncSectionTitle() {
+  const el = document.getElementById('txtSectionTitle');
+  if (el) el.textContent = t('tab' + state.tab);
+}
+
+// ---------- Lightweight Self-Update (GitHub Releases latest.json + SHA-256) ----------
+let updateTimer = null;
+
+function renderUpdateBtn() {
+  const btn = document.getElementById('btnUpdate');
+  if (!btn) return;
+  const s = state.updateStage;
+  btn.classList.toggle('has-update', s === 'available' || s === 'downloading' || s === 'verifying');
+  if (s === 'idle') btn.textContent = state.version;
+  else if (s === 'checking') btn.textContent = t('checkingUpdate');
+  else if (s === 'available') btn.textContent = t('updateAvailable');
+  else if (s === 'downloading') btn.textContent = `${t('downloading')} ${state.downloadPct}%`;
+  else if (s === 'verifying') btn.textContent = t('verifying');
+  else if (s === 'latest') btn.textContent = t('upToDate');
+}
+
+function onUpdateBtnClick() {
+  if (state.updateStage === 'idle') {
+    checkForUpdates();
+  } else if (state.updateStage === 'available') {
+    startSelfUpdate();
+  }
+}
+
+function checkForUpdates() {
+  if (state.updateStage === 'checking' || state.updateStage === 'downloading' || state.updateStage === 'verifying') return;
+  clearTimeout(updateTimer);
+  state.updateStage = 'checking';
+  renderUpdateBtn();
+  updateTimer = setTimeout(() => {
+    if (state.version === 'v0.3.0') {
+      state.updateStage = 'available';
+      renderUpdateBtn();
+    } else {
+      state.updateStage = 'latest';
+      renderUpdateBtn();
+      updateTimer = setTimeout(() => {
+        state.updateStage = 'idle';
+        renderUpdateBtn();
+      }, 1500);
+    }
+  }, 650);
+}
+
+function startSelfUpdate() {
+  state.updateStage = 'downloading';
+  state.downloadPct = 0;
+  renderUpdateBtn();
+  const iv = setInterval(() => {
+    state.downloadPct = Math.min(100, state.downloadPct + 20);
+    renderUpdateBtn();
+    if (state.downloadPct >= 100) {
+      clearInterval(iv);
+      state.updateStage = 'verifying';
+      renderUpdateBtn();
+      setTimeout(() => {
+        const win = document.getElementById('gmsgWindow');
+        win.classList.remove('win-restarting');
+        void win.offsetWidth;
+        win.classList.add('win-restarting');
+        state.version = 'v0.4.0';
+        state.updateStage = 'idle';
+        renderUpdateBtn();
+        if (!isSuppressed()) spawnToast(t('updatedToast'), 'GMsg');
+      }, 480);
+    }
+  }, 150);
+}
+
+function resetDemoVersion(e) {
+  e.preventDefault();
+  state.version = 'v0.3.0';
+  state.updateStage = 'idle';
+  renderUpdateBtn();
+}
+
+// ---------- Authentic Per-App Vector Icons ----------
+const KNOWN_APP_ICONS = new Set(['wechat', 'mail', 'calendar', 'messages', 'qq', 'telegram', 'feishu', 'dingtalk', 'discord']);
+const FALLBACK_COLORS = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5856D6', '#00C7BE'];
+
+function resolveIconKey(nameOrKey) {
+  const s = String(nameOrKey || '').toLowerCase();
+  if (s === 'gmsg') return 'gmsg';
+  if (KNOWN_APP_ICONS.has(s)) return s;
+  if (s.includes('微信') || s.includes('wechat')) return 'wechat';
+  if (s.includes('邮件') || s.includes('mail')) return 'mail';
+  if (s.includes('日历') || s.includes('calendar')) return 'calendar';
+  if (s.includes('信息') || s.includes('message')) return 'messages';
+  if (s.includes('qq')) return 'qq';
+  if (s.includes('telegram')) return 'telegram';
+  if (s.includes('飞书') || s.includes('lark') || s.includes('feishu')) return 'feishu';
+  if (s.includes('钉钉') || s.includes('dingtalk')) return 'dingtalk';
+  if (s.includes('discord')) return 'discord';
+  return 'custom';
+}
+
+function renderAppIconMarkup(iconKey, displayName, sizeClass = 'w-6 h-6') {
+  const key = resolveIconKey(iconKey || displayName);
+  if (key === 'gmsg') {
+    return `<svg class="${sizeClass} flex-shrink-0" aria-label="GMsg"><use href="#gmsg-owl-logo"/></svg>`;
+  }
+  if (KNOWN_APP_ICONS.has(key)) {
+    return `<svg class="${sizeClass} flex-shrink-0" aria-label="${displayName}"><use href="#app-icon-${key}"/></svg>`;
+  }
+  const ch = (displayName || 'A').trim().charAt(0).toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < ch.length; i++) hash = (hash * 31 + ch.charCodeAt(i)) % FALLBACK_COLORS.length;
+  const bg = FALLBACK_COLORS[Math.abs(hash) % FALLBACK_COLORS.length];
+  return `<span class="${sizeClass} rounded-[6px] flex items-center justify-center text-white text-xs font-semibold flex-shrink-0" style="background:${bg};">${ch}</span>`;
+}
+
+// ---------- Custom Apps (Secondary Settings #7, Empty State #9, Validation #11, Undo #4, i18n ARIA #24) ----------
+function getAppDisplayName(app) {
+  return state.lang === 'zh' ? (app.zh || app.name) : (app.en || app.name);
+}
+
+function isAppMutedNow(iconKey) {
+  return (state.appMutedUntil[iconKey] || 0) > Date.now();
+}
+
+function renderAppSources() {
+  const list = document.getElementById('appSourceList');
+  const empty = document.getElementById('appEmptyState');
+  list.innerHTML = '';
+  empty.classList.toggle('hidden', state.customApps.length > 0);
+
+  state.customApps.forEach(app => {
+    const key = resolveIconKey(app.id) !== 'custom' ? resolveIconKey(app.id) : app.id;
+    const label = getAppDisplayName(app);
+    const expanded = state.expandedAppId === app.id;
+    const muted1h = isAppMutedNow(key);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'rounded-[9px] overflow-hidden';
+
+    const row = document.createElement('div');
+    row.className = 'row cursor-pointer';
+    row.onclick = (e) => {
+      if (e.target.closest('button')) return;
+      state.expandedAppId = expanded ? null : app.id;
+      renderAppSources();
+    };
+
+    row.innerHTML = `
+      <div class="flex items-center gap-2.5 min-w-0">
+        ${renderAppIconMarkup(app.id, label, 'w-5 h-5')}
+        <span class="row-label truncate">${label}</span>
+        ${app.proc ? `<span class="text-xs truncate" style="color: var(--ink-tertiary);">${app.proc}</span>` : ''}
+        ${muted1h ? `<span class="text-[11px] px-1.5 py-0.5 rounded-full" style="background:var(--amber-tint);color:var(--amber);">${t('subMutedTag')}</span>` : ''}
+      </div>
+      <div class="flex items-center gap-3">
+        <button class="row-remove" aria-label="${t('removeAria')} ${label}" onclick="removeCustomApp('${app.id}')">×</button>
+        <button class="toggle" role="switch" aria-checked="${app.enabled}" onclick="toggleCustomApp('${app.id}', this)">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+    `;
+    wrap.appendChild(row);
+
+    const sub = document.createElement('div');
+    sub.className = 'app-sub' + (expanded ? '' : ' hidden');
+    sub.innerHTML = `
+      <div class="app-sub-row">
+        <span>${t('subHideBody')}</span>
+        <button class="toggle" style="transform:scale(0.86);transform-origin:right center;" role="switch" aria-checked="${!!app.hideBody}" onclick="toggleAppHideBody('${app.id}', this)">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+      <div class="app-sub-row">
+        <span>${t('subMute1h')}</span>
+        <button class="toggle" style="transform:scale(0.86);transform-origin:right center;" role="switch" aria-checked="${muted1h}" onclick="toggleAppMute1h('${key}', this)">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+    `;
+    wrap.appendChild(sub);
+    list.appendChild(wrap);
+  });
+
+  const chips = document.getElementById('quickAppChips');
+  chips.innerHTML = '';
+  const existingIds = new Set(state.customApps.map(a => a.id));
+  PRESET_APPS.filter(p => !existingIds.has(p.id)).forEach(p => {
+    const btn = document.createElement('button');
+    btn.className = 'quick-chip';
+    btn.textContent = '+ ' + getAppDisplayName(p);
+    btn.onclick = () => addPresetApp(p);
+    chips.appendChild(btn);
+  });
+}
+
+function toggleAppHideBody(id, btn) {
+  const target = state.customApps.find(a => a.id === id);
+  if (!target) return;
+  target.hideBody = !target.hideBody;
+  btn.setAttribute('aria-checked', String(target.hideBody));
+}
+
+function toggleAppMute1h(iconKey, btn) {
+  if (isAppMutedNow(iconKey)) {
+    delete state.appMutedUntil[iconKey];
+  } else {
+    state.appMutedUntil[iconKey] = Date.now() + 3600 * 1000;
+  }
+  renderAppSources();
+}
+
+function clearAppError() {
+  const err = document.getElementById('appInputError');
+  if (err) { err.textContent = ''; err.classList.add('hidden'); }
+}
+
+function showAppError(msg) {
+  const err = document.getElementById('appInputError');
+  if (err) { err.textContent = msg; err.classList.remove('hidden'); }
+}
+
+function toggleAddComposer(show) {
+  document.getElementById('btnShowAddApp').classList.toggle('hidden', show);
+  document.getElementById('addAppComposer').classList.toggle('hidden', !show);
+  clearAppError();
+  if (show) {
+    const input = document.getElementById('inputAppName');
+    input.value = '';
+    setTimeout(() => input.focus(), 20);
+  }
+}
+
+function addPresetApp(preset) {
+  if (state.customApps.some(a => a.id === preset.id)) return;
+  state.customApps.push({ ...preset, enabled: true, hideBody: false });
+  renderAppSources();
+  toggleAddComposer(false);
+  if (!isSuppressed()) spawnToast(t('appAdded'), getAppDisplayName(preset), preset.id);
+}
+
+function addCustomAppFromInput() {
+  const input = document.getElementById('inputAppName');
+  const raw = input.value.trim();
+  if (!raw) {
+    showAppError(t('errEmpty'));
+    input.focus();
+    return;
+  }
+  if (/[\\/:*?"<>|]/.test(raw) || raw === '.exe') {
+    showAppError(t('errInvalid'));
+    input.focus();
+    return;
+  }
+  const isExe = /\.exe$/i.test(raw);
+  const displayName = isExe ? raw.replace(/\.exe$/i, '').trim() : raw;
+  if (!displayName) {
+    showAppError(t('errEmpty'));
+    return;
+  }
+  const proc = isExe ? raw : `${displayName}.exe`;
+  const dup = state.customApps.some(a =>
+    a.proc.toLowerCase() === proc.toLowerCase() ||
+    (a.zh && a.zh.toLowerCase() === displayName.toLowerCase()) ||
+    (a.en && a.en.toLowerCase() === displayName.toLowerCase())
+  );
+  if (dup) {
+    showAppError(t('errDuplicate'));
+    input.focus();
+    return;
+  }
+  clearAppError();
+  const id = 'app-' + Date.now();
+  state.customApps.push({ id, zh: displayName, en: displayName, proc, enabled: true, hideBody: false });
+  renderAppSources();
+  toggleAddComposer(false);
+  if (!isSuppressed()) spawnToast(t('appAdded'), displayName, displayName);
+}
+
+function toggleCustomApp(id, btn) {
+  const target = state.customApps.find(a => a.id === id);
+  if (!target) return;
+  target.enabled = !target.enabled;
+  btn.setAttribute('aria-checked', String(target.enabled));
+  const key = resolveIconKey(target.id);
+  if (target.enabled) state.blockedApps.delete(key);
+}
+
+let snackbarTimer = null;
+function showSnackbar(text, showUndo = false) {
+  const bar = document.getElementById('undoBar');
+  document.getElementById('undoText').textContent = text;
+  const undoBtn = document.getElementById('undoActionBtn');
+  undoBtn.classList.toggle('hidden', !showUndo);
+  undoBtn.textContent = t('undo');
+  bar.classList.remove('hidden');
+  clearTimeout(snackbarTimer);
+  snackbarTimer = setTimeout(() => {
+    bar.classList.add('hidden');
+    if (showUndo) state.lastRemovedApp = null;
+  }, showUndo ? 5000 : 2200);
+}
+
+function removeCustomApp(id) {
+  const idx = state.customApps.findIndex(a => a.id === id);
+  if (idx === -1) return;
+  const [removed] = state.customApps.splice(idx, 1);
+  if (state.expandedAppId === id) state.expandedAppId = null;
+  state.lastRemovedApp = { app: removed, idx };
+  renderAppSources();
+  showSnackbar(`${t('removedPrefix')} ${getAppDisplayName(removed)}`, true);
+}
+
+function undoRemoveApp() {
+  if (!state.lastRemovedApp) return;
+  const { app, idx } = state.lastRemovedApp;
+  state.customApps.splice(Math.min(idx, state.customApps.length), 0, app);
+  state.lastRemovedApp = null;
+  document.getElementById('undoBar').classList.add('hidden');
+  renderAppSources();
+}
+
+const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: false };
+
+function isSuppressed() {
+  return !!state.muteMode || !state.permGranted;
+}
+
+// ---------- Permission Abnormal State (#3 & #14) ----------
+function cyclePermState() {
+  state.permGranted = !state.permGranted;
+  syncPermUI();
+  syncMuteUI();
+  if (!state.permGranted) clearToasts();
+}
+
+function onPermAction() {
+  if (!state.permGranted) {
+    state.permGranted = true;
+    syncPermUI();
+    syncMuteUI();
+    spawnToast(t('permRestored'), 'GMsg', 'gmsg');
+  } else {
+    spawnToast(t('openedSettings'), 'GMsg', 'gmsg');
+  }
+}
+
+function syncPermUI() {
+  const dot = document.getElementById('permDot');
+  const txt = document.getElementById('txtConnected');
+  const btn = document.getElementById('btnSysSettings');
+  if (!dot || !txt || !btn) return;
+  if (state.permGranted) {
+    dot.style.background = 'var(--green)';
+    txt.textContent = t('permOn');
+    txt.style.color = 'var(--ink-secondary)';
+    btn.className = 'ctrl-btn';
+    btn.textContent = t('settings');
+  } else {
+    dot.style.background = 'var(--red)';
+    txt.textContent = t('permOff');
+    txt.style.color = 'var(--red)';
+    btn.className = 'accent-btn';
+    btn.style.height = '28px';
+    btn.style.padding = '0 12px';
+    btn.textContent = t('permEnableBtn');
+  }
+}
+
+// ---------- Sound Mode (#8) ----------
+function setSoundMode(mode, idx) {
+  state.soundMode = mode;
+  document.getElementById('soundThumb').style.transform = `translateX(${idx * 68}px)`;
+  document.querySelectorAll('[data-sound-idx]').forEach(b => {
+    const active = Number(b.dataset.soundIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+}
+
+// ---------- Theme Mode (System / Light / Dark) ----------
+function setThemeMode(mode, idx) {
+  state.themeMode = mode;
+  document.getElementById('themeThumb').style.transform = `translateX(${idx * 62}px)`;
+  document.querySelectorAll('[data-theme-idx]').forEach(b => {
+    const active = Number(b.dataset.themeIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  applyResolvedTheme();
+}
+
+function applyResolvedTheme() {
+  state.isDark = state.themeMode === 'dark' || (state.themeMode === 'system' && mediaDark.matches);
+  const app = document.getElementById('app');
+  app.classList.toggle('apple-dark', state.isDark);
+  app.classList.toggle('apple-light', !state.isDark);
+  paintSliders();
+}
+
+if (mediaDark.addEventListener) {
+  mediaDark.addEventListener('change', () => {
+    if (state.themeMode === 'system') applyResolvedTheme();
+  });
+}
+
+// ---------- Tabs (Vertical Sidebar) ----------
+function switchTab(idx) {
+  state.tab = idx;
+  const thumb = document.getElementById('navThumb');
+  if (thumb) thumb.style.transform = `translateY(${idx * 38}px)`;
+  document.querySelectorAll('.nav-item').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.tab) === idx);
+  });
+  [0, 1, 2].forEach(i => {
+    const sec = document.getElementById('tab' + i);
+    sec.classList.toggle('hidden', i !== idx);
+    if (i === idx) {
+      sec.classList.remove('tab-enter');
+      void sec.offsetWidth;
+      sec.classList.add('tab-enter');
+    }
+  });
+  syncSectionTitle();
+  document.getElementById('btnReset').classList.toggle('hidden', idx !== 1);
+}
+
+// ---------- Global Timed Mute Menu (#5) ----------
+function toggleMuteMenu(e) {
+  e.stopPropagation();
+  const menu = document.getElementById('muteMenu');
+  const pill = document.getElementById('mutePill');
+  const open = menu.classList.contains('hidden');
+  closeAllPopovers();
+  if (!open) return;
+  const rect = pill.getBoundingClientRect();
+  menu.style.left = Math.min(rect.left, window.innerWidth - 180) + 'px';
+  menu.style.top = (rect.bottom + 6) + 'px';
+  menu.classList.remove('hidden');
+  pill.setAttribute('aria-expanded', 'true');
+}
+
+function setMuteMode(mode) {
+  state.muteMode = mode;
+  document.getElementById('muteMenu').classList.add('hidden');
+  document.getElementById('mutePill').setAttribute('aria-expanded', 'false');
+  syncMuteUI();
+  if (isSuppressed()) clearToasts();
+}
+
+function syncMuteUI() {
+  const pill = document.getElementById('mutePill');
+  const dot = document.getElementById('muteDot');
+  const txt = document.getElementById('muteText');
+  const trayDot = document.getElementById('trayStatusDot');
+  const trayMuteItem = document.getElementById('trayMuteItem');
+  const sampleBtn = document.getElementById('btnSample');
+  const resumeOpt = document.getElementById('muteOptResume');
+
+  const muted = !!state.muteMode;
+  const suppressed = isSuppressed();
+  pill.classList.toggle('is-muted', muted);
+  dot.style.background = muted ? 'var(--amber)' : (!state.permGranted ? 'var(--red)' : 'var(--green)');
+  if (state.muteMode === '1h') txt.textContent = t('muted1h');
+  else if (state.muteMode === 'today') txt.textContent = t('mutedToday');
+  else if (state.muteMode === 'untilOff') txt.textContent = t('mutedUntil');
+  else txt.textContent = state.permGranted ? t('normal') : t('permOff');
+
+  if (resumeOpt) resumeOpt.classList.toggle('hidden', !muted);
+  trayDot.style.background = suppressed ? (muted ? 'var(--amber)' : 'var(--red)') : 'var(--green)';
+  trayMuteItem.textContent = muted ? t('trayMuteOff') : t('trayMuteOn');
+  sampleBtn.classList.toggle('is-suppressed', suppressed);
+}
+
+function flipSwitch(btn) {
+  const on = btn.getAttribute('aria-checked') !== 'true';
+  btn.setAttribute('aria-checked', String(on));
+}
+
+// ---------- Position & Custom Picker ----------
+function onPosChange() {
+  state.position = document.getElementById('posSelect').value;
+  applyToastPosition();
+  if (state.position === 'custom') {
+    startPositionPicker();
+  } else if (!isSuppressed()) {
+    showLiveAdjustmentToast(t('posUpdated'));
+  }
+}
+
+function applyToastPosition() {
+  const layer = document.getElementById('toastLayer');
+  layer.className = 'toast-layer pos-' + state.position;
+  if (state.position === 'custom') {
+    layer.style.left = state.customCoords.x + 'px';
+    layer.style.top = state.customCoords.y + 'px';
+    layer.style.right = 'auto';
+    layer.style.bottom = 'auto';
+  } else {
+    layer.style.left = '';
+    layer.style.top = '';
+    layer.style.right = '';
+    layer.style.bottom = '';
+  }
+}
+
+function startPositionPicker() {
+  const overlay = document.getElementById('pickerOverlay');
+  const ghost = document.getElementById('pickerGhost');
+  ghost.style.width = document.getElementById('slWidth').value + 'px';
+  ghost.style.setProperty('--card-bg-alpha', (Number(document.getElementById('slOpacity').value) / 100).toFixed(2));
+  overlay.classList.remove('hidden');
+}
+
+function movePickerGhost(e) {
+  const ghost = document.getElementById('pickerGhost');
+  ghost.style.left = e.clientX + 'px';
+  ghost.style.top = e.clientY + 'px';
+}
+
+function confirmCustomPos(e) {
+  const w = Number(document.getElementById('slWidth').value);
+  state.customCoords = {
+    x: Math.max(12, Math.min(window.innerWidth - w - 12, e.clientX - w / 2)),
+    y: Math.max(12, Math.min(window.innerHeight - 68, e.clientY - 26))
+  };
+  document.getElementById('pickerOverlay').classList.add('hidden');
+  applyToastPosition();
+  if (!isSuppressed()) showLiveAdjustmentToast(t('posSet'));
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    document.getElementById('pickerOverlay').classList.add('hidden');
+    closeAllPopovers();
+  }
+});
+
+function setDisplayTarget(target, idx) {
+  state.displayTarget = target;
+  document.getElementById('displayThumb').style.transform = `translateX(${idx * 68}px)`;
+  document.querySelectorAll('[data-display-idx]').forEach(b => {
+    const active = Number(b.dataset.displayIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+}
+
+function onHideBodyToggle(btn) {
+  flipSwitch(btn);
+  state.hideBody = btn.getAttribute('aria-checked') === 'true';
+  state.toasts.forEach(item => {
+    if (!item.isSystem) {
+      const bodyEl = item.el.querySelector('.toast-body');
+      if (bodyEl) bodyEl.textContent = shouldHideBody(item.iconKey) ? t('hiddenPreview') : item.displayRaw;
+    }
+  });
+  if (!isSuppressed() && state.toasts.length === 0) {
+    spawnToast(t('liveBody'), t('liveApp'), 'wechat');
+  }
+}
+
+function setMaxStack(count, idx) {
+  state.maxStack = count;
+  document.getElementById('stackThumb').style.transform = `translateX(${idx * 45.33}px)`;
+  document.querySelectorAll('[data-stack-idx]').forEach(b => {
+    const active = Number(b.dataset.stackIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  while (state.toasts.length > state.maxStack) {
+    removeToast(state.toasts[0].id, true);
+  }
+}
+
+// ---------- Appearance Controls (Live at Real Popup Position, Background-Only Opacity #18) ----------
+function setCardDensity(single, idx) {
+  state.singleLine = single;
+  document.getElementById('styleThumb').style.transform = `translateX(${idx * 68}px)`;
+  document.querySelectorAll('[data-style-idx]').forEach(b => {
+    const active = Number(b.dataset.styleIdx) === idx;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  state.toasts.forEach(t => {
+    const sub = t.el.querySelector('.toast-sub');
+    if (sub) sub.classList.toggle('hidden', single);
+  });
+  if (!isSuppressed()) showLiveAdjustmentToast();
+}
+
+function paintSliders() {
+  const w = Number(document.getElementById('slWidth').value);
+  const op = Number(document.getElementById('slOpacity').value);
+  const dur = Number(document.getElementById('slDuration').value);
+
+  document.getElementById('outWidth').textContent = w;
+  document.getElementById('outOpacity').textContent = op + '%';
+  document.getElementById('outDuration').textContent = dur + 's';
+
+  const fill = state.isDark ? '#0A84FF' : '#007AFF';
+  const rest = state.isDark ? '#39393D' : '#D1D1D6';
+  [
+    ['slWidth', 220, 340, w],
+    ['slOpacity', 60, 100, op],
+    ['slDuration', 1, 8, dur]
+  ].forEach(([id, min, max, val]) => {
+    const pct = ((val - min) / (max - min)) * 100;
+    document.getElementById(id).style.background =
+      `linear-gradient(to right, ${fill} 0%, ${fill} ${pct}%, ${rest} ${pct}%, ${rest} 100%)`;
+  });
+}
+
+function onSliderInput() {
+  paintSliders();
+  const w = Number(document.getElementById('slWidth').value);
+  const op = Number(document.getElementById('slOpacity').value) / 100;
+  const durMs = Number(document.getElementById('slDuration').value) * 1000;
+
+  if (!isSuppressed()) {
+    const liveToast = ensureLiveAdjustmentToast();
+    if (liveToast) {
+      liveToast.editing = true;
+      liveToast.remaining = durMs;
+    }
+  }
+
+  state.toasts.forEach(t => {
+    t.el.style.width = w + 'px';
+    t.el.style.setProperty('--card-bg-alpha', op.toFixed(2));
+  });
+}
+
+function onSliderCommit() {
+  const durMs = Number(document.getElementById('slDuration').value) * 1000;
+  state.toasts.forEach(t => {
+    if (t.editing) {
+      t.editing = false;
+      t.remaining = durMs;
+    }
+  });
+}
+
+function resetAppearanceDefaults() {
+  setThemeMode(DEFAULTS.themeMode, 0);
+  setCardDensity(DEFAULTS.singleLine, 1);
+  setMaxStack(DEFAULTS.maxStack, 0);
+  document.getElementById('slWidth').value = DEFAULTS.width;
+  document.getElementById('slOpacity').value = DEFAULTS.opacity;
+  document.getElementById('slDuration').value = DEFAULTS.duration;
+  paintSliders();
+  state.toasts.forEach(t => {
+    t.el.style.width = DEFAULTS.width + 'px';
+    t.el.style.setProperty('--card-bg-alpha', (DEFAULTS.opacity / 100).toFixed(2));
+  });
+  if (!isSuppressed()) showLiveAdjustmentToast(t('resetDone'), 'GMsg', 'gmsg');
+}
+
+function syncToastYield() {
+  const layer = document.getElementById('toastLayer');
+  if (!layer) return;
+  const trayOpen = !document.getElementById('trayMenu').classList.contains('hidden');
+  const recentOpen = !document.getElementById('recentPopover').classList.contains('hidden');
+  layer.classList.toggle('is-yielding', trayOpen || recentOpen);
+}
+
+// ---------- Minimize, Tray Recent Messages (#2), Quit & Relaunch (#15) ----------
+function closeAllPopovers() {
+  document.getElementById('trayMenu').classList.add('hidden');
+  document.getElementById('recentPopover').classList.add('hidden');
+  document.getElementById('muteMenu').classList.add('hidden');
+  document.getElementById('toastCtxMenu').classList.add('hidden');
+  document.getElementById('mutePill').setAttribute('aria-expanded', 'false');
+  syncToastYield();
+}
+
+function minimizeToTray() {
+  state.minimized = true;
+  document.getElementById('gmsgWindow').classList.add('is-minimized');
+}
+
+function restoreFromTray() {
+  if (state.quit) relaunchApp();
+  state.minimized = false;
+  document.getElementById('gmsgWindow').classList.remove('is-minimized');
+}
+
+function quitApp() {
+  state.quit = true;
+  clearToasts();
+  closeAllPopovers();
+  document.getElementById('gmsgWindow').classList.add('hidden');
+  document.getElementById('trayDock').classList.add('hidden');
+  document.getElementById('quitOverlay').classList.remove('hidden');
+}
+
+function relaunchApp() {
+  state.quit = false;
+  state.minimized = false;
+  document.getElementById('quitOverlay').classList.add('hidden');
+  document.getElementById('gmsgWindow').classList.remove('hidden', 'is-minimized');
+  document.getElementById('trayDock').classList.remove('hidden');
+}
+
+function onTrayClick(e) {
+  e.stopPropagation();
+  const pop = document.getElementById('recentPopover');
+  const willOpen = pop.classList.contains('hidden');
+  closeAllPopovers();
+  if (state.recentMessages.length === 0 && state.minimized) {
+    restoreFromTray();
+    return;
+  }
+  if (willOpen) {
+    renderRecentList();
+    pop.classList.remove('hidden');
+    syncToastYield();
+  }
+}
+
+function closeRecentPopover() {
+  document.getElementById('recentPopover').classList.add('hidden');
+  syncToastYield();
+}
+
+function onTrayContextMenu(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const menu = document.getElementById('trayMenu');
+  const willOpen = menu.classList.contains('hidden');
+  closeAllPopovers();
+  if (willOpen) {
+    menu.classList.remove('hidden');
+    syncToastYield();
+  }
+}
+
+function closeTrayMenu() {
+  document.getElementById('trayMenu').classList.add('hidden');
+  syncToastYield();
+}
+
+function pushRecentMessage(item) {
+  if (item.isSystem) return;
+  state.recentMessages.unshift({
+    id: item.id,
+    iconKey: item.iconKey,
+    app: item.app,
+    body: item.displayRaw,
+    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  });
+  if (state.recentMessages.length > 8) state.recentMessages.pop();
+  syncTrayBadge();
+  if (!document.getElementById('recentPopover').classList.contains('hidden')) {
+    renderRecentList();
+  }
+}
+
+function syncTrayBadge() {
+  const badge = document.getElementById('trayBadge');
+  const n = state.recentMessages.length;
+  badge.textContent = n > 9 ? '9+' : String(n);
+  badge.classList.toggle('hidden', n === 0);
+}
+
+function renderRecentList() {
+  const list = document.getElementById('recentList');
+  if (!list) return;
+  if (state.recentMessages.length === 0) {
+    list.innerHTML = `<div class="py-5 text-center text-xs" style="color: var(--ink-tertiary);">${t('recentEmpty')}</div>`;
+    return;
+  }
+  list.innerHTML = '';
+  state.recentMessages.forEach(m => {
+    const row = document.createElement('button');
+    row.className = 'w-full flex items-center gap-2.5 p-2 rounded-lg text-left cursor-pointer border-0 bg-transparent transition';
+    row.style.color = 'var(--ink-primary)';
+    row.onmouseenter = () => row.style.background = 'var(--row-hover)';
+    row.onmouseleave = () => row.style.background = 'transparent';
+    const bodyTxt = shouldHideBody(m.iconKey) ? t('hiddenPreview') : m.body;
+    row.innerHTML = `
+      ${renderAppIconMarkup(m.iconKey, m.app, 'w-5 h-5')}
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium truncate" style="color: var(--ink-heading);">${m.app}</span>
+          <span class="text-[11px] tabular-nums flex-shrink-0" style="color: var(--ink-tertiary);">${m.time}</span>
+        </div>
+        <div class="text-xs truncate" style="color: var(--ink-secondary);">${bodyTxt}</div>
+      </div>
+    `;
+    row.onclick = () => {
+      state.recentMessages = state.recentMessages.filter(x => x.id !== m.id);
+      syncTrayBadge();
+      closeRecentPopover();
+      showSnackbar(`${t('jumpedTo')} ${m.app}`, false);
+    };
+    list.appendChild(row);
+  });
+}
+
+function clearRecentMessages() {
+  state.recentMessages = [];
+  syncTrayBadge();
+  renderRecentList();
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#trayMenu') && !e.target.closest('#trayBtn') &&
+      !e.target.closest('#recentPopover') && !e.target.closest('#muteMenu') &&
+      !e.target.closest('#mutePill') && !e.target.closest('#toastCtxMenu')) {
+    closeAllPopovers();
+  }
+});
+
+// ---------- Toast Right-Click Context Menu (#1) ----------
+function openToastCtxMenu(e, item) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (item.isSystem) {
+    removeToast(item.id, false);
+    return;
+  }
+  state.ctxToastItem = item;
+  const menu = document.getElementById('toastCtxMenu');
+  closeAllPopovers();
+  const x = Math.min(e.clientX, window.innerWidth - 180);
+  const y = Math.min(e.clientY, window.innerHeight - 90);
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+  menu.classList.remove('hidden');
+}
+
+function ctxActionMute1h() {
+  const item = state.ctxToastItem;
+  closeAllPopovers();
+  if (!item) return;
+  state.appMutedUntil[item.iconKey] = Date.now() + 3600 * 1000;
+  removeToast(item.id, false);
+  renderAppSources();
+  showSnackbar(`${item.app} · ${t('mutedAppMsg')}`, false);
+}
+
+function ctxActionBlockApp() {
+  const item = state.ctxToastItem;
+  closeAllPopovers();
+  if (!item) return;
+  state.blockedApps.add(item.iconKey);
+  const matched = state.customApps.find(a => resolveIconKey(a.id) === item.iconKey || a.id === item.iconKey);
+  if (matched) matched.enabled = false;
+  removeToast(item.id, false);
+  renderAppSources();
+  showSnackbar(`${item.app} · ${t('blockedAppMsg')}`, false);
+}
+
+// ---------- Toasts (Click-to-Jump #1, Coalescing #6, Unread History #2, Bg-Only Opacity #18) ----------
+let whisperTimer = null;
+
+function shouldHideBody(iconKey) {
+  if (state.hideBody) return true;
+  const appObj = state.customApps.find(a => resolveIconKey(a.id) === iconKey || a.id === iconKey);
+  return !!(appObj && appObj.hideBody);
+}
+
+function isAppBlockedOrMuted(iconKey) {
+  if (iconKey === 'gmsg') return false;
+  if (state.blockedApps.has(iconKey) || isAppMutedNow(iconKey)) return true;
+  const appObj = state.customApps.find(a => resolveIconKey(a.id) === iconKey || a.id === iconKey);
+  if (appObj && !appObj.enabled) return true;
+  return false;
+}
+
+function handleSampleClick() {
+  if (isSuppressed()) {
+    const pill = document.getElementById('mutePill');
+    pill.classList.remove('pill-pulse');
+    void pill.offsetWidth;
+    pill.classList.add('pill-pulse');
+
+    const w = document.getElementById('footerWhisper');
+    w.textContent = !state.permGranted ? t('whisperNoPerm') : t('whisperMuted');
+    w.style.opacity = '1';
+    clearTimeout(whisperTimer);
+    whisperTimer = setTimeout(() => { w.style.opacity = '0'; }, 1600);
+    return;
+  }
+  spawnToast();
+}
+
+function ensureLiveAdjustmentToast() {
+  let existing = state.toasts.find(t => t.id === state.livePreviewToastId);
+  if (existing) return existing;
+  const item = spawnToast(t('liveBody'), t('liveApp'), 'wechat', true);
+  if (item) state.livePreviewToastId = item.id;
+  return item;
+}
+
+function showLiveAdjustmentToast(msg, appName, iconKey) {
+  const existing = state.toasts.find(t => t.id === state.livePreviewToastId);
+  const durMs = Number(document.getElementById('slDuration').value) * 1000;
+  if (existing && !iconKey) {
+    existing.remaining = durMs;
+    if (msg) {
+      existing.rawBody = msg;
+      existing.displayRaw = msg;
+      const bodyEl = existing.el.querySelector('.toast-body');
+      if (bodyEl) bodyEl.textContent = (!existing.isSystem && shouldHideBody(existing.iconKey)) ? t('hiddenPreview') : msg;
+    }
+    return;
+  }
+  const item = spawnToast(msg || t('liveBody'), appName || t('liveApp'), iconKey || 'wechat', true);
+  if (item) state.livePreviewToastId = item.id;
+}
+
+function clearToasts() {
+  state.toasts.forEach(t => { if (t.el) t.el.remove(); });
+  state.toasts = [];
+  state.livePreviewToastId = null;
+}
+
+function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false) {
+  if (isSuppressed()) return null;
+  state.seq++;
+  const demos = t('demos');
+  let iconKey, app, rawMsg;
+  if (customBody) {
+    app = customApp || 'GMsg';
+    iconKey = customIconKey || (app === 'GMsg' ? 'gmsg' : resolveIconKey(app));
+    rawMsg = customBody;
+  } else {
+    // Pick next non-blocked demo alert if possible
+    for (let tries = 0; tries < demos.length; tries++) {
+      const cand = demos[(state.seq - 1 + tries) % demos.length];
+      if (!isAppBlockedOrMuted(cand[0])) {
+        [iconKey, app, rawMsg] = cand;
+        break;
+      }
+    }
+    if (!iconKey) {
+      showSnackbar(t('whisperMuted'), false);
+      return null;
+    }
+  }
+
+  if (!bypassAppFilter && isAppBlockedOrMuted(iconKey)) return null;
+
+  const isSystem = iconKey === 'gmsg';
+  const dur = Number(document.getElementById('slDuration').value) * 1000;
+
+  // #6 Coalesce rapid messages from same app source into "微信 · N 条新消息"
+  if (!isSystem && !bypassAppFilter) {
+    const sameActive = state.toasts.find(x => !x.isSystem && x.iconKey === iconKey && x.app === app);
+    if (sameActive) {
+      sameActive.count = (sameActive.count || 1) + 1;
+      sameActive.remaining = dur;
+      sameActive.rawBody = rawMsg;
+      sameActive.displayRaw = `${sameActive.count} ${t('mergedSuffix')}`;
+      const bodyEl = sameActive.el.querySelector('.toast-body');
+      if (bodyEl) bodyEl.textContent = shouldHideBody(iconKey) ? t('hiddenPreview') : sameActive.displayRaw;
+      sameActive.el.classList.remove('pill-pulse');
+      void sameActive.el.offsetWidth;
+      sameActive.el.classList.add('pill-pulse');
+      return sameActive;
+    }
+  }
+
+  const displayMsg = (!isSystem && shouldHideBody(iconKey)) ? t('hiddenPreview') : rawMsg;
+  const w = Number(document.getElementById('slWidth').value);
+  const op = Number(document.getElementById('slOpacity').value) / 100;
+
+  while (state.toasts.length >= state.maxStack) {
+    removeToast(state.toasts[0].id, true);
+  }
+
+  const layer = document.getElementById('toastLayer');
+  const el = document.createElement('div');
+  el.className = 'notif-card toast-enter';
+  el.style.width = w + 'px';
+  el.style.setProperty('--card-bg-alpha', op.toFixed(2));
+  el.addEventListener('animationend', () => el.classList.remove('toast-enter'), { once: true });
+  el.innerHTML = `
+    <button class="toast-close" aria-label="${t('removeAria')}">×</button>
+    ${renderAppIconMarkup(iconKey, app, 'w-6 h-6')}
+    <div class="min-w-0 flex-1">
+      <div class="toast-sub text-xs truncate ${state.singleLine ? 'hidden' : ''}" style="color: var(--ink-secondary);">${app}</div>
+      <div class="toast-body text-[13px] font-medium truncate" style="color: var(--ink-heading);">${displayMsg}</div>
+    </div>
+  `;
+
+  const item = {
+    id: state.seq,
+    iconKey,
+    app,
+    rawBody: rawMsg,
+    displayRaw: rawMsg,
+    count: 1,
+    isSystem,
+    remaining: dur,
+    pinned: false,
+    editing: false,
+    born: Date.now(),
+    el
+  };
+
+  el.querySelector('.toast-close').addEventListener('click', (e) => {
+    e.stopPropagation();
+    removeToast(item.id, false);
+  });
+  el.addEventListener('mouseenter', () => {
+    item.pinned = true;
+    el.classList.add('is-pinned');
+  });
+  el.addEventListener('mouseleave', () => {
+    item.pinned = false;
+    el.classList.remove('is-pinned');
+  });
+  // #1 Left-click opens source app / conversation
+  el.addEventListener('click', () => {
+    if (Date.now() - item.born < 300) return;
+    removeToast(item.id, false);
+    if (!item.isSystem) {
+      showSnackbar(`${t('jumpedTo')} ${item.app}`, false);
+    }
+  });
+  // #1 Right-click opens mute/block context menu
+  el.addEventListener('contextmenu', (e) => openToastCtxMenu(e, item));
+
+  state.toasts.push(item);
+  layer.appendChild(el);
+  return item;
+}
+
+function removeToast(id, recordMissed = false) {
+  const idx = state.toasts.findIndex(t => t.id === id);
+  if (idx === -1) return;
+  const [item] = state.toasts.splice(idx, 1);
+  if (state.livePreviewToastId === id) state.livePreviewToastId = null;
+  if (recordMissed && !item.isSystem) {
+    pushRecentMessage(item);
+  }
+  if (item.el) {
+    item.el.style.opacity = '0';
+    item.el.style.transform = 'translateY(6px) scale(0.97)';
+    setTimeout(() => item.el.remove(), 150);
+  }
+}
+
+setInterval(() => {
+  if (!state.toasts.length) return;
+  for (let i = state.toasts.length - 1; i >= 0; i--) {
+    const t = state.toasts[i];
+    if (!t.pinned && !t.editing) {
+      t.remaining -= 120;
+      if (t.remaining <= 0) removeToast(t.id, true);
+    }
+  }
+}, 120);
+
+function lockWindowToGeneralSize() {
+  const win = document.getElementById('gmsgWindow');
+  if (!win || window.innerWidth <= 540) return;
+  win.style.height = 'auto';
+  const exactHeight = Math.ceil(win.getBoundingClientRect().height);
+  win.style.height = exactHeight + 'px';
+}
+
+// Init
+applyResolvedTheme();
+applyToastPosition();
+syncPermUI();
+renderAppSources();
+renderRecentList();
+renderUpdateBtn();
+syncMuteUI();
+lockWindowToGeneralSize();
+// #9 Gentle first-run demo alert to demonstrate popup position
+setTimeout(() => {
+  if (!isSuppressed() && state.toasts.length === 0) {
+    spawnToast(t('liveBody'), t('liveApp'), 'wechat', true);
+  }
+}, 650);
