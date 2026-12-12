@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/media/branding/icon.png" width="96" alt="GMsg 图标"></p>
 <h1 align="center">GMsg</h1>
 <p align="center"><strong>消息看一眼，手上的工作接着做。</strong><br>适用于 Windows 11 x64 的轻量通知卡片。</p>
-<p align="center"><a href="https://github.com/Relax121/GMsg/releases/download/v0.3.0/GMsg-0.3.0-x64-Setup.exe"><strong>下载 GMsg 0.3.0（x64）</strong></a> · <a href="#安装与授权">安装与授权</a> · <a href="docs/releases/v0.3.0.md">更新记录</a></p>
+<p align="center"><a href="https://github.com/Relax121/GMsg/releases/download/v0.3.0/GMsg-0.3.0-x64-Setup.exe"><strong>下载 GMsg 0.3.0（x64）</strong></a> · <a href="https://relax121.github.io/GMsg/design/v0.3.0/">在线交互体验</a> · <a href="#安装与授权">安装与授权</a> · <a href="docs/releases/v0.3.0.md">更新记录</a></p>
 
 ![GMsg 0.3.0 深色模式的双栏设置，左侧显示通用、外观、应用导航](docs/media/v0.3.0/settings-general.png)
 
