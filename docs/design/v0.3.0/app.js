@@ -976,7 +976,9 @@ function applyToastPosition() {
   if (state.position === 'custom') {
     const width = Number(document.getElementById('slWidth').value);
     layer.style.left = Math.max(12, Math.min(innerWidth - width - 12, state.customCoords.x)) + 'px';
-    layer.style.top = Math.max(12, Math.min(innerHeight - 68, state.customCoords.y)) + 'px';
+    const top = Math.max(12, Math.min(innerHeight - 80, state.customCoords.y));
+    layer.style.top = top + 'px';
+    layer.classList.toggle('expand-up', top > (innerHeight - 54) / 2);
     layer.style.right = 'auto';
     layer.style.bottom = 'auto';
   } else {
@@ -1065,6 +1067,7 @@ function setMaxStack(count, idx) {
   while (state.toasts.length > state.maxStack) {
     removeToast(state.toasts[0].id, true);
   }
+  fillSampleStack();
   syncToastStack();
   savePreferences();
 }
@@ -1116,9 +1119,9 @@ function onSliderInput() {
   const w = Number(document.getElementById('slWidth').value);
   const op = Number(document.getElementById('slOpacity').value) / 100;
 
+  document.getElementById('popupStack').style.setProperty('--card-bg-alpha', op.toFixed(2));
   state.toasts.forEach(t => {
     t.el.style.width = w + 'px';
-    t.stack.style.setProperty('--card-bg-alpha', op.toFixed(2));
   });
 }
 
@@ -1142,10 +1145,10 @@ function renderPreview() {
   stack.style.setProperty('--card-bg-alpha', opacity / 100);
   stack.dataset.count = maxStack;
   stack.classList.toggle('single', singleLine);
-  const title = document.getElementById('previewApp');
-  title.textContent = t('liveApp');
-  title.classList.toggle('hidden', singleLine);
-  document.getElementById('previewBody').textContent = t(shouldHideBody('wechat') ? 'hiddenPreview' : 'liveBody');
+  const demos = t('demos');
+  const examples = [demos[0], demos[2], demos[3]].slice(0, maxStack);
+  stack.replaceChildren(...examples.map(([icon, app, body]) =>
+    createCard(icon, app, shouldHideBody(icon) ? t('hiddenPreview') : body, false)));
   document.getElementById('previewSummary').textContent = state.lang === 'zh'
     ? maxStack + ' 条 · 停留 ' + duration + ' 秒'
     : maxStack + (maxStack === 1 ? ' alert' : ' alerts') + ' · ' + duration + ' s';
@@ -1407,7 +1410,7 @@ function handleSampleClick() {
   const sample = spawnToast();
   if (sample) {
     sample.isSample = true;
-    syncToastStack();
+    fillSampleStack();
   }
 }
 
@@ -1428,28 +1431,68 @@ function showLiveAdjustmentToast(msg, appName, iconKey) {
   if (item) state.livePreviewToastId = item.id;
 }
 
+const popupStack = document.getElementById('popupStack');
+let exitTimer;
+
 function clearToasts() {
-  document.getElementById('toastLayer').replaceChildren();
+  clearTimeout(exitTimer);
+  popupStack.replaceChildren();
+  popupStack.classList.remove('is-leaving');
+  popupStack.inert = false;
+  popupStack.dataset.count = 0;
   state.toasts = [];
   state.livePreviewToastId = null;
 }
 
-// Show a single interactive face. Tests illustrate the selected depth even
-// on the first click, without manufacturing messages or extra unread items.
-function syncToastStack() {
-  const front = state.toasts.at(-1);
-  if (!front) return;
-  const layer = document.getElementById('toastLayer');
-  front.stack.dataset.count = front.isSample ? state.maxStack : state.toasts.length;
-  if (front.stack === layer.firstElementChild) return;
-  for (const item of state.toasts) {
-    item.pinned = false;
-    item.el.classList.remove('is-pinned');
+// The folded edges must each have a readable example on hover. Only fill
+// unused slots, and never turn these extra examples into missed alerts.
+function fillSampleStack() {
+  if (!state.toasts.at(-1)?.isSample) return;
+  for (const [icon, app, body] of t('demos')) {
+    if (state.toasts.length >= state.maxStack) break;
+    if (isAppBlockedOrMuted(icon) || state.toasts.some(item => item.iconKey === icon)) continue;
+    spawnToast(body, app, icon, false, true);
   }
-  layer.replaceChildren(front.stack);
 }
 
-function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false) {
+function syncToastStack() {
+  if (!state.toasts.length) return;
+  clearTimeout(exitTimer);
+  popupStack.classList.remove('is-leaving');
+  popupStack.inert = false;
+  popupStack.dataset.count = state.toasts.length;
+  popupStack.style.setProperty('--card-bg-alpha', document.getElementById('slOpacity').value / 100);
+  // Keep the newest card anchored as the others spread toward the screen interior.
+  const cards = state.toasts.slice().reverse().map(item => item.el);
+  for (const child of [...popupStack.children]) {
+    if (!cards.includes(child)) child.remove();
+  }
+  cards.forEach((card, i) => {
+    if (popupStack.children[i] !== card) popupStack.insertBefore(card, popupStack.children[i] || null);
+  });
+}
+
+function createCard(iconKey, app, body, interactive) {
+  const el = document.createElement('div');
+  el.className = 'notif-card';
+  el.innerHTML = renderAppIconMarkup(iconKey, app) +
+    '<div class="min-w-0 flex-1"><div class="toast-sub text-xs truncate"></div>' +
+    '<div class="toast-body text-[13px] font-medium truncate"></div></div>';
+  const title = el.querySelector('.toast-sub');
+  title.textContent = app;
+  title.classList.toggle('hidden', state.singleLine);
+  el.querySelector('.toast-body').textContent = body;
+  if (interactive) {
+    const close = document.createElement('button');
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', t('removeAria') + ' ' + app);
+    close.textContent = '×';
+    el.prepend(close);
+  }
+  return el;
+}
+
+function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = false, extraSample = false) {
   if (isSuppressed()) return null;
   state.seq++;
   const demos = t('demos');
@@ -1481,7 +1524,9 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
   // #6 Coalesce rapid messages from same app source into "微信 · N 条新消息"
   if (!isSystem && !bypassAppFilter) {
     const sameActive = state.toasts.find(x => !x.isSystem && x.iconKey === iconKey && x.app === app);
-    if (sameActive) {
+    if (sameActive && sameActive.extraSample) {
+      removeToast(sameActive.id);
+    } else if (sameActive) {
       sameActive.count = (sameActive.count || 1) + 1;
       sameActive.remaining = dur;
       sameActive.rawBody = rawMsg;
@@ -1500,28 +1545,16 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
 
   const displayMsg = (!isSystem && shouldHideBody(iconKey)) ? t('hiddenPreview') : rawMsg;
   const w = Number(document.getElementById('slWidth').value);
-  const op = Number(document.getElementById('slOpacity').value) / 100;
-
   while (state.toasts.length >= state.maxStack) {
     removeToast(state.toasts[0].id, true);
   }
 
-  const stack = document.createElement('div');
-  stack.className = 'card-stack toast-enter';
-  stack.style.setProperty('--card-bg-alpha', op.toFixed(2));
-  stack.addEventListener('animationend', () => stack.classList.remove('toast-enter'), { once: true });
-  const el = document.createElement('div');
-  el.className = 'notif-card';
+  const el = createCard(iconKey, app, displayMsg, true);
   el.style.width = w + 'px';
-  stack.appendChild(el);
-  el.innerHTML = `
-    <button class="toast-close" aria-label="${t('removeAria')}">×</button>
-    ${renderAppIconMarkup(iconKey, app, 'w-6 h-6')}
-    <div class="min-w-0 flex-1">
-      <div class="toast-sub text-xs truncate ${state.singleLine ? 'hidden' : ''}" style="color: var(--ink-secondary);">${app}</div>
-      <div class="toast-body text-[13px] font-medium truncate" style="color: var(--ink-heading);">${displayMsg}</div>
-    </div>
-  `;
+  if (!extraSample) {
+    el.classList.add('toast-enter');
+    el.addEventListener('animationend', () => el.classList.remove('toast-enter'), { once: true });
+  }
 
   const item = {
     id: state.seq,
@@ -1532,23 +1565,14 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
     count: 1,
     isSystem,
     remaining: dur,
-    pinned: false,
+    extraSample,
     born: Date.now(),
-    stack,
     el
   };
 
   el.querySelector('.toast-close').addEventListener('click', (e) => {
     e.stopPropagation();
     removeToast(item.id, false);
-  });
-  el.addEventListener('mouseenter', () => {
-    item.pinned = true;
-    el.classList.add('is-pinned');
-  });
-  el.addEventListener('mouseleave', () => {
-    item.pinned = false;
-    el.classList.remove('is-pinned');
   });
   // #1 Left-click opens source app / conversation
   el.addEventListener('click', () => {
@@ -1561,7 +1585,8 @@ function spawnToast(customBody, customApp, customIconKey, bypassAppFilter = fals
   // #1 Right-click opens mute/block context menu
   el.addEventListener('contextmenu', (e) => openToastCtxMenu(e, item));
 
-  state.toasts.push(item);
+  if (extraSample) state.toasts.unshift(item);
+  else state.toasts.push(item);
   syncToastStack();
   return item;
 }
@@ -1571,26 +1596,25 @@ function removeToast(id, recordMissed = false) {
   if (idx === -1) return;
   const [item] = state.toasts.splice(idx, 1);
   if (state.livePreviewToastId === id) state.livePreviewToastId = null;
-  if (recordMissed && !item.isSystem) {
+  if (recordMissed && !item.isSystem && !item.extraSample) {
     pushRecentMessage(item);
   }
   if (state.toasts.length) {
     syncToastStack();
   } else {
-    item.stack.classList.add('is-leaving');
-    item.stack.inert = true;
-    setTimeout(() => item.stack.remove(), 150);
+    popupStack.classList.add('is-leaving');
+    popupStack.inert = true;
+    exitTimer = setTimeout(clearToasts, 150);
   }
 }
 
 setInterval(() => {
-  if (!state.toasts.length) return;
+  if (!state.toasts.length || popupStack.matches(':hover, :focus-within') ||
+      !document.getElementById('toastCtxMenu').classList.contains('hidden')) return;
   for (let i = state.toasts.length - 1; i >= 0; i--) {
-    const t = state.toasts[i];
-    if (!t.pinned) {
-      t.remaining -= 120;
-      if (t.remaining <= 0) removeToast(t.id, true);
-    }
+    const item = state.toasts[i];
+    item.remaining -= 120;
+    if (item.remaining <= 0) removeToast(item.id, true);
   }
 }, 120);
 

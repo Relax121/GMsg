@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css?v=stack1" />
+  <link rel="stylesheet" href="./styles.css?v=expand1" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -263,15 +263,7 @@
             <span id="previewTitle">实时预览</span>
             <span id="previewSummary"></span>
           </div>
-          <div id="previewStack" class="card-stack">
-            <div class="notif-card">
-              <svg class="w-6 h-6 flex-shrink-0" aria-hidden="true"><use href="#app-icon-wechat"/></svg>
-              <div class="min-w-0 flex-1">
-                <div id="previewApp" class="toast-sub text-xs truncate"></div>
-                <div id="previewBody" class="toast-body text-[13px] font-medium truncate"></div>
-              </div>
-            </div>
-          </div>
+          <div id="previewStack" class="card-stack"></div>
         </div>
         <div class="group">
           <div class="row">
@@ -397,7 +389,9 @@
     </div>
 
     <!-- Real-Position Floating Notification Stack (#23 aria-live) -->
-    <div id="toastLayer" class="toast-layer pos-br" aria-live="polite" aria-atomic="false"></div>
+    <div id="toastLayer" class="toast-layer pos-br" aria-live="polite" aria-atomic="false">
+      <div id="popupStack" class="card-stack"></div>
+    </div>
 
     <!-- Bottom-Right System Tray Icon with Unread Badge (#2) -->
     <div id="trayDock" class="tray-dock">
@@ -462,6 +456,6 @@
     </div>
 
   </div>
-  <script src="./app.js?v=stack1"></script>
+  <script src="./app.js?v=expand1"></script>
 </body>
 </html>

@@ -727,7 +727,9 @@ input:focus-visible,
 
 .toast-layer.pos-br { right: 20px; bottom: 68px; }
 .toast-layer.pos-br.is-yielding { opacity: 0; transform: translateY(10px) scale(0.97); }
+.toast-layer.pos-br.is-yielding .card-stack,
 .toast-layer.pos-br.is-yielding .notif-card { pointer-events: none; }
+.toast-layer:is(.pos-br, .pos-bl, .expand-up) { --spread: -1; }
 .toast-layer.pos-tr { right: 20px; top: 20px; }
 .toast-layer.pos-bl { left: 20px; bottom: 20px; }
 .toast-layer.pos-tl { left: 20px; top: 20px; }
@@ -739,7 +741,7 @@ input:focus-visible,
   transform: translateY(6px) scale(.97);
 }
 .toast-layer .is-leaving .notif-card { pointer-events: none; }
-.toast-layer .card-stack[data-count]:not([data-count="1"]) .notif-card:not(.is-pinned) {
+.toast-layer .card-stack:not([data-count="1"]) .notif-card:not(:hover) {
   box-shadow: 0 4px 14px #05173326;
 }
 
@@ -768,7 +770,7 @@ input:focus-visible,
     transform 180ms cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
-.notif-card.is-pinned {
+.toast-layer .notif-card:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), var(--card-shadow);
 }
@@ -1194,6 +1196,8 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 #permissionHint { color: var(--red); font-size: 13px; line-height: 1.5; padding: 0 13px 6px; }
 #btnSysSettings, .perm-dot-btn { flex-shrink: 0; }
 .permission-label { flex-wrap: wrap; gap: 2px 6px; }
+/* Keep the preview under the pointer when expansion adds a scrollbar. */
+#tab1 { scrollbar-gutter: stable; margin-inline-end: -10px; }
 #tab1 .row { min-height: 44px; padding-block: 5px; }
 .preview-panel {
   border-radius: 13px;
@@ -1209,6 +1213,34 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 .card-stack {
   position: relative;
   isolation: isolate;
+  display: grid;
+  pointer-events: auto;
+  --gap: 8px;
+}
+.card-stack > .notif-card {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.card-stack .toast-sub { color: var(--ink-secondary); }
+.card-stack .toast-body { color: var(--ink-heading); }
+.card-stack > .notif-card:first-child { z-index: 2; }
+.card-stack > .notif-card:nth-child(2) { --depth: 1; z-index: 1; }
+.card-stack > .notif-card:nth-child(3) { --depth: 2; }
+.card-stack > .notif-card:not(:first-child) {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(0) scale(.94);
+  transition: transform 180ms ease, opacity 140ms ease, visibility 0s 180ms;
+}
+.card-stack:is(:hover, :focus-within) > .notif-card:not(:first-child) {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(calc(var(--spread, 1) * var(--depth) * (100% + var(--gap))));
+  transition-delay: 0s;
+}
+.toast-layer:not(.is-yielding) .card-stack:not(.is-leaving):is(:hover, :focus-within) > .notif-card {
+  pointer-events: auto;
 }
 #previewStack {
   max-width: 100%;
@@ -1216,11 +1248,10 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   transition: width 80ms linear;
 }
 #previewStack .notif-card { pointer-events: none; box-shadow: 0 4px 14px #05173326; }
-#previewApp { color: var(--ink-secondary); }
-#previewBody { color: var(--ink-heading); }
+
 .card-stack::before, .card-stack::after {
   position: absolute;
-  pointer-events: none;
+  pointer-events: auto;
   z-index: -1;
   inset: 12px 9px -7px;
   border: 1px solid var(--card-border);
@@ -1232,7 +1263,29 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 .card-stack[data-count="2"]::before, .card-stack[data-count="3"]::before,
 .card-stack[data-count="3"]::after { content: ''; }
 .card-stack::after { z-index: -2; inset: 26px 18px -14px; opacity: .62; }
+/* Keep a continuous hover target over the folded lip and all gaps.
+   The top card never moves, including for bottom-anchored notifications. */
+.card-stack[data-count="2"] { --rows: 1; }
+.card-stack[data-count="3"] { --rows: 2; }
+.card-stack:is(:hover, :focus-within)::after { display: none; }
+.card-stack:is(:hover, :focus-within)::before {
+  --reach: calc(-1 * var(--rows) * (100% + var(--gap)));
+  inset: 0 0 var(--reach);
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+.toast-layer:is(.pos-br, .pos-bl, .expand-up) .card-stack:is(:hover, :focus-within)::before {
+  inset: var(--reach) 0 calc(-7px * var(--rows));
+}
+.toast-layer.is-yielding .card-stack::before,
+.toast-layer.is-yielding .card-stack::after { pointer-events: none; }
 #previewStack.single { margin-top: 14px; }
+.preview-panel { transition: height 180ms ease; }
+.preview-panel:has(#previewStack[data-count="2"]:hover) { height: 179px; }
+.preview-panel:has(#previewStack[data-count="3"]:hover) { height: 240px; }
+.preview-panel:has(#previewStack.single[data-count="2"]:hover) { height: 170px; }
+.preview-panel:has(#previewStack.single[data-count="3"]:hover) { height: 222px; }
 .sources-intro { padding: 3px 4px 0; }
 .sources-intro h2 { color: var(--ink-heading); font-size: 15px; }
 #sourcesCount { font-size: 12px; font-variant-numeric: tabular-nums; }
