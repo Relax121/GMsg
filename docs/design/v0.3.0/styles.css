@@ -137,9 +137,9 @@ body {
   --amber: #FF9F0A;
   --amber-tint: rgba(255, 159, 10, 0.15);
   --red: #FF8179;
-  --tray-bg: rgba(30, 30, 34, 0.86);
+  --tray-bg: #1e1e22;
   --tray-border: rgba(255, 255, 255, 0.1);
-  --menu-bg: rgba(32, 32, 36, 0.94);
+  --menu-bg: #202024;
 }
 
 /* Apple HIG Light */
@@ -178,9 +178,9 @@ body {
   --amber: #8F5000;
   --amber-tint: rgba(255, 149, 0, 0.13);
   --red: #B92623;
-  --tray-bg: rgba(255, 255, 255, 0.88);
+  --tray-bg: #fff;
   --tray-border: rgba(0, 0, 0, 0.08);
-  --menu-bg: rgba(255, 255, 255, 0.94);
+  --menu-bg: #fff;
 }
 
 .stage {
@@ -745,12 +745,14 @@ input:focus-visible,
   box-shadow: 0 4px 14px #05173326;
 }
 
-/* Background-only opacity (#18): text always stays 100% WCAG contrast */
+/* Only translucent cards need to sample the backdrop. */
+.card-stack.needs-blur .notif-card, .picker-ghost.needs-blur {
+  backdrop-filter: blur(var(--card-blur));
+  -webkit-backdrop-filter: blur(var(--card-blur));
+}
 .notif-card {
   position: relative;
   background: rgba(var(--card-bg-rgb), var(--card-bg-alpha, 1));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--card-border);
   border-radius: 12px;
   box-shadow: var(--card-shadow);
@@ -828,8 +830,6 @@ input:focus-visible,
   border-radius: 12px;
   border: 1px solid var(--tray-border);
   background: var(--menu-bg);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
   z-index: 95;
   display: flex;
@@ -868,12 +868,11 @@ input:focus-visible,
   border-radius: 14px;
   border: 1px solid var(--tray-border);
   background: var(--menu-bg);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24);
   z-index: 82;
 }
 .recent-popover.hidden { display: none; }
+#recentList button:hover { background: var(--row-hover); }
 
 /* App Row Secondary Accordion (#7) & Undo Snackbar (#4) & Jump HUD (#1) */
 .app-sub {
@@ -883,7 +882,7 @@ input:focus-visible,
   gap: 6px;
   border-top: 1px solid var(--row-hover-border);
 }
-.app-sub.hidden { display: none; }
+.app-muted { font-size: 11px; color: var(--amber); background: var(--amber-tint); padding: 2px 6px; border-radius: 12px; flex-shrink: 0; }
 
 .app-sub-row {
   display: flex;
@@ -905,8 +904,6 @@ input:focus-visible,
   background: var(--menu-bg);
   border: 1px solid var(--tray-border);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -916,20 +913,28 @@ input:focus-visible,
 }
 .undo-bar.hidden { display: none; }
 
-.perm-dot-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
+#btnPermStatus {
   background: transparent;
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
   color: var(--ink-secondary);
-  transition: background-color 140ms ease;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
 }
-.perm-dot-btn:hover { background: var(--control-bg); }
+#btnPermStatus:hover { background: var(--row-hover); }
+#btnPermStatus > span:last-child, #btnSysSettings { flex-shrink: 0; }
+#permDot { background: var(--accent); }
+#btnPermStatus.needs-access #permDot { background: var(--red); }
+#btnPermStatus.needs-access #txtConnected { color: var(--red); }
+#permissionHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 0 13px 6px;
+}
 
 /* Reduced Motion Accessibility (#22) */
 @media (prefers-reduced-motion: reduce) {
@@ -963,8 +968,6 @@ input:focus-visible,
   border: 1px solid var(--tray-border);
   background: var(--tray-bg);
   color: var(--ink-heading);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
   display: inline-flex;
   align-items: center;
@@ -990,8 +993,6 @@ input:focus-visible,
   border-radius: 12px;
   border: 1px solid var(--tray-border);
   background: var(--menu-bg);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
   z-index: 80;
   display: flex;
@@ -1145,7 +1146,6 @@ input:focus-visible,
   z-index: 90;
   cursor: crosshair;
   background: rgba(0, 0, 0, 0.14);
-  backdrop-filter: blur(2px);
 }
 
 .picker-ghost {
@@ -1194,9 +1194,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
 #tab0:has(#permissionHint:not(.hidden)) .group { gap: 0; }
 #mutePill.needs-access { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); }
 #mutePill.needs-access #muteDot { background: var(--red); }
-#permissionHint { color: var(--red); font-size: 13px; line-height: 1.5; padding: 0 13px 6px; }
-#btnSysSettings, .perm-dot-btn { flex-shrink: 0; }
-.permission-label { flex-wrap: wrap; gap: 2px 6px; }
 #tab1 { isolation: isolate; }
 #tab1 .row { min-height: 44px; padding-block: 5px; }
 .preview-panel {
@@ -1355,7 +1352,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   .row { gap: 6px; padding-inline: 7px; }
   .slider-group { width: min(55%, 190px); gap: 4px; }
   .slider-group span { width: 48px; }
-  .permission-label .row-label { white-space: normal; }
   .app-details .chevron { margin-inline: 0; }
   .preview-panel { padding-inline: 8px; }
   .preview-heading { gap: 4px; font-size: 11px; }
@@ -1364,8 +1360,6 @@ h2 { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--ink-seco
   .app-details { gap: 6px; }
   .content-pane footer { flex-wrap: wrap; }
   #saveHint { flex: 1; min-width: 60px; }
-  .permission-label { flex-direction: column; align-items: flex-start; }
-  .perm-dot-btn { padding-left: 0; }
 }
 @media (max-width: 390px) {
   #txtSectionTitle { font-size: 16px; }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css?v=blue2" />
+  <link rel="stylesheet" href="./styles.css?v=lean1" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -235,18 +235,18 @@
             </div>
           </div>
 
-          <div class="row">
-            <div class="permission-label flex items-center gap-2 min-w-0">
-              <span id="txtSysNotif" class="row-label truncate">Windows 通知权限</span>
-              <button id="btnPermStatus" class="perm-dot-btn" onclick="cyclePermState()" title="点击切换权限正常/异常态预览">
-                <span id="permDot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
-                <span id="txtConnected">已开启</span>
-              </button>
-            </div>
-            <button id="btnSysSettings" class="ctrl-btn" onclick="onPermAction()">设置</button>
+          <button id="btnPermStatus" class="row" onclick="togglePermissionDetails()" aria-expanded="false" aria-controls="permissionHint">
+            <span id="txtSysNotif" class="row-label">Windows 通知权限</span>
+            <span class="flex items-center gap-2">
+              <span id="permDot" class="w-1.5 h-1.5 rounded-full"></span>
+              <span id="txtConnected">已开启</span>
+              <span class="chevron" aria-hidden="true"></span>
+            </span>
+          </button>
+          <div id="permissionHint" class="hidden">
+            <span id="permissionText"></span>
+            <button id="btnSysSettings" class="ctrl-btn" onclick="cyclePermState()"></button>
           </div>
-
-          <div id="permissionHint" class="hidden" role="alert"></div>
           <div class="row">
             <span id="txtStartup" class="row-label">开机自启</span>
             <button id="toggleStartup" aria-labelledby="txtStartup" class="toggle" role="switch" aria-checked="true" onclick="flipSwitch(this); savePreferences()">
@@ -301,7 +301,7 @@
             <span id="txtWidth" class="row-label">宽度</span>
             <div class="slider-group">
               <input id="slWidth" aria-labelledby="txtWidth" type="range" min="220" max="340" step="2" value="276" class="apple-slider"
-                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+                     oninput="onSliderInput(this)" onchange="onSliderCommit()" />
               <span id="outWidth" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">276</span>
             </div>
           </div>
@@ -310,7 +310,7 @@
             <span id="txtOpacity" class="row-label">背景不透明度</span>
             <div class="slider-group">
               <input id="slOpacity" aria-labelledby="txtOpacity" type="range" min="60" max="100" step="1" value="100" class="apple-slider"
-                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+                     oninput="onSliderInput(this)" onchange="onSliderCommit()" />
               <span id="outOpacity" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">100%</span>
             </div>
           </div>
@@ -319,7 +319,7 @@
             <span id="txtDuration" class="row-label">停留时长</span>
             <div class="slider-group">
               <input id="slDuration" aria-labelledby="txtDuration" type="range" min="1" max="8" step="1" value="5" class="apple-slider"
-                     oninput="onSliderInput()" onchange="onSliderCommit()" />
+                     oninput="onSliderInput(this)" onchange="onSliderCommit()" />
               <span id="outDuration" class="text-xs tabular-nums w-9 text-right" style="color: var(--ink-secondary);">5s</span>
             </div>
           </div>
@@ -342,6 +342,22 @@
           </div>
 
           <div id="appSourceList" class="flex flex-col gap-0.5"></div>
+          <template id="appOptions">
+            <div class="app-sub">
+              <div class="app-sub-row">
+                <span></span>
+                <button class="toggle" role="switch" onclick="toggleAppHideBody(state.expandedAppId, this)">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+              <div class="app-sub-row">
+                <span></span>
+                <button class="toggle" role="switch" onclick="toggleAppMute1h(state.expandedAppId)">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+            </div>
+          </template>
 
           <!-- Inline Add Trigger -->
           <button id="btnShowAddApp" class="row w-full text-left cursor-pointer" style="border: none;" onclick="toggleAddComposer(true)">
@@ -456,6 +472,6 @@
     </div>
 
   </div>
-  <script src="./app.js?v=blue2"></script>
+  <script src="./app.js?v=lean1"></script>
 </body>
 </html>

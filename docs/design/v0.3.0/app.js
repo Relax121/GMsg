@@ -17,13 +17,12 @@ const I18N = {
     systemGroup: '系统设置',
     preview: '实时预览',
     sources: '通知来源',
-    rules: '系统通知默认显示。关闭开关只会暂停该应用的 GMsg 弹窗，不影响 Windows 通知。移除应用会恢复默认规则。',
+    rules: '默认显示所有通知。关闭开关仅影响该应用的 GMsg 弹窗。',
     autoSave: '更改自动保存到此浏览器',
     saved: '已保存',
-    unsaved: '仅本次有效',
-    permissionHint: 'GMsg 无法读取通知。点击「模拟授权」可预览恢复效果。',
-    permissionAction: '权限说明',
-    permissionToggle: '点击模拟开启或关闭权限',
+    unsaved: '保存失败，仅本次有效',
+    permissionHint: '未获授权，暂时无法显示通知。',
+    permissionToggle: '模拟关闭',
     pauseMenu: '暂停或恢复通知',
     pauseUntil: '暂停至 ',
     undone: '已撤销',
@@ -80,7 +79,9 @@ const I18N = {
     subMute1h: '临时暂停 1 小时',
     subMutedTag: '已暂停 1 小时',
     removeAria: '移除',
+    dismissAria: '关闭通知',
     removedPrefix: '已移除',
+    removedResult: '，已恢复默认提醒规则',
     undo: '撤销',
     reset: '恢复默认外观',
     whisperMuted: '通知已暂停',
@@ -111,7 +112,7 @@ const I18N = {
     updatedToast: '已更新至 v0.4.0',
     pickerApp: '微信',
     pickerHint: '点击确认位置',
-    openedSettings: '网页仅模拟权限。点击「已开启」可预览未授权状态。',
+    openedSettings: '网页仅模拟权限，不读取系统通知。',
     permRestored: '已模拟恢复通知权限',
     posUpdated: '位置已更新',
     posSet: '已设为此位置',
@@ -134,13 +135,12 @@ const I18N = {
     systemGroup: 'System',
     preview: 'Live preview',
     sources: 'Notification sources',
-    rules: 'System alerts appear by default. Switch an app off to stop its GMsg pop-ups without changing Windows notifications. Remove it to restore defaults.',
-    autoSave: 'Auto-saved locally',
+    rules: 'All alerts appear by default. Switches affect only GMsg pop-ups.',
+    autoSave: 'Changes are saved in this browser',
     saved: 'Saved',
-    unsaved: 'This session only',
-    permissionHint: 'Simulate access to restore notifications in this preview.',
-    permissionAction: 'About access',
-    permissionToggle: 'Simulate a change in permission',
+    unsaved: 'Not saved · session only',
+    permissionHint: 'Access is off. Alerts are unavailable.',
+    permissionToggle: 'Simulate denial',
     pauseMenu: 'Pause or resume alerts',
     pauseUntil: 'Paused until ',
     undone: 'Undone',
@@ -197,7 +197,9 @@ const I18N = {
     subMute1h: 'Mute for 1 hour',
     subMutedTag: 'Muted 1h',
     removeAria: 'Remove',
+    dismissAria: 'Dismiss notification',
     removedPrefix: 'Removed',
+    removedResult: ' · Default alerts restored',
     undo: 'Undo',
     reset: 'Reset Appearance',
     whisperMuted: 'Alerts Paused',
@@ -228,7 +230,7 @@ const I18N = {
     updatedToast: 'Updated to v0.4.0',
     pickerApp: 'WeChat',
     pickerHint: 'Click to place',
-    openedSettings: 'Click Enabled to simulate missing access.',
+    openedSettings: 'This preview cannot read Windows alerts.',
     permRestored: 'Simulated access restored',
     posUpdated: 'Position updated',
     posSet: 'Custom position saved',
@@ -388,7 +390,6 @@ function applyLanguage() {
   });
   const input = document.getElementById('inputAppName');
   if (input) input.placeholder = t('addPlaceholder');
-  document.getElementById('btnPermStatus').title = t('permissionToggle');
   document.getElementById('mutePill').title = t('pauseMenu');
   document.getElementById('btnMinimize').setAttribute('aria-label', t('trayHide'));
   document.getElementById('btnUpdate').title = t('trayUpdate');
@@ -398,11 +399,8 @@ function applyLanguage() {
   document.querySelectorAll('[data-stack-idx]').forEach((button, i) => {
     button.textContent = (i + 1) + (state.lang === 'zh' ? ' 条' : '');
   });
-  paintSliders();
   syncSectionTitle();
   syncPermUI();
-  renderAppSources();
-  renderRecentList();
   renderUpdateBtn();
   syncMuteUI();
 }
@@ -533,78 +531,106 @@ function isAppMutedNow(iconKey) {
 }
 
 function updateSourceCount() {
+  document.getElementById('appEmptyState').classList.toggle('hidden', state.customApps.length > 0);
   const count = state.customApps.filter(app => app.enabled && !isAppMutedNow(app.id)).length;
   document.getElementById('sourcesCount').textContent = state.lang === 'zh'
     ? '已启用 ' + count + ' / ' + state.customApps.length
     : count + ' of ' + state.customApps.length + ' enabled';
 }
 
-function renderAppSources() {
-  updateSourceCount();
-  const list = document.getElementById('appSourceList');
-  const empty = document.getElementById('appEmptyState');
-  list.innerHTML = '';
-  empty.classList.toggle('hidden', state.customApps.length > 0);
+function createSourceRow(app) {
+  const label = getAppDisplayName(app);
+  const wrap = document.createElement('div');
+  wrap.id = 'source-' + app.id;
+  wrap.className = 'rounded-[9px] overflow-hidden';
 
-  state.customApps.forEach(app => {
-    const key = app.id;
-    const label = getAppDisplayName(app);
-    const expanded = state.expandedAppId === app.id;
-    const muted1h = isAppMutedNow(key);
-
-    const wrap = document.createElement('div');
-    wrap.className = 'rounded-[9px] overflow-hidden';
-
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `
-      <button class="app-details flex items-center gap-2.5 min-w-0" aria-expanded="${expanded}">
-        ${renderAppIconMarkup(app.id, label, 'w-5 h-5')}
-        <span class="row-label truncate">${label}</span>
-        ${app.proc ? `<span class="text-xs truncate" style="color: var(--ink-tertiary);">${app.proc}</span>` : ''}
-        ${muted1h ? `<span class="text-[11px] px-1.5 py-0.5 rounded-full" style="background:var(--amber-tint);color:var(--amber);">${t('subMutedTag')}</span>` : ''}
-        <span class="chevron" aria-hidden="true"></span>
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `
+    <button class="app-details flex items-center gap-2.5 min-w-0" aria-expanded="false">
+      ${renderAppIconMarkup(app.id, label, 'w-5 h-5')}
+      <span class="row-label truncate">${label}</span>
+      ${app.proc ? `<span class="text-xs truncate" style="color: var(--ink-tertiary);">${app.proc}</span>` : ''}
+      <span class="chevron" aria-hidden="true"></span>
+    </button>
+    <div class="flex items-center gap-3">
+      <button class="row-remove" aria-label="${t('removeAria')} ${label}" onclick="removeCustomApp('${app.id}')">×</button>
+      <button class="toggle" role="switch" aria-label="${label}" aria-checked="${app.enabled}" onclick="toggleCustomApp('${app.id}', this)">
+        <span class="toggle-knob"></span>
       </button>
-      <div class="flex items-center gap-3">
-        <button class="row-remove" aria-label="${t('removeAria')} ${label}" onclick="removeCustomApp('${app.id}')">×</button>
-        <button class="toggle" role="switch" aria-label="${label}" aria-checked="${app.enabled}" onclick="toggleCustomApp('${app.id}', this)">
-          <span class="toggle-knob"></span>
-        </button>
-      </div>
-    `;
-    wrap.appendChild(row);
+    </div>
+  `;
+  wrap.appendChild(row);
 
-    const sub = document.createElement('div');
-    sub.className = 'app-sub' + (expanded ? '' : ' hidden');
-    sub.innerHTML = `
-      <div class="app-sub-row">
-        <span>${t('subHideBody')}</span>
-        <button class="toggle" aria-label="${label} · ${t('subHideBody')}" role="switch" aria-checked="${!!app.hideBody}" onclick="toggleAppHideBody('${app.id}', this)">
-          <span class="toggle-knob"></span>
-        </button>
-      </div>
-      <div class="app-sub-row">
-        <span>${t('subMute1h')}</span>
-        <button class="toggle" aria-label="${label} · ${t('subMute1h')}" role="switch" aria-checked="${muted1h}" onclick="toggleAppMute1h('${key}', this)">
-          <span class="toggle-knob"></span>
-        </button>
-      </div>
-    `;
-    const details = row.querySelector('.app-details');
-    details.onclick = () => {
-      const open = !sub.classList.toggle('hidden');
-      details.setAttribute('aria-expanded', String(open));
-      state.expandedAppId = open ? app.id : null;
-      list.querySelectorAll('.app-details').forEach(other => {
-        if (other === details) return;
-        other.setAttribute('aria-expanded', 'false');
-        other.closest('.row').nextElementSibling.classList.add('hidden');
-      });
-    };
-    wrap.appendChild(sub);
-    list.appendChild(wrap);
-  });
+  row.querySelector('.app-details').onclick = () => {
+    state.expandedAppId = state.expandedAppId === app.id ? null : app.id;
+    syncAppOptions();
+  };
+  return wrap;
+}
 
+// One shared disclosure, created only when a row is first expanded.
+function syncAppOptions() {
+  const list = document.getElementById('appSourceList');
+  const previous = list.querySelector('[aria-expanded="true"]');
+  const panel = list.querySelector('.app-sub');
+  const app = state.customApps.find(a => a.id === state.expandedAppId);
+  if (previous) previous.setAttribute('aria-expanded', 'false');
+  if (!app) {
+    panel?.remove();
+    return;
+  }
+  const row = document.getElementById('source-' + app.id);
+  row.querySelector('.app-details').setAttribute('aria-expanded', 'true');
+  const options = panel || document.getElementById('appOptions').content.firstElementChild.cloneNode(true);
+  if (options.parentElement !== row) row.appendChild(options);
+  const buttons = options.querySelectorAll('button');
+  for (const [i, key] of ['subHideBody', 'subMute1h'].entries()) {
+    const button = buttons[i];
+    button.previousElementSibling.textContent = t(key);
+    button.setAttribute('aria-label', getAppDisplayName(app) + ' · ' + t(key));
+    button.setAttribute('aria-checked', String(i ? isAppMutedNow(app.id) : app.hideBody));
+  }
+}
+
+function syncSourceRow(app, index) {
+  const list = document.getElementById('appSourceList');
+  let row = document.getElementById('source-' + app.id);
+  if (!row) {
+    row = createSourceRow(app);
+    list.insertBefore(row, list.children[index] || null);
+  }
+  const tag = row.querySelector('.app-muted');
+  if (isAppMutedNow(app.id)) {
+    if (!tag) {
+      const badge = document.createElement('span');
+      badge.className = 'app-muted';
+      badge.textContent = t('subMutedTag');
+      row.querySelector('.chevron').before(badge);
+    }
+  } else tag?.remove();
+  row.querySelector('.row .toggle').setAttribute('aria-checked', String(app.enabled));
+}
+
+function updateSource(id) {
+  if (!settingsVisible(2)) return;
+  const index = state.customApps.findIndex(a => a.id === id);
+  const row = document.getElementById('source-' + id);
+  if (index < 0) row?.remove();
+  else syncSourceRow(state.customApps[index], index);
+  if (state.expandedAppId === id) syncAppOptions();
+  updateSourceCount();
+  if ((index < 0 || !row) && !document.getElementById('addAppComposer').classList.contains('hidden')) renderQuickApps();
+}
+
+function mountAppSources() {
+  state.customApps.forEach(syncSourceRow);
+  if (state.expandedAppId) syncAppOptions();
+  updateSourceCount();
+  if (!document.getElementById('addAppComposer').classList.contains('hidden')) renderQuickApps();
+}
+
+function renderQuickApps() {
   const chips = document.getElementById('quickAppChips');
   chips.innerHTML = '';
   const existingIds = new Set(state.customApps.map(a => a.id));
@@ -626,13 +652,14 @@ function toggleAppHideBody(id, btn) {
   savePreferences();
 }
 
-function toggleAppMute1h(iconKey, btn) {
+function toggleAppMute1h(iconKey) {
   if (isAppMutedNow(iconKey)) {
     delete state.appMutedUntil[iconKey];
   } else {
     state.appMutedUntil[iconKey] = Date.now() + 3600 * 1000;
   }
-  renderAppSources();
+  updateSource(iconKey);
+  schedulePauseExpiry();
   savePreferences();
 }
 
@@ -651,9 +678,13 @@ function toggleAddComposer(show) {
   document.getElementById('addAppComposer').classList.toggle('hidden', !show);
   clearAppError();
   if (show) {
+    renderQuickApps();
     const input = document.getElementById('inputAppName');
     input.value = '';
-    setTimeout(() => input.focus(), 20);
+    input.focus();
+  } else {
+    document.getElementById('quickAppChips').replaceChildren();
+    document.getElementById('btnShowAddApp').focus();
   }
 }
 
@@ -661,8 +692,8 @@ function addPresetApp(preset) {
   if (state.customApps.some(a => a.id === preset.id)) return;
   state.blockedApps.delete(preset.id);
   state.customApps.push({ ...preset, enabled: true, hideBody: false });
-  renderAppSources();
   toggleAddComposer(false);
+  updateSource(preset.id);
   savePreferences();
   if (!isSuppressed()) spawnToast(t('appAdded'), getAppDisplayName(preset), preset.id);
 }
@@ -706,8 +737,8 @@ function addCustomAppFromInput() {
   }
   state.blockedApps.delete(id);
   state.customApps.push({ id, zh: displayName, en: displayName, proc, enabled: true, hideBody: false });
-  renderAppSources();
   toggleAddComposer(false);
+  updateSource(id);
   savePreferences();
   if (!isSuppressed()) spawnToast(t('appAdded'), displayName, id);
 }
@@ -753,62 +784,61 @@ function removeCustomApp(id) {
   const until = state.appMutedUntil[id];
   delete state.appMutedUntil[id];
   if (state.expandedAppId === id) state.expandedAppId = null;
-  renderAppSources();
+  updateSource(id);
+  if (until) schedulePauseExpiry();
   savePreferences();
-  showSnackbar(t('removedPrefix') + ' ' + getAppDisplayName(app), () => {
+  showSnackbar(t('removedPrefix') + ' ' + getAppDisplayName(app) + t('removedResult'), () => {
     if (state.customApps.some(a => a.id === id || (app.proc && a.proc.toLowerCase() === app.proc.toLowerCase()))) return false;
     if (blocked) state.blockedApps.add(id);
-    if (until) state.appMutedUntil[id] = until;
+    if (until > Date.now()) {
+      state.appMutedUntil[id] = until;
+      schedulePauseExpiry();
+    }
     state.customApps.splice(idx, 0, app);
-    renderAppSources();
+    updateSource(id);
   });
 }
 
 const mediaDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: false };
 
 function isSuppressed() {
-  return !!state.muteMode || !state.permGranted;
+  return state.quit || !!state.muteMode || !state.permGranted;
 }
 
 // ---------- Permission Abnormal State (#3 & #14) ----------
+function togglePermissionDetails() {
+  const status = document.getElementById('btnPermStatus');
+  if (!state.permGranted) {
+    document.getElementById('btnSysSettings').focus();
+    return;
+  }
+  const hidden = document.getElementById('permissionHint').classList.toggle('hidden');
+  status.setAttribute('aria-expanded', String(!hidden));
+}
+
 function cyclePermState() {
   state.permGranted = !state.permGranted;
   syncPermUI();
   syncMuteUI();
   if (!state.permGranted) clearToasts();
-}
-
-function onPermAction() {
-  if (!state.permGranted) {
-    state.permGranted = true;
-    syncPermUI();
-    syncMuteUI();
+  else {
+    document.getElementById('btnPermStatus').focus();
     showSnackbar(t('permRestored'));
-  } else {
-    showSnackbar(t('openedSettings'));
   }
 }
 
 function syncPermUI() {
-  const dot = document.getElementById('permDot');
-  const txt = document.getElementById('txtConnected');
+  const status = document.getElementById('btnPermStatus');
   const btn = document.getElementById('btnSysSettings');
-  const hint = document.getElementById('permissionHint');
-  hint.textContent = t('permissionHint');
-  hint.classList.toggle('hidden', state.permGranted);
-  if (state.permGranted) {
-    dot.style.background = 'var(--accent)';
-    txt.textContent = t('permOn');
-    txt.style.color = 'var(--ink-secondary)';
-    btn.className = 'ctrl-btn';
-    btn.textContent = t('permissionAction');
-  } else {
-    dot.style.background = 'var(--red)';
-    txt.textContent = t('permOff');
-    txt.style.color = 'var(--red)';
-    btn.className = 'accent-btn';
-    btn.textContent = t('permEnableBtn');
-  }
+  const granted = state.permGranted;
+  status.setAttribute('aria-expanded', String(!granted));
+  status.classList.toggle('needs-access', !granted);
+  status.querySelector('.chevron').classList.toggle('hidden', !granted);
+  document.getElementById('txtConnected').textContent = t(granted ? 'permOn' : 'permOff');
+  document.getElementById('permissionText').textContent = t(granted ? 'openedSettings' : 'permissionHint');
+  document.getElementById('permissionHint').classList.toggle('hidden', granted);
+  btn.className = granted ? 'ctrl-btn' : 'accent-btn';
+  btn.textContent = t(granted ? 'permissionToggle' : 'permEnableBtn');
 }
 
 // ---------- Sound Mode (#8) ----------
@@ -841,7 +871,7 @@ function applyResolvedTheme() {
   const app = document.getElementById('app');
   app.classList.toggle('apple-dark', state.isDark);
   app.classList.toggle('apple-light', !state.isDark);
-  paintSliders();
+  if (settingsVisible(1)) paintSliders();
 }
 
 if (mediaDark.addEventListener) {
@@ -851,14 +881,32 @@ if (mediaDark.addEventListener) {
 }
 
 // ---------- Tabs (Vertical Sidebar) ----------
-function switchTab(idx) {
-  state.tab = idx;
-  const thumb = document.getElementById('navThumb');
-  if (idx === 1) renderPreview();
-  else {
+function settingsVisible(tab) {
+  return state.tab === tab && !state.minimized && !state.quit;
+}
+
+function releaseTab(tab) {
+  if (tab === 1) {
     previewInteraction.reset();
     previewStack.replaceChildren();
+  } else if (tab === 2) {
+    document.getElementById('appSourceList').replaceChildren();
+    document.getElementById('quickAppChips').replaceChildren();
   }
+}
+
+function mountTab() {
+  if (settingsVisible(1)) {
+    paintSliders();
+    renderPreview();
+  } else if (settingsVisible(2)) mountAppSources();
+}
+
+function switchTab(idx) {
+  const changed = idx !== state.tab;
+  if (changed) releaseTab(state.tab);
+  state.tab = idx;
+  const thumb = document.getElementById('navThumb');
   if (thumb) thumb.style.transform = `translateY(${idx * 38}px)`;
   document.querySelectorAll('.nav-item').forEach(b => {
     const active = Number(b.dataset.tab) === idx;
@@ -874,6 +922,7 @@ function switchTab(idx) {
       sec.classList.add('tab-enter');
     }
   });
+  if (changed) mountTab();
   syncSectionTitle();
   document.getElementById('btnReset').classList.toggle('hidden', idx !== 1);
 }
@@ -907,23 +956,47 @@ document.getElementById('muteMenu').addEventListener('keydown', e => {
   choices[(next + choices.length) % choices.length].focus();
 });
 
-function expirePauses() {
-  if (state.muteUntil && state.muteUntil <= Date.now()) setMuteMode(null);
-  const expired = Object.keys(state.appMutedUntil).filter(id => !isAppMutedNow(id));
-  if (expired.length) {
-    expired.forEach(id => delete state.appMutedUntil[id]);
-    renderAppSources();
-    savePreferences();
+// Pause deadlines are wall-clock times. Never poll while alerts are active.
+let pauseTimer;
+function schedulePauseExpiry() {
+  clearTimeout(pauseTimer);
+  pauseTimer = null;
+  if (state.quit) return;
+  let next = state.muteUntil || Infinity;
+  for (const until of Object.values(state.appMutedUntil)) next = Math.min(next, until);
+  if (Number.isFinite(next)) {
+    pauseTimer = setTimeout(expirePauses, Math.min(2147483647, Math.max(0, next - Date.now())));
   }
 }
 
-setInterval(expirePauses, 1000);
+function expirePauses() {
+  if (state.quit) return;
+  const now = Date.now();
+  let changed = false;
+  for (const [id, until] of Object.entries(state.appMutedUntil)) {
+    if (until > now) continue;
+    delete state.appMutedUntil[id];
+    updateSource(id);
+    changed = true;
+  }
+  if (state.muteUntil && state.muteUntil <= now) setMuteMode(null);
+  else {
+    schedulePauseExpiry();
+    if (changed) savePreferences();
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) expirePauses();
+});
+window.addEventListener('focus', expirePauses);
 
 function setMuteMode(mode) {
   if (document.getElementById('muteMenu').contains(document.activeElement)) document.getElementById('mutePill').focus();
   state.muteUntil = mode === '1h' ? Date.now() + 3600000 :
     mode === 'today' ? new Date().setHours(24, 0, 0, 0) : 0;
   state.muteMode = mode;
+  schedulePauseExpiry();
   document.getElementById('muteMenu').classList.add('hidden');
   document.getElementById('mutePill').setAttribute('aria-expanded', 'false');
   syncMuteUI();
@@ -1007,7 +1080,7 @@ function startPositionPicker() {
   const overlay = document.getElementById('pickerOverlay');
   const ghost = document.getElementById('pickerGhost');
   ghost.style.width = document.getElementById('slWidth').value + 'px';
-  ghost.style.setProperty('--card-bg-alpha', (Number(document.getElementById('slOpacity').value) / 100).toFixed(2));
+  applyCardOpacity(ghost, document.getElementById('slOpacity').valueAsNumber);
   overlay.classList.remove('hidden');
 }
 
@@ -1090,39 +1163,45 @@ function setCardDensity(single, idx) {
   savePreferences();
 }
 
-function paintSliders() {
-  const w = Number(document.getElementById('slWidth').value);
-  const op = Number(document.getElementById('slOpacity').value);
-  const dur = Number(document.getElementById('slDuration').value);
-
-  renderPreview();
-  document.getElementById('outWidth').textContent = w + ' px';
-  document.getElementById('outOpacity').textContent = op + '%';
-  document.getElementById('outDuration').textContent = dur + (state.lang === 'zh' ? ' 秒' : ' s');
-
-  const fill = 'var(--blue)';
-  const rest = state.isDark ? '#39393D' : '#D1D1D6';
-  [
-    ['slWidth', 220, 340, w],
-    ['slOpacity', 60, 100, op],
-    ['slDuration', 1, 8, dur]
-  ].forEach(([id, min, max, val]) => {
-    const pct = ((val - min) / (max - min)) * 100;
-    document.getElementById(id).style.background =
-      `linear-gradient(to right, ${fill} 0%, ${fill} ${pct}%, ${rest} ${pct}%, ${rest} 100%) padding-box`;
-    document.getElementById(id).setAttribute("aria-valuetext", document.getElementById(id.replace("sl", "out")).textContent);
-  });
+function applyCardOpacity(target, value) {
+  target.style.setProperty('--card-bg-alpha', value / 100);
+  target.classList.toggle('needs-blur', value < 90);
+  if (value < 90) target.style.setProperty('--card-blur', value < 75 ? '14px' : '6px');
+  else target.style.removeProperty('--card-blur');
 }
 
-function onSliderInput() {
-  if (state.position === 'custom') applyToastPosition();
-  paintSliders();
-  const w = Number(document.getElementById('slWidth').value);
-  const op = Number(document.getElementById('slOpacity').value) / 100;
+function paintSlider(input) {
+  const value = input.valueAsNumber;
+  const unit = input.id === 'slWidth' ? ' px' : input.id === 'slOpacity' ? '%' : state.lang === 'zh' ? ' 秒' : ' s';
+  const output = value + unit;
+  document.getElementById(input.id.replace('sl', 'out')).textContent = output;
+  input.setAttribute('aria-valuetext', output);
+  const pct = (value - input.min) / (input.max - input.min) * 100;
+  const rest = state.isDark ? '#39393D' : '#D1D1D6';
+  input.style.background = 'linear-gradient(to right, var(--blue) ' + pct + '%, ' + rest + ' ' + pct + '%) padding-box';
+}
 
-  popupStack.style.setProperty('--card-bg-alpha', op.toFixed(2));
-  popupStack.style.width = w + 'px';
-  layoutStack(popupStack);
+function paintSliders() {
+  document.querySelectorAll('.apple-slider').forEach(paintSlider);
+}
+
+function onSliderInput(input) {
+  paintSlider(input);
+  const value = input.valueAsNumber;
+  if (input.id === 'slDuration') {
+    updateSummary(value);
+  } else if (input.id === 'slOpacity') {
+    applyCardOpacity(previewStack, value);
+    if (state.toasts.length) applyCardOpacity(popupStack, value);
+  } else {
+    if (state.position === 'custom') applyToastPosition();
+    previewStack.style.width = value + 'px';
+    layoutStack(previewStack);
+    if (state.toasts.length) {
+      popupStack.style.width = value + 'px';
+      layoutStack(popupStack);
+    }
+  }
 }
 
 function onSliderCommit() {
@@ -1139,11 +1218,11 @@ function appearanceValues() {
 }
 
 function renderPreview() {
-  if (state.tab !== 1) return;
+  if (!settingsVisible(1)) return;
   const { width, opacity, duration, singleLine, maxStack } = appearanceValues();
   const stack = previewStack;
   stack.style.width = width + 'px';
-  stack.style.setProperty('--card-bg-alpha', opacity / 100);
+  applyCardOpacity(stack, opacity);
   stack.dataset.count = maxStack;
   stack.classList.toggle('single', singleLine);
   // Keep the same nodes during slider drags. Rebuild only after a language change.
@@ -1163,8 +1242,13 @@ function renderPreview() {
     if (message.textContent !== text) message.textContent = text;
   }
   layoutStack(stack);
+  updateSummary(duration);
+}
+
+function updateSummary(duration) {
+  const { maxStack } = state;
   document.getElementById('previewSummary').textContent = state.lang === 'zh'
-    ? maxStack + ' 条 · 停留 ' + duration + ' 秒'
+    ? maxStack + ' 条 · ' + duration + ' 秒'
     : maxStack + (maxStack === 1 ? ' alert' : ' alerts') + ' · ' + duration + ' s';
 }
 
@@ -1179,7 +1263,7 @@ function applyAppearance(values) {
   setThemeMode(themeIndex < 0 ? 'system' : values.themeMode, Math.max(0, themeIndex));
   setCardDensity(values.singleLine === true, values.singleLine === true ? 0 : 1);
   setMaxStack(count, count - 1);
-  onSliderInput();
+  if (state.position === 'custom') applyToastPosition();
 }
 
 function resetAppearanceDefaults() {
@@ -1199,7 +1283,7 @@ function syncToastYield() {
 // ---------- Minimize, Tray Recent Messages (#2), Quit & Relaunch (#15) ----------
 function closeAllPopovers() {
   document.getElementById('trayMenu').classList.add('hidden');
-  document.getElementById('recentPopover').classList.add('hidden');
+  dismissRecentList();
   document.getElementById('muteMenu').classList.add('hidden');
   document.getElementById('toastCtxMenu').classList.add('hidden');
   state.ctxToastItem = null;
@@ -1208,32 +1292,54 @@ function closeAllPopovers() {
   syncToastYield();
 }
 
+const settingsWindow = document.getElementById('gmsgWindow');
+let minimizeTimer;
 function minimizeToTray() {
+  if (state.minimized) return;
+  closeAllPopovers();
   state.minimized = true;
-  document.getElementById('gmsgWindow').classList.add('is-minimized');
+  settingsWindow.inert = true;
+  settingsWindow.classList.add('is-minimized');
+  document.getElementById('trayBtn').focus({ preventScroll: true });
+  // Let the outgoing transition finish before discarding the visible view.
+  minimizeTimer = setTimeout(() => {
+    settingsWindow.classList.add('hidden');
+    releaseTab(state.tab);
+  }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 270);
 }
 
 function restoreFromTray() {
-  if (state.quit) relaunchApp();
-  state.minimized = false;
-  document.getElementById('gmsgWindow').classList.remove('is-minimized');
+  if (!state.minimized && !state.quit) return;
+  clearTimeout(minimizeTimer);
+  state.quit = state.minimized = false;
+  settingsWindow.inert = false;
+  const released = settingsWindow.classList.contains('hidden');
+  settingsWindow.classList.remove('hidden');
+  // A tray action can change a rule during the outgoing transition.
+  mountTab();
+  if (released) void settingsWindow.offsetWidth;
+  settingsWindow.classList.remove('is-minimized');
+  document.querySelector('.nav-item[aria-selected="true"]').focus({ preventScroll: true });
 }
 
 function quitApp() {
   state.quit = true;
+  clearTimeout(minimizeTimer);
+  schedulePauseExpiry();
   clearToasts();
   closeAllPopovers();
-  document.getElementById('gmsgWindow').classList.add('hidden');
+  releaseTab(state.tab);
+  settingsWindow.classList.add('hidden');
   document.getElementById('trayDock').classList.add('hidden');
   document.getElementById('quitOverlay').classList.remove('hidden');
+  document.getElementById('btnRelaunch').focus();
 }
 
 function relaunchApp() {
-  state.quit = false;
-  state.minimized = false;
   document.getElementById('quitOverlay').classList.add('hidden');
-  document.getElementById('gmsgWindow').classList.remove('hidden', 'is-minimized');
   document.getElementById('trayDock').classList.remove('hidden');
+  restoreFromTray();
+  expirePauses();
 }
 
 function onTrayClick(e) {
@@ -1252,8 +1358,15 @@ function onTrayClick(e) {
   }
 }
 
+function dismissRecentList() {
+  const pop = document.getElementById('recentPopover');
+  if (pop.classList.contains('hidden')) return;
+  pop.classList.add('hidden');
+  document.getElementById('recentList').replaceChildren();
+}
+
 function closeRecentPopover() {
-  document.getElementById('recentPopover').classList.add('hidden');
+  dismissRecentList();
   syncToastYield();
 }
 
@@ -1309,8 +1422,6 @@ function renderRecentList() {
     const row = document.createElement('button');
     row.className = 'w-full flex items-center gap-2.5 p-2 rounded-lg text-left cursor-pointer border-0 bg-transparent transition';
     row.style.color = 'var(--ink-primary)';
-    row.onmouseenter = () => row.style.background = 'var(--row-hover)';
-    row.onmouseleave = () => row.style.background = 'transparent';
     const bodyTxt = shouldHideBody(m.iconKey) ? t('hiddenPreview') : m.body;
     row.innerHTML = `
       ${renderAppIconMarkup(m.iconKey, m.app, 'w-5 h-5')}
@@ -1371,7 +1482,8 @@ function ctxActionMute1h() {
   if (!item) return;
   state.appMutedUntil[item.iconKey] = Date.now() + 3600 * 1000;
   removeToast(item.id, false);
-  renderAppSources();
+  updateSource(item.iconKey);
+  schedulePauseExpiry();
   showSnackbar(`${item.app} · ${t('mutedAppMsg')}`, false);
   savePreferences();
 }
@@ -1388,7 +1500,7 @@ function ctxActionBlockApp() {
     state.customApps.push({ id: item.iconKey, zh: demo('zh'), en: demo('en'), proc: '', enabled: false, hideBody: false });
   }
   removeToast(item.id, false);
-  renderAppSources();
+  updateSource(item.iconKey);
   showSnackbar(`${item.app} · ${t('blockedAppMsg')}`, false);
   savePreferences();
 }
@@ -1419,6 +1531,7 @@ function handleSampleClick() {
 
     showSnackbar(t(!state.permGranted ? 'whisperNoPerm' : 'whisperMuted'));
     if (!state.permGranted) {
+      restoreFromTray();
       switchTab(0);
       document.getElementById('btnSysSettings').focus();
     }
@@ -1642,7 +1755,7 @@ function syncToastStack() {
   popupStack.inert = false;
   popupStack.dataset.count = state.toasts.length;
   popupStack.style.width = document.getElementById('slWidth').value + 'px';
-  popupStack.style.setProperty('--card-bg-alpha', document.getElementById('slOpacity').value / 100);
+  applyCardOpacity(popupStack, document.getElementById('slOpacity').valueAsNumber);
   // Keep the newest card anchored as the others spread toward the screen interior.
   const cards = state.toasts.slice().reverse().map(item => item.el);
   for (const child of [...popupStack.children]) {
@@ -1667,7 +1780,7 @@ function createCard(iconKey, app, body, interactive) {
   if (interactive) {
     const close = document.createElement('button');
     close.className = 'toast-close';
-    close.setAttribute('aria-label', t('removeAria') + ' ' + app);
+    close.setAttribute('aria-label', t('dismissAria') + ' · ' + app);
     close.textContent = '×';
     el.prepend(close);
   }
@@ -1816,7 +1929,10 @@ function saveHint(key) {
   clearTimeout(hintTimer);
   el.textContent = (key === 'saved' ? '✓ ' : '') + t(key);
   el.className = key === 'unsaved' ? 'warning' : key;
-  if (key === 'saved') hintTimer = setTimeout(() => saveHint('autoSave'), 2000);
+  if (key !== 'unsaved') hintTimer = setTimeout(() => {
+    el.textContent = '';
+    el.className = '';
+  }, key === 'saved' ? 1800 : 3500);
 }
 
 function savePreferences() {
@@ -1851,6 +1967,16 @@ function restorePreferences() {
   let p;
   try {
     p = JSON.parse(localStorage.getItem(PREF_KEY));
+    const seenKey = PREF_KEY + '.introduced';
+    if (!p && !localStorage.getItem(seenKey)) {
+      localStorage.setItem(seenKey, '1');
+      saveHint('autoSave');
+      setTimeout(() => {
+        if (!state.seq && !state.minimized && !document.hidden && !isSuppressed()) {
+          spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview');
+        }
+      }, 650);
+    }
   } catch {
     saveHint('unsaved');
     return;
@@ -1892,10 +2018,4 @@ applyToastPosition();
 setLanguage(state.lang, state.lang === 'zh' ? 0 : 1);
 switchTab(0);
 initializing = false;
-if (!document.getElementById('saveHint').textContent) saveHint('autoSave');
-// #9 Gentle first-run demo alert to demonstrate popup position
-setTimeout(() => {
-  if (!isSuppressed() && state.toasts.length === 0) {
-    spawnToast(t('liveBody'), t('liveApp'), 'wechat', false, 'preview');
-  }
-}, 650);
+schedulePauseExpiry();
