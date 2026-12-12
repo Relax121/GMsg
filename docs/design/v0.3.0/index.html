@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMsg v0.3.0</title>
-  <link rel="stylesheet" href="./styles.css?v=stack2" />
+  <link rel="stylesheet" href="./styles.css?v=lite1" />
 </head>
 <body>
 <!-- Reusable Pure Vector GMsg Owl Logo Symbol -->
@@ -261,6 +261,12 @@
         <div class="preview-panel" role="group" aria-labelledby="previewTitle">
           <div class="preview-heading">
             <span id="previewTitle">实时预览</span>
+            <div id="previewChoices" role="group" onclick="chooseBackdrop(event.target)">
+              <button data-bg="blue" aria-pressed="true"></button>
+              <button data-bg="light" aria-pressed="false"></button>
+              <button data-bg="dark" aria-pressed="false"></button>
+              <button data-bg="pattern" aria-pressed="false"></button>
+            </div>
             <span id="previewSummary"></span>
           </div>
           <div id="previewStack" class="card-stack"></div>
@@ -456,6 +462,6 @@
     </div>
 
   </div>
-  <script src="./app.js?v=stack2"></script>
+  <script src="./app.js?v=lite1"></script>
 </body>
 </html>
